@@ -22,6 +22,7 @@ constexpr int BOX_BUTTON = 7;
 
 // --- BMS simulator (bare board).
 constexpr int BMS_BUTTON = 0;        // BOOT button: press to silence / wake the BMS
+constexpr int BMS_RGB_LED = 48;      // board RGB LED (YD-ESP32-S3: bridge the "RGB" solder pad to connect it)
 constexpr int BMS_FAULT_BUTTON = 7;  // push button to GND: each press toggles an over-temp fault (QNX must block)
 
 // --- Gateway (the box): ILI9341 2.8" panel driven in ILI9342 mode over SPI. Backlight tied to 3V3.
