@@ -1,0 +1,5 @@
+{
+  "name": "chaka_core",
+  "version": "0.1.0",
+  "description": "Pure C++ core of chaka: the UDP wire format between the gateway and QNX, the demo CAN frames and link freshness. No Arduino dependency."
+}
