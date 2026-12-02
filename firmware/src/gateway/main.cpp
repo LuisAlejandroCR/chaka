@@ -23,7 +23,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.5.0";
+constexpr char kFirmware[] = "chaka-gateway/0.5.1";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
@@ -226,7 +226,16 @@ void handle_serial() {
 
 }  // namespace
 
+// Idle speaker pins are driven low, so the amplifier stays silent instead of amplifying display noise.
+void speaker_pins_low() {
+  for (int pin : {pins::AMP_BCLK, pins::AMP_LRC, pins::AMP_DIN}) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+  }
+}
+
 void setup() {
+  speaker_pins_low();  // first, before the display starts its SPI traffic
   Serial.begin(115200);
   delay(300);
   Serial.printf("{\"t\":\"hello\",\"fw\":\"%s\"}\n", kFirmware);
