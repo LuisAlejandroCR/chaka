@@ -1,0 +1,247 @@
+// main.cpp: the chaka gateway (the box). Bridges the CAN bus to QNX over UDP and shows the QNX decision.
+//   CAN -> UDP: every frame on the bus goes to the last QNX that sent a HELLO (chaka-udp v1, docs/PROTOCOL.md).
+//   UDP -> CAN: QNX sends CAN_TX messages (charge requests, guard decisions); they go on the bus.
+// QNX is the client and sends HELLO every 500 ms: replies travel back through the QEMU and WSL2 NATs on the
+// path QNX opened, so nothing has to be forwarded into the guest. The gateway decides nothing.
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiUdp.h>
+
+#include "can_bus.h"
+#include "demo_frames.h"
+#include "pins.h"
+#include "screen.h"
+#include "wire.h"
+
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#warning "src/gateway/secrets.h missing: copy secrets.h.example and fill it in. Building without Wi-Fi."
+#define WIFI_SSID ""
+#define WIFI_PASS ""
+#endif
+
+namespace {
+
+constexpr char kFirmware[] = "chaka-gateway/0.1.0";
+constexpr uint16_t kUdpPort = 7100;
+constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
+constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
+constexpr uint32_t kBmsWindowMs = 500;        // status every 100 ms
+
+Screen screen;
+ScreenModel model;
+WiFiUDP udp;
+bool udp_open = false;
+
+IPAddress peer_ip;
+uint16_t peer_port = 0;
+chaka::Freshness qnx(kQnxWindowMs);
+chaka::Freshness decision_seen(kDecisionWindowMs);
+chaka::Freshness bms_seen(kBmsWindowMs);
+
+uint32_t tx_seq = 0;
+uint32_t rx_frames = 0, tx_frames = 0, dropped = 0, udp_bad = 0;
+uint32_t last_status_ms = 0, last_draw_ms = 0, last_wifi_try_ms = 0;
+bool echo_frames = false;  // serial "candump" of every frame, toggled with "dump"
+
+void print_frame(const char* dir, const chaka::CanFrame& f) {
+  Serial.printf("%s %03lX [%u]", dir, (unsigned long)f.id, f.dlc);
+  for (uint8_t i = 0; i < f.dlc; ++i) Serial.printf(" %02X", f.data[i]);
+  Serial.println();
+}
+
+void note_frame(const chaka::CanFrame& f, uint32_t now) {
+  chaka::BmsStatus s;
+  chaka::BmsLimits l;
+  chaka::GuardDecision d;
+  if (chaka::unpack(f, s)) {
+    model.bms = s;
+    bms_seen.seen(now);
+  } else if (chaka::unpack(f, l)) {
+    model.bms_faults = l.faults;
+  } else if (chaka::unpack(f, d)) {
+    model.decision = d;
+    decision_seen.seen(now);
+  }
+}
+
+void send_udp(const uint8_t* buf, size_t len) {
+  if (!udp_open || peer_port == 0 || len == 0) return;
+  udp.beginPacket(peer_ip, peer_port);
+  udp.write(buf, len);
+  if (!udp.endPacket()) ++dropped;
+}
+
+void forward_to_qnx(const chaka::CanFrame& f, uint32_t now) {
+  if (!qnx.alive(now)) {
+    ++dropped;
+    return;
+  }
+  uint8_t buf[chaka::kMaxMsgLen];
+  send_udp(buf, chaka::encode_frame(chaka::MsgType::CanRx, tx_seq++, f, buf, sizeof(buf)));
+}
+
+void poll_can(uint32_t now) {
+  chaka::CanFrame f;
+  for (int i = 0; i < 16 && canbus::receive(f, 0); ++i) {
+    ++rx_frames;
+    if (echo_frames) print_frame("rx", f);
+    note_frame(f, now);
+    forward_to_qnx(f, now);
+  }
+}
+
+void poll_udp(uint32_t now) {
+  if (!udp_open) return;
+  for (int i = 0; i < 8; ++i) {
+    const int n = udp.parsePacket();
+    if (n <= 0) return;
+    uint8_t buf[64];
+    const int len = udp.read(buf, sizeof(buf));
+    chaka::Message msg;
+    const chaka::DecodeError e = chaka::decode(buf, len < 0 ? 0 : static_cast<size_t>(len), msg);
+    if (e != chaka::DecodeError::None) {
+      if (++udp_bad % 50 == 1) Serial.printf("ERR udp %s from %s\n", chaka::decode_error_name(e),
+                                             udp.remoteIP().toString().c_str());
+      continue;
+    }
+    // Any valid message from QNX refreshes the link and moves the reply address (QNX may restart on a new port).
+    if (peer_ip != udp.remoteIP() || peer_port != udp.remotePort()) {
+      peer_ip = udp.remoteIP();
+      peer_port = udp.remotePort();
+      Serial.printf("qnx: subscriber %s:%u\n", peer_ip.toString().c_str(), peer_port);
+    }
+    qnx.seen(now);
+    if (msg.type == chaka::MsgType::CanTx) {
+      if (canbus::send(msg.frame, 5)) {
+        ++tx_frames;
+        if (echo_frames) print_frame("tx", msg.frame);
+        note_frame(msg.frame, now);  // our own frames do not come back from the bus in normal mode
+      } else {
+        ++dropped;
+      }
+    }
+  }
+}
+
+void send_status(uint32_t now) {
+  const canbus::Health h = canbus::health();
+  chaka::GatewayStatus s;
+  s.bus_state = h.state;
+  s.tx_err = h.tx_err;
+  s.rx_err = h.rx_err;
+  s.rx_frames = rx_frames;
+  s.tx_frames = tx_frames;
+  s.dropped = dropped;
+  s.uptime_ms = now;
+  if (qnx.alive(now)) {
+    uint8_t buf[chaka::kMaxMsgLen];
+    send_udp(buf, chaka::encode_status(tx_seq++, s, buf, sizeof(buf)));
+  }
+  model.bus = h.state;
+  model.tec = h.tx_err;
+  model.rec = h.rx_err;
+  Serial.printf("stat bus %u tec %u rec %u rx %lu tx %lu drop %lu bad %lu qnx %s bms %s heap %u\n",
+                (unsigned)h.state, h.tx_err, h.rx_err, (unsigned long)rx_frames, (unsigned long)tx_frames,
+                (unsigned long)dropped, (unsigned long)udp_bad, qnx.alive(now) ? "up" : "down",
+                bms_seen.alive(now) ? "up" : "down", (unsigned)ESP.getFreeHeap());
+}
+
+void service_wifi(uint32_t now) {
+  if (strlen(WIFI_SSID) == 0) return;
+  const bool up = WiFi.status() == WL_CONNECTED;
+  if (up && !udp_open) {
+    udp_open = udp.begin(kUdpPort) == 1;
+    snprintf(model.ip, sizeof(model.ip), "%s", WiFi.localIP().toString().c_str());
+    Serial.printf("wifi: %s, udp %u %s\n", model.ip, kUdpPort, udp_open ? "open" : "FAILED");
+  } else if (!up && udp_open) {
+    udp.stop();
+    udp_open = false;
+    Serial.println("wifi: lost");
+  }
+  if (!up && now - last_wifi_try_ms > 10000) {
+    last_wifi_try_ms = now;
+    WiFi.disconnect();
+    WiFi.begin(WIFI_SSID, WIFI_PASS);
+  }
+  model.wifi_up = up && udp_open;
+}
+
+void handle_serial() {
+  static char line[48];
+  static size_t len = 0;
+  while (Serial.available() > 0) {
+    const int c = Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (len < sizeof(line) - 1) line[len++] = static_cast<char>(c);
+      continue;
+    }
+    if (len == 0) continue;
+    line[len] = 0;
+    len = 0;
+    int v = 0;
+    if (strcmp(line, "dump") == 0) {
+      echo_frames = !echo_frames;
+      Serial.printf("dump %s\n", echo_frames ? "on" : "off");
+    } else if (sscanf(line, "rot %d", &v) == 1) {
+      screen.set_rotation(v);
+      Serial.printf("rotation %d\n", v & 7);
+    } else if (sscanf(line, "inv %d", &v) == 1) {
+      screen.set_invert(v != 0);
+      Serial.printf("invert %d\n", v != 0);
+    } else if (sscanf(line, "bgr %d", &v) == 1) {
+      screen.set_swap_rb(v != 0);
+      Serial.printf("swap_rb %d\n", v != 0);
+    } else if (strcmp(line, "ip") == 0) {
+      Serial.printf("ip %s port %u wifi %s\n", model.ip, kUdpPort, model.wifi_up ? "up" : "down");
+    } else {
+      Serial.println("commands: dump | ip | rot <0-7> | inv <0|1> | bgr <0|1>");
+    }
+  }
+}
+
+}  // namespace
+
+void setup() {
+  Serial.begin(115200);
+  delay(300);
+  Serial.printf("{\"t\":\"hello\",\"fw\":\"%s\"}\n", kFirmware);
+  screen.begin();
+  model.udp_port = kUdpPort;
+  model.can_mode = canbus::mode_name(canbus::kMode);
+  canbus::begin(canbus::kMode, pins::CAN_TX, pins::CAN_RX, pins::CAN_BITRATE);
+  if (strlen(WIFI_SSID) > 0) {
+    WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);  // power save adds tens of ms of jitter to every packet
+    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    last_wifi_try_ms = millis();
+  } else {
+    Serial.println("wifi: no secrets.h, CAN only");
+  }
+}
+
+void loop() {
+  const uint32_t now = millis();
+  canbus::service();
+  service_wifi(now);
+  poll_can(now);
+  poll_udp(now);
+  handle_serial();
+
+  if (now - last_status_ms >= 1000) {
+    last_status_ms = now;
+    send_status(now);
+  }
+  if (now - last_draw_ms >= 100) {
+    last_draw_ms = now;
+    model.bms_alive = bms_seen.alive(now);
+    model.bms_ever = bms_seen.ever();
+    model.bms_age_ms = bms_seen.age_ms(now);
+    model.qnx_alive = qnx.alive(now);
+    model.decision_fresh = decision_seen.alive(now);
+    model.rx_frames = rx_frames;
+    screen.draw(model);
+  }
+  delay(1);
+}

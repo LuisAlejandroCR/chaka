@@ -1,0 +1,11 @@
+# Secrets: Wi-Fi and keys never enter the repository.
+secrets.h
+.env*
+!.env.example
+# Build output and binaries (flash backups included).
+.pio/
+.vscode/
+*.bin
+*.elf
+__pycache__/
+.venv/
