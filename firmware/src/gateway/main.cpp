@@ -23,7 +23,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.1.0";
+constexpr char kFirmware[] = "chaka-gateway/0.5.1";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
@@ -168,6 +168,24 @@ void service_wifi(uint32_t now) {
   model.wifi_up = up && udp_open;
 }
 
+// "demo N" freezes the screen in one of the designed states (1 B nothing linked, 2 C allowed, 3 D BMS silent,
+// 4 E QNX lost) so the design can be checked without the bus or QNX; "demo 0" goes back to live data.
+int demo_state = 0;
+
+ScreenModel demo_model(int v) {
+  ScreenModel d;
+  d.bus = chaka::BusState::Running;
+  const bool bms = v == 2 || v == 4, qnx = v == 2 || v == 3;
+  d.bms_alive = bms;
+  d.bms_ever = v >= 2;
+  d.bms.soc_pct = 42;
+  d.wifi_up = v >= 2;
+  d.qnx_alive = qnx;
+  d.decision_fresh = qnx;
+  d.decision.decision = v == 2 ? chaka::Decision::Allow : chaka::Decision::Block;
+  return d;
+}
+
 void handle_serial() {
   static char line[48];
   static size_t len = 0;
@@ -193,21 +211,36 @@ void handle_serial() {
     } else if (sscanf(line, "bgr %d", &v) == 1) {
       screen.set_swap_rb(v != 0);
       Serial.printf("swap_rb %d\n", v != 0);
+    } else if (sscanf(line, "demo %d", &v) == 1) {
+      demo_state = v < 0 || v > 4 ? 0 : v;
+      screen.reset_links();
+      if (demo_state >= 3) screen.draw(demo_model(2));  // links seen up once, so they read "lost"
+      Serial.printf("demo %d\n", demo_state);
     } else if (strcmp(line, "ip") == 0) {
       Serial.printf("ip %s port %u wifi %s\n", model.ip, kUdpPort, model.wifi_up ? "up" : "down");
     } else {
-      Serial.println("commands: dump | ip | rot <0-7> | inv <0|1> | bgr <0|1>");
+      Serial.println("commands: dump | ip | demo <0-4> | rot <0-7> | inv <0|1> | bgr <0|1>");
     }
   }
 }
 
 }  // namespace
 
+// Idle speaker pins are driven low, so the amplifier stays silent instead of amplifying display noise.
+void speaker_pins_low() {
+  for (int pin : {pins::AMP_BCLK, pins::AMP_LRC, pins::AMP_DIN}) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+  }
+}
+
 void setup() {
+  speaker_pins_low();  // first, before the display starts its SPI traffic
   Serial.begin(115200);
   delay(300);
   Serial.printf("{\"t\":\"hello\",\"fw\":\"%s\"}\n", kFirmware);
   screen.begin();
+  screen.boot_animation();
   model.udp_port = kUdpPort;
   model.can_mode = canbus::mode_name(canbus::kMode);
   canbus::begin(canbus::kMode, pins::CAN_TX, pins::CAN_RX, pins::CAN_BITRATE);
@@ -241,7 +274,7 @@ void loop() {
     model.qnx_alive = qnx.alive(now);
     model.decision_fresh = decision_seen.alive(now);
     model.rx_frames = rx_frames;
-    screen.draw(model);
+    screen.draw(demo_state ? demo_model(demo_state) : model);
   }
   delay(1);
 }

@@ -1,5 +1,6 @@
-// screen.cpp: full-frame drawing into a PSRAM sprite, pushed in one go (no flicker). Every position is derived
-// from the sprite width and height, never from fixed pixel numbers, so a rotation change does not break it.
+// screen.cpp: the box screen as designed with Gemini (2026-12-02): a boot animation (CAN -> QNX), then three
+// status chips, the QNX decision as one symbol and one word, and the battery. Diagnostics stay on the serial port.
+// Full-frame drawing into a PSRAM sprite pushed in one go (no flicker), on a 240x320 grid scaled to the sprite.
 #include "screen.h"
 
 #include <stdio.h>
@@ -12,14 +13,6 @@ namespace {
 PanelLGFX lcd;
 LGFX_Sprite frame(&lcd);
 
-// High-contrast palette from the box (paygenti memory): text contrast >= 4.5:1 on each fill.
-constexpr uint32_t kGreen = 0x15803D;   // white text, ~5:1
-constexpr uint32_t kRed = 0xB91C1C;     // white text, ~6:1
-constexpr uint32_t kYellow = 0xFACC15;  // near-black text, ~12:1
-constexpr uint32_t kInk = 0x111827;
-constexpr uint32_t kPaper = 0xF9FAFB;
-constexpr uint32_t kMuted = 0x6B7280;
-constexpr uint32_t kBar = 0x1F2937;
 
 }  // namespace
 
@@ -49,7 +42,8 @@ void Screen::set_rotation(int r) {
 void Screen::set_invert(bool on) { lcd.invertDisplay(on); }
 void Screen::set_swap_rb(bool on) { swap_rb_ = on; }
 
-uint32_t Screen::color(uint32_t rgb) const {
+// #RRGGBB -> RGB565. It must stay a 16-bit type: LovyanGFX reads a 32-bit value as RGB888.
+uint16_t Screen::color(uint32_t rgb) const {
   uint8_t r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
   if (swap_rb_) {
     const uint8_t t = r;
@@ -59,88 +53,164 @@ uint32_t Screen::color(uint32_t rgb) const {
   return lgfx::color565(r, g, b);
 }
 
+// Boot animation "CAN -> QNX", screen A of the Gemini design (2026-12-02): 26 full frames at 10 fps.
+// Coordinates are the design's 240x320 grid, scaled to the sprite so a rotation change does not break it.
+void Screen::boot_animation() {
+  if (!ok_) return;
+  const float sx = frame.width() / 240.0f, sy = frame.height() / 320.0f;
+  auto X = [sx](int v) { return (int)(v * sx); };
+  auto Y = [sy](int v) { return (int)(v * sy); };
+  const uint16_t bg = color(0x0F1115), text = color(0xF4F6F8), blue = color(0x38BDF8), can_fill = color(0x182635);
+  const uint16_t off_fill = color(0x181C24), off_edge = color(0x475166), off_text = color(0x94A0B4);
+  const uint16_t amber = color(0xF5B800);
+
+  for (int f = 0; f < 26; ++f) {
+    const int phase = f < 8 ? 1 : f < 16 ? 2 : f < 22 ? 3 : 4;
+    const bool flash_on = (f % 2) == 0;  // phase 4 pulses in amber
+    frame.fillScreen(bg);
+
+    frame.setFont(&fonts::FreeSansBold18pt7b);
+    frame.setTextDatum(textdatum_t::baseline_center);
+    frame.setTextColor(text);
+    frame.drawString("chaka", X(120), Y(72));
+    frame.drawWideLine(X(84), Y(88), X(156), Y(88), 1.5f, blue);
+
+    // CAN node, always lit.
+    frame.fillRoundRect(X(18), Y(132), X(74), Y(56), 12, can_fill);
+    for (int t = 0; t < 3; ++t) frame.drawRoundRect(X(18) + t, Y(132) + t, X(74) - 2 * t, Y(56) - 2 * t, 12 - t, blue);
+    frame.setFont(&fonts::FreeSansBold12pt7b);
+    frame.drawString("CAN", X(55), Y(166));
+
+    // The bridge grows during phase 2; the arrow head lands in phase 3.
+    if (phase >= 2) {
+      const int x2 = phase == 2 ? 98 + (132 - 98) * (f - 8 + 1) / 8 : 132;
+      frame.drawWideLine(X(98), Y(160), X(x2), Y(160), 3.0f, blue);
+      if (phase == 2) frame.fillCircle(X(x2), Y(160), 5, blue);
+      else frame.fillTriangle(X(128), Y(148), X(144), Y(160), X(128), Y(172), blue);
+    }
+
+    // QNX node: off, then lit blue, then pulsing amber (fail-closed start).
+    uint16_t q_fill = off_fill, q_edge = off_edge, q_text = off_text;
+    if (phase == 3) q_fill = q_edge = blue, q_text = bg;
+    if (phase == 4) q_fill = q_edge = flash_on ? amber : off_fill, q_text = flash_on ? bg : off_text;
+    frame.fillRoundRect(X(148), Y(132), X(74), Y(56), 12, q_fill);
+    for (int t = 0; t < 3; ++t) frame.drawRoundRect(X(148) + t, Y(132) + t, X(74) - 2 * t, Y(56) - 2 * t, 12 - t, q_edge);
+    frame.setTextColor(q_text);
+    frame.drawString("QNX", X(185), Y(166));
+
+    // Progress bar: 25, 50, 75, 100 %.
+    const int bar_w[5] = {0, 36, 72, 108, 144};
+    frame.fillRoundRect(X(48), Y(248), X(144), Y(8), 4, off_fill);
+    frame.fillRoundRect(X(48), Y(248), X(bar_w[phase]), Y(8), 4, phase == 4 ? (flash_on ? amber : off_fill) : blue);
+
+    frame.pushSprite(0, 0);
+    delay(100);
+  }
+}
+
+// Main screen, screens B-E of the Gemini design (2026-12-02), on its 240x320 grid scaled to the sprite.
+namespace {
+float g_sx = 1, g_sy = 1;
+int X(int v) { return (int)(v * g_sx); }
+int Y(int v) { return (int)(v * g_sy); }
+}  // namespace
+
+// One status chip of the top bar. Grey: never seen. White: up. Lost: red (CAN, Wi-Fi) or amber (QNX) with a cross.
+void Screen::chip(int kind, Link state) {
+  const int x0 = 12 + kind * 74;
+  uint32_t fill = 0x181C24, edge = 0x475166, ink = 0x94A0B4;
+  int stroke = 2;
+  if (state == Link::Up) fill = 0x222A35, edge = 0xF4F6F8, ink = 0xF4F6F8;
+  if (state == Link::Lost) {
+    stroke = 3;
+    if (kind == 2) fill = 0x382A04, edge = 0xF5B800, ink = 0xFFF0B8;
+    else fill = 0x3D1216, edge = 0xFF5C5C, ink = 0xFFD6D8;
+  }
+  frame.fillRoundRect(X(x0), Y(12), X(68), Y(36), 8, color(fill));
+  for (int t = 0; t < stroke; ++t) frame.drawRoundRect(X(x0) + t, Y(12) + t, X(68) - 2 * t, Y(36) - 2 * t, 8 - t, color(edge));
+  const int cx = x0 + 34 - (state == Link::Lost ? 2 : 0);
+  if (kind == 1) {
+    for (int r : {19, 13, 7}) frame.fillArc(X(cx), Y(40), r + 1, r - 2, 225, 315, color(ink));
+    frame.fillCircle(X(cx), Y(40), 3, color(ink));
+  } else {
+    frame.setFont(&fonts::FreeSansBold9pt7b);
+    frame.setTextDatum(textdatum_t::baseline_center);
+    frame.setTextColor(color(ink));
+    frame.drawString(kind == 0 ? "CAN" : "QNX", X(cx), Y(35));
+  }
+  if (state == Link::Lost) {
+    const int mx = x0 + 56;
+    frame.drawWideLine(X(mx), Y(17), X(mx + 6), Y(23), 1.0f, color(edge));
+    frame.drawWideLine(X(mx + 6), Y(17), X(mx), Y(23), 1.0f, color(edge));
+  }
+}
+
 void Screen::draw(const ScreenModel& m) {
   if (!ok_) return;
-  const int W = frame.width();
-  const int H = frame.height();
-  const int pad = W / 40;
-  const int bar_h = H * 13 / 100;
-  const int panel_y = bar_h;
-  const int panel_h = H * 47 / 100;
-  const int info_y = panel_y + panel_h;
-  char buf[64];
+  g_sx = frame.width() / 240.0f;
+  g_sy = frame.height() / 320.0f;
+  frame.fillScreen(color(0x0F1115));
 
-  frame.fillScreen(color(kPaper));
+  // Top bar: the three links.
+  const bool can_up = m.bms_alive && m.bus == chaka::BusState::Running;
+  can_ever_ |= can_up;
+  wifi_ever_ |= m.wifi_up;
+  qnx_ever_ |= m.qnx_alive;
+  auto state = [](bool up, bool ever) { return up ? Link::Up : ever ? Link::Lost : Link::Never; };
+  chip(0, state(can_up, can_ever_));
+  chip(1, state(m.wifi_up, wifi_ever_));
+  chip(2, state(m.qnx_alive, qnx_ever_));
 
-  // Top bar: name and where QNX must send its HELLO.
-  frame.fillRect(0, 0, W, bar_h, color(kBar));
-  frame.setTextColor(color(0xFFFFFF));
-  frame.setFont(&fonts::FreeSansBold9pt7b);
-  frame.setTextDatum(textdatum_t::middle_left);
-  frame.drawString("chaka  CAN > QNX", pad, bar_h / 2);
-  frame.setFont(&fonts::Font2);
-  frame.setTextDatum(textdatum_t::middle_right);
-  if (m.wifi_up) snprintf(buf, sizeof(buf), "%s:%u", m.ip, m.udp_port);
-  else snprintf(buf, sizeof(buf), "Wi-Fi off");
-  frame.drawString(buf, W - pad, bar_h / 2);
-
-  // Decision panel: only what QNX said, and only while it is fresh.
-  uint32_t fill = kYellow, ink = kInk;
-  const char* title = "NO DECISION";
-  const char* why = !m.qnx_alive ? chaka::reason_name(chaka::Reason::GatewayLost) : "waiting for QNX";
+  // Decision card: only what QNX said, and only while it is fresh. Otherwise "unsure" (fail closed).
+  int decision = 0;  // 0 unknown, 1 allow, 2 block
   if (m.qnx_alive && m.decision_fresh) {
-    why = chaka::reason_name(m.decision.reason);
-    switch (m.decision.decision) {
-      case chaka::Decision::Allow: fill = kGreen; ink = 0xFFFFFF; title = "CHARGE ALLOWED"; break;
-      case chaka::Decision::Block: fill = kRed; ink = 0xFFFFFF; title = "CHARGE BLOCKED"; break;
-      case chaka::Decision::Unknown: break;
-    }
+    if (m.decision.decision == chaka::Decision::Allow) decision = 1;
+    if (m.decision.decision == chaka::Decision::Block) decision = 2;
   }
-  frame.fillRect(0, panel_y, W, panel_h, color(fill));
-  frame.setTextColor(color(ink));
-  frame.setTextDatum(textdatum_t::middle_center);
-  frame.setFont(&fonts::FreeSansBold18pt7b);
-  frame.drawString(title, W / 2, panel_y + panel_h * 2 / 5);
-  frame.setFont(&fonts::FreeSans9pt7b);
-  frame.drawString(why, W / 2, panel_y + panel_h * 4 / 5);
-
-  // Info: BMS on the left, QNX and the bus on the right.
-  const int col2 = W / 2 + pad;
-  const int line = (H - info_y) / 4;
-  int y = info_y + line / 2;
-  frame.setTextDatum(textdatum_t::middle_left);
-  frame.setFont(&fonts::FreeSansBold9pt7b);
-  frame.setTextColor(color(kInk));
-  frame.drawString("BMS", pad, y);
-  frame.drawString("QNX", col2, y);
-  frame.setFont(&fonts::Font2);
-
-  y += line;
-  if (m.bms_alive) {
-    snprintf(buf, sizeof(buf), "%s  SoC %u%%", chaka::bms_state_name(m.bms.state), m.bms.soc_pct);
-    frame.setTextColor(color(kInk));
-  } else if (m.bms_ever) {
-    snprintf(buf, sizeof(buf), "SILENT %lu.%lu s", (unsigned long)(m.bms_age_ms / 1000),
-             (unsigned long)(m.bms_age_ms % 1000 / 100));
-    frame.setTextColor(color(kRed));
+  const uint32_t card[3] = {0xF5B800, 0x0D7336, 0xC81E1E};
+  const uint16_t mark = color(decision == 0 ? 0x0F1115 : 0xFFFFFF);
+  frame.fillRoundRect(X(12), Y(60), X(216), Y(168), 16, color(card[decision]));
+  if (decision == 0) {
+    // Question mark: a 270-degree hook, a stem and a dot.
+    frame.fillArc(X(120), Y(108), 25, 15, 180, 360, mark);
+    frame.fillArc(X(120), Y(108), 25, 15, 0, 90, mark);
+    frame.fillCircle(X(100), Y(108), 5, mark);
+    frame.drawWideLine(X(120), Y(128), X(120), Y(140), 5.0f, mark);
+    frame.fillCircle(X(120), Y(158), 6, mark);
+  } else if (decision == 1) {
+    // Lightning bolt.
+    frame.fillTriangle(X(130), Y(83), X(94), Y(129), X(122), Y(129), mark);
+    frame.fillTriangle(X(118), Y(119), X(146), Y(119), X(110), Y(165), mark);
   } else {
-    snprintf(buf, sizeof(buf), "never heard");
-    frame.setTextColor(color(kMuted));
+    // "No entry" sign.
+    frame.fillArc(X(120), Y(124), 41, 31, 0, 360, mark);
+    frame.drawWideLine(X(95), Y(99), X(145), Y(149), 5.0f, mark);
   }
-  frame.drawString(buf, pad, y);
-  frame.setTextColor(color(m.qnx_alive ? kGreen : kRed));
-  frame.drawString(m.qnx_alive ? "link ok" : "no link", col2, y);
+  const char* word[3] = {"UNSURE", "CHARGE", "BLOCK"};
+  frame.setFont(&fonts::FreeSansBold18pt7b);
+  frame.setTextDatum(textdatum_t::baseline_center);
+  frame.setTextColor(mark);
+  frame.drawString(word[decision], X(120), Y(208));
 
-  y += line;
-  frame.setTextColor(color(m.bms_alive ? kInk : kMuted));
-  snprintf(buf, sizeof(buf), "%u.%u V  %d.%u A  %d C", m.bms.pack_dv / 10, m.bms.pack_dv % 10, m.bms.current_da / 10,
-           (unsigned)(m.bms.current_da < 0 ? -m.bms.current_da : m.bms.current_da) % 10, m.bms.max_temp_c);
-  frame.drawString(buf, pad, y);
-  const char* bus = m.bus == chaka::BusState::Running ? "bus ok" : m.bus == chaka::BusState::BusOff ? "BUS OFF"
-                                                                                                    : "bus ...";
-  frame.setTextColor(color(m.bus == chaka::BusState::Running ? kInk : kRed));
-  snprintf(buf, sizeof(buf), "%s  tec %u rec %u", bus, m.tec, m.rec);
-  frame.drawString(buf, col2, y);
+  // Battery card: SoC from the bus; green fill only while charging is allowed.
+  frame.fillRoundRect(X(12), Y(240), X(216), Y(68), 14, color(0x181C24));
+  for (int t = 0; t < 2; ++t) frame.drawRoundRect(X(12) + t, Y(240) + t, X(216) - 2 * t, Y(68) - 2 * t, 14 - t, color(0x2E3646));
+  const uint16_t batt = color(m.bms_alive ? 0xF4F6F8 : 0x94A0B4);
+  for (int t = 0; t < 3; ++t) frame.drawRoundRect(X(26) + t, Y(256) + t, X(96) - 2 * t, Y(36) - 2 * t, 6 - t, batt);
+  frame.fillRoundRect(X(122), Y(265), X(6), Y(18), 2, batt);
+  char pct[8] = "--%";
+  if (m.bms_alive) {
+    const uint8_t soc = m.bms.soc_pct > 100 ? 100 : m.bms.soc_pct;
+    if (soc > 0) frame.fillRoundRect(X(32), Y(262), X(84 * soc / 100), Y(24), 3, decision == 1 ? color(0x22C55E) : batt);
+    snprintf(pct, sizeof(pct), "%u%%", soc);
+  } else {
+    frame.setFont(&fonts::FreeSansBold12pt7b);
+    frame.setTextColor(batt);
+    frame.drawString("?", X(74), Y(280));
+  }
+  frame.setFont(&fonts::FreeSansBold18pt7b);
+  frame.setTextColor(batt);
+  frame.drawString(pct, X(178), Y(283));
 
   frame.pushSprite(0, 0);
 }
