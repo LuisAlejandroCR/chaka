@@ -1,0 +1,171 @@
+// speaker.cpp: tones and spoken phrases on the MAX98357A through the legacy I2S driver of Arduino-ESP32 2.0.x.
+// One request at a time from a small queue; each opens I2S, writes the sound plus a tail of silence (the DMA ring
+// would otherwise cut the end into a click), then uninstalls the driver and drives the pins low again.
+#include "speaker.h"
+
+#include <Arduino.h>
+#include <driver/i2s.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
+#include <math.h>
+
+#include "pins.h"
+#include "voice_clips.h"
+
+namespace speaker {
+namespace {
+
+constexpr i2s_port_t kPort = I2S_NUM_1;
+constexpr uint32_t kRate = kVoiceRate;  // tones use the same rate as the clips
+constexpr int16_t kToneAmp = 6000;
+constexpr size_t kBlock = 256;  // frames per write
+
+struct Step {
+  uint16_t hz;  // 0 = silence
+  uint16_t ms;
+};
+
+// Rising = charge allowed, low = blocked, single mid = unsure, falling triple = QNX lost.
+const Step kCueCharge[] = {{660, 80}, {0, 25}, {990, 120}};
+const Step kCueBlock[] = {{330, 260}};
+const Step kCueUnsure[] = {{550, 140}};
+const Step kCueLost[] = {{880, 90}, {0, 25}, {660, 90}, {0, 25}, {440, 160}};
+
+struct Request {
+  bool voice;
+  chaka::Announce state;
+};
+
+QueueHandle_t queue = nullptr;
+volatile bool muted_ = false;
+int16_t buf[kBlock * 2];  // stereo frames, only touched by the task
+
+bool open_i2s() {
+  i2s_config_t cfg = {};
+  cfg.mode = static_cast<i2s_mode_t>(I2S_MODE_MASTER | I2S_MODE_TX);
+  cfg.sample_rate = kRate;
+  cfg.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
+  cfg.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT;
+  cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
+  cfg.dma_buf_count = 6;
+  cfg.dma_buf_len = 256;
+  cfg.tx_desc_auto_clear = true;
+  if (i2s_driver_install(kPort, &cfg, 0, nullptr) != ESP_OK) return false;
+  i2s_pin_config_t pc = {};
+  pc.mck_io_num = I2S_PIN_NO_CHANGE;
+  pc.bck_io_num = pins::AMP_BCLK;
+  pc.ws_io_num = pins::AMP_LRC;
+  pc.data_out_num = pins::AMP_DIN;
+  pc.data_in_num = I2S_PIN_NO_CHANGE;
+  if (i2s_set_pin(kPort, &pc) != ESP_OK) {
+    i2s_driver_uninstall(kPort);
+    return false;
+  }
+  return true;
+}
+
+void write_frames(size_t frames) {
+  size_t written = 0;
+  i2s_write(kPort, buf, frames * 2 * sizeof(int16_t), &written, portMAX_DELAY);
+}
+
+void close_i2s() {
+  memset(buf, 0, sizeof(buf));
+  for (int i = 0; i < 8; ++i) write_frames(kBlock);  // ~130 ms of silence pushes the last sound out of the DMA
+  i2s_driver_uninstall(kPort);
+  pins_low();
+}
+
+void play_steps(const Step* steps, size_t count) {
+  const uint32_t fade = kRate / 200;  // 5 ms ramps: no click at the edges
+  for (size_t k = 0; k < count; ++k) {
+    const uint32_t total = kRate * steps[k].ms / 1000;
+    const float step = 2.0f * static_cast<float>(M_PI) * steps[k].hz / kRate;
+    float phase = 0;
+    uint32_t done = 0;
+    while (done < total) {
+      size_t f = 0;
+      for (; f < kBlock && done < total; ++f, ++done) {
+        float env = 1.0f;
+        if (done < fade) env = static_cast<float>(done) / fade;
+        else if (total - done < fade) env = static_cast<float>(total - done) / fade;
+        const int16_t v = steps[k].hz == 0 ? 0 : static_cast<int16_t>(sinf(phase) * kToneAmp * env);
+        phase += step;
+        buf[f * 2] = buf[f * 2 + 1] = v;
+      }
+      write_frames(f);
+    }
+  }
+}
+
+void play_clip(const VoiceClip& c) {
+  size_t done = 0;
+  while (done < c.samples) {
+    size_t f = 0;
+    for (; f < kBlock && done < c.samples; ++f, ++done) buf[f * 2] = buf[f * 2 + 1] = c.pcm[done];
+    write_frames(f);
+  }
+}
+
+void play(const Request& r) {
+  if (!open_i2s()) {
+    pins_low();
+    Serial.println("speaker: i2s FAILED");
+    return;
+  }
+  const uint8_t i = static_cast<uint8_t>(r.state);
+  if (r.voice) {
+    play_clip(kVoiceClips[i < chaka::kAnnounceCount ? i : 0]);
+  } else {
+    switch (r.state) {
+      case chaka::Announce::Charge: play_steps(kCueCharge, sizeof(kCueCharge) / sizeof(kCueCharge[0])); break;
+      case chaka::Announce::Block: play_steps(kCueBlock, sizeof(kCueBlock) / sizeof(kCueBlock[0])); break;
+      case chaka::Announce::Lost: play_steps(kCueLost, sizeof(kCueLost) / sizeof(kCueLost[0])); break;
+      default: play_steps(kCueUnsure, sizeof(kCueUnsure) / sizeof(kCueUnsure[0])); break;
+    }
+  }
+  close_i2s();
+}
+
+void task(void*) {
+  Request r;
+  for (;;) {
+    if (xQueueReceive(queue, &r, portMAX_DELAY) == pdTRUE) play(r);
+  }
+}
+
+void post(bool voice, chaka::Announce a) {
+  if (!queue) return;
+  const Request r{voice, a};
+  if (xQueueSend(queue, &r, 0) != pdTRUE) Serial.println("speaker: busy, dropped");
+}
+
+}  // namespace
+
+void pins_low() {
+  for (int pin : {pins::AMP_BCLK, pins::AMP_LRC, pins::AMP_DIN}) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+  }
+}
+
+bool begin() {
+  pins_low();
+  queue = xQueueCreate(3, sizeof(Request));
+  if (!queue) return false;
+  // Core 0, low priority: the Arduino loop (CAN, UDP, screen) stays alone on core 1.
+  return xTaskCreatePinnedToCore(task, "speaker", 4096, nullptr, 1, nullptr, 0) == pdPASS;
+}
+
+void tone(chaka::Announce a) {
+  if (!muted_) post(false, a);
+}
+
+void say(chaka::Announce a) { post(true, a); }
+
+void set_muted(bool on) { muted_ = on; }
+
+bool muted() { return muted_; }
+
+}  // namespace speaker
