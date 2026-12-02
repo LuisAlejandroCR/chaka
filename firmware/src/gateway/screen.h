@@ -31,14 +31,20 @@ struct ScreenModel {
 class Screen {
  public:
   bool begin();
+  void boot_animation();  // CAN ... QNX, about 2 s, once at power-on
   void draw(const ScreenModel& m);
   // Runtime tuning over serial, so the panel can be set without reflashing.
   void set_rotation(int r);
   void set_invert(bool on);
   void set_swap_rb(bool on);
+  void reset_links() { can_ever_ = wifi_ever_ = qnx_ever_ = false; }  // for the demo states
 
  private:
-  uint32_t color(uint32_t rgb) const;  // #RRGGBB -> panel color, honoring the red/blue swap
+  uint16_t color(uint32_t rgb) const;  // #RRGGBB -> RGB565, honoring the red/blue swap
+  enum class Link { Never, Up, Lost };  // grey, white, red/amber with a cross
+  void chip(int kind, Link state);       // kind: 0 CAN, 1 Wi-Fi, 2 QNX
+  // A link that was up once and is down now reads "lost", not "never".
+  bool can_ever_ = false, wifi_ever_ = false, qnx_ever_ = false;
   bool swap_rb_ = false;
   bool ok_ = false;
 };
