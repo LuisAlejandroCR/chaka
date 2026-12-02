@@ -4,7 +4,7 @@
 #include <unity.h>
 
 #include "demo_frames.h"
-#include "wire.h"
+#include "chaka_wire.h"
 
 using namespace chaka;
 

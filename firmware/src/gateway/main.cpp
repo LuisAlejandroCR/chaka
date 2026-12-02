@@ -11,7 +11,7 @@
 #include "demo_frames.h"
 #include "pins.h"
 #include "screen.h"
-#include "wire.h"
+#include "chaka_wire.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
