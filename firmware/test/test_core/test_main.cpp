@@ -1,8 +1,9 @@
-// test_main.cpp: host unit tests of lib/chaka_core (wire format, demo frames, freshness). Run: pio test -e native
+// test_main.cpp: host unit tests of lib/chaka_core (wire format, demo frames, freshness, announced state). Run: pio test -e native
 #include <string.h>
 
 #include <unity.h>
 
+#include "announce.h"
 #include "demo_frames.h"
 #include "chaka_wire.h"
 
@@ -190,6 +191,34 @@ static void test_freshness() {
   TEST_ASSERT_FALSE(f.alive(0x00000010u));
 }
 
+static void test_announce_state() {
+  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(false, false, false, Decision::Allow));
+  TEST_ASSERT_EQUAL(Announce::Lost, announce_state(false, true, true, Decision::Allow));
+  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(true, true, false, Decision::Allow));
+  TEST_ASSERT_EQUAL(Announce::Charge, announce_state(true, true, true, Decision::Allow));
+  TEST_ASSERT_EQUAL(Announce::Block, announce_state(true, true, true, Decision::Block));
+  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(true, true, true, Decision::Unknown));
+  TEST_ASSERT_EQUAL_STRING("QNX LOST", announce_name(Announce::Lost));
+}
+
+static void test_announce_debounce() {
+  AnnounceDebounce d(300);
+  Announce out = Announce::Unsure;
+  TEST_ASSERT_FALSE(d.update(Announce::Block, 0, out));      // power-on baseline: silent
+  TEST_ASSERT_FALSE(d.update(Announce::Charge, 100, out));   // new state starts its hold
+  TEST_ASSERT_FALSE(d.update(Announce::Charge, 399, out));
+  TEST_ASSERT_TRUE(d.update(Announce::Charge, 400, out));    // held 300 ms: announced once
+  TEST_ASSERT_EQUAL(Announce::Charge, out);
+  TEST_ASSERT_FALSE(d.update(Announce::Charge, 900, out));
+  TEST_ASSERT_FALSE(d.update(Announce::Unsure, 1000, out));  // a short blip back and forth stays quiet
+  TEST_ASSERT_FALSE(d.update(Announce::Charge, 1100, out));
+  TEST_ASSERT_FALSE(d.update(Announce::Charge, 2000, out));
+  TEST_ASSERT_FALSE(d.update(Announce::Lost, 3000, out));
+  TEST_ASSERT_TRUE(d.update(Announce::Lost, 3300, out));
+  TEST_ASSERT_EQUAL(Announce::Lost, out);
+  TEST_ASSERT_EQUAL(Announce::Lost, d.current());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_hello_roundtrip);
@@ -202,5 +231,7 @@ int main(int, char**) {
   RUN_TEST(test_unpack_checks_id_and_dlc);
   RUN_TEST(test_request_and_ack_roundtrip);
   RUN_TEST(test_freshness);
+  RUN_TEST(test_announce_state);
+  RUN_TEST(test_announce_debounce);
   return UNITY_END();
 }

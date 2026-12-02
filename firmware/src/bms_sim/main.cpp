@@ -2,7 +2,8 @@
 //   0x110 status every 100 ms, 0x111 limits every 500 ms, 0x112 ack for every 0x210 charge request.
 // It charges only while a charger keeps asking (a request at least every 1.5 s) and it accepted the last one:
 // the BMS side is fail-closed too. The BOOT button silences it completely (no status, no ack) to show
-// what the QNX guard does when the BMS stops talking. Not a real BMS model; numbers are for the demo.
+// what the QNX guard does when the BMS stops talking; the fault button (GPIO7) toggles an over-temperature fault
+// to show QNX blocking a BMS that talks but is unsafe. Not a real BMS model; numbers are for the demo.
 #include <Arduino.h>
 
 #include "can_bus.h"
@@ -11,7 +12,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-bms-sim/0.1.0";
+constexpr char kFirmware[] = "chaka-bms-sim/0.2.0";
 constexpr uint32_t kRequestWindowMs = 1500;
 constexpr int kCells = 13;
 
@@ -140,14 +141,28 @@ void handle_serial() {
   }
 }
 
-void handle_button(uint32_t now) {
-  static bool was_down = false;
-  static uint32_t changed = 0;
-  const bool down = digitalRead(pins::BMS_BUTTON) == LOW;
-  if (down != was_down && now - changed > 40) {  // 40 ms debounce
+// A debounced push button to GND: true once per press. 40 ms debounce.
+struct Button {
+  int pin;
+  bool was_down = false;
+  uint32_t changed = 0;
+  bool pressed(uint32_t now) {
+    const bool down = digitalRead(pin) == LOW;
+    if (down == was_down || now - changed <= 40) return false;
     changed = now;
     was_down = down;
-    if (down) set_muted(!muted);
+    return down;
+  }
+};
+
+Button mute_button{pins::BMS_BUTTON};
+Button fault_button{pins::BMS_FAULT_BUTTON};
+
+void handle_buttons(uint32_t now) {
+  if (mute_button.pressed(now)) set_muted(!muted);
+  if (fault_button.pressed(now)) {
+    faults ^= chaka::kFaultOverTemp;
+    Serial.printf("button: fault over-temp %s\n", (faults & chaka::kFaultOverTemp) ? "ON" : "cleared");
   }
 }
 
@@ -158,6 +173,7 @@ void setup() {
   delay(300);
   Serial.printf("{\"t\":\"hello\",\"fw\":\"%s\"}\n", kFirmware);
   pinMode(pins::BMS_BUTTON, INPUT_PULLUP);
+  pinMode(pins::BMS_FAULT_BUTTON, INPUT_PULLUP);
   canbus::begin(canbus::kMode, pins::CAN_TX, pins::CAN_RX, pins::CAN_BITRATE);
   last_sim = millis();
 }
@@ -169,7 +185,7 @@ void loop() {
   simulate(now);
   send_periodic(now);
   handle_serial();
-  handle_button(now);
+  handle_buttons(now);
   led();
   if (now - last_log >= 1000) {
     last_log = now;

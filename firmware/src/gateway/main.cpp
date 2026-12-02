@@ -3,14 +3,17 @@
 //   UDP -> CAN: QNX sends CAN_TX messages (charge requests, guard decisions); they go on the bus.
 // QNX is the client and sends HELLO every 500 ms: replies travel back through the QEMU and WSL2 NATs on the
 // path QNX opened, so nothing has to be forwarded into the guest. The gateway decides nothing.
+// The speaker beeps when the shown state changes; the box button says the state aloud.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
 
+#include "announce.h"
 #include "can_bus.h"
 #include "demo_frames.h"
 #include "pins.h"
 #include "screen.h"
+#include "speaker.h"
 #include "chaka_wire.h"
 
 #if __has_include("secrets.h")
@@ -23,11 +26,12 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.5.1";
+constexpr char kFirmware[] = "chaka-gateway/0.6.0";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
 constexpr uint32_t kBmsWindowMs = 500;        // status every 100 ms
+constexpr uint32_t kAnnounceHoldMs = 300;     // a state must hold this long before it beeps
 
 Screen screen;
 ScreenModel model;
@@ -44,6 +48,8 @@ uint32_t tx_seq = 0;
 uint32_t rx_frames = 0, tx_frames = 0, dropped = 0, udp_bad = 0;
 uint32_t last_status_ms = 0, last_draw_ms = 0, last_wifi_try_ms = 0;
 bool echo_frames = false;  // serial "candump" of every frame, toggled with "dump"
+chaka::AnnounceDebounce announcer(kAnnounceHoldMs);
+bool qnx_ever = false;  // QNX link was up once: its loss is announced as "lost", not "unsure"
 
 void print_frame(const char* dir, const chaka::CanFrame& f) {
   Serial.printf("%s %03lX [%u]", dir, (unsigned long)f.id, f.dlc);
@@ -216,31 +222,61 @@ void handle_serial() {
       screen.reset_links();
       if (demo_state >= 3) screen.draw(demo_model(2));  // links seen up once, so they read "lost"
       Serial.printf("demo %d\n", demo_state);
+    } else if (strcmp(line, "say") == 0) {
+      speaker::say(announcer.current());
+      Serial.printf("say %s\n", chaka::announce_name(announcer.current()));
+    } else if (sscanf(line, "cue %d", &v) == 1 && v >= 0 && v < chaka::kAnnounceCount) {
+      speaker::tone(static_cast<chaka::Announce>(v), true);  // a manual test plays even when muted
+      Serial.printf("cue %s\n", chaka::announce_name(static_cast<chaka::Announce>(v)));
+    } else if (sscanf(line, "mute %d", &v) == 1) {
+      speaker::set_muted(v != 0);
+      Serial.printf("mute %d (tones only; the button still speaks)\n", v != 0);
     } else if (strcmp(line, "ip") == 0) {
       Serial.printf("ip %s port %u wifi %s\n", model.ip, kUdpPort, model.wifi_up ? "up" : "down");
     } else {
-      Serial.println("commands: dump | ip | demo <0-4> | rot <0-7> | inv <0|1> | bgr <0|1>");
+      Serial.println("commands: dump | ip | demo <0-4> | say | cue <0-3> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1>");
+    }
+  }
+}
+
+// The state the screen card shows, as the speaker names it. A tone once it changed and held.
+void announce(const ScreenModel& m, uint32_t now) {
+  qnx_ever |= model.qnx_alive;  // the live link only: a demo state must not count as "QNX was up"
+  const bool ever = demo_state ? demo_state >= 3 : qnx_ever;  // demo 3 and 4 had QNX up before
+  chaka::Announce a = chaka::announce_state(m.qnx_alive, ever, m.decision_fresh, m.decision.decision);
+  chaka::Announce changed;
+  if (announcer.update(a, now, changed)) {
+    Serial.printf("state %s\n", chaka::announce_name(changed));
+    speaker::tone(changed);
+  }
+}
+
+// Box button: press says the current state aloud. 40 ms debounce, acts on the press.
+void handle_button(uint32_t now) {
+  static bool was_down = false;
+  static uint32_t changed = 0;
+  const bool down = digitalRead(pins::BOX_BUTTON) == LOW;
+  if (down != was_down && now - changed > 40) {
+    changed = now;
+    was_down = down;
+    if (down) {
+      Serial.printf("button: say %s\n", chaka::announce_name(announcer.current()));
+      speaker::say(announcer.current());
     }
   }
 }
 
 }  // namespace
 
-// Idle speaker pins are driven low, so the amplifier stays silent instead of amplifying display noise.
-void speaker_pins_low() {
-  for (int pin : {pins::AMP_BCLK, pins::AMP_LRC, pins::AMP_DIN}) {
-    pinMode(pin, OUTPUT);
-    digitalWrite(pin, LOW);
-  }
-}
-
 void setup() {
-  speaker_pins_low();  // first, before the display starts its SPI traffic
+  speaker::pins_low();  // first, before the display starts its SPI traffic
   Serial.begin(115200);
   delay(300);
   Serial.printf("{\"t\":\"hello\",\"fw\":\"%s\"}\n", kFirmware);
   screen.begin();
   screen.boot_animation();
+  pinMode(pins::BOX_BUTTON, INPUT_PULLUP);
+  if (!speaker::begin()) Serial.println("speaker: task FAILED");
   model.udp_port = kUdpPort;
   model.can_mode = canbus::mode_name(canbus::kMode);
   canbus::begin(canbus::kMode, pins::CAN_TX, pins::CAN_RX, pins::CAN_BITRATE);
@@ -261,6 +297,7 @@ void loop() {
   poll_can(now);
   poll_udp(now);
   handle_serial();
+  handle_button(now);
 
   if (now - last_status_ms >= 1000) {
     last_status_ms = now;
@@ -274,7 +311,9 @@ void loop() {
     model.qnx_alive = qnx.alive(now);
     model.decision_fresh = decision_seen.alive(now);
     model.rx_frames = rx_frames;
-    screen.draw(demo_state ? demo_model(demo_state) : model);
+    const ScreenModel shown = demo_state ? demo_model(demo_state) : model;
+    screen.draw(shown);
+    announce(shown, now);
   }
   delay(1);
 }

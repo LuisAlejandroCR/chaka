@@ -11,14 +11,18 @@ constexpr int CAN_TX = 18;
 constexpr int CAN_RX = 8;  // ignored in open-drain mode: the bus is the single wire on CAN_TX
 constexpr unsigned long CAN_BITRATE = 125000;  // bench: slow edges with pull-ups, short wires
 
-// --- Gateway speaker: MAX98357A on I2S1. Not played yet, but its pins must never float: left floating, the amp
-// picks up the display SPI traffic as clicks and hiss (fixed the same way in lend4iu-box, 2026-11).
+// --- Gateway speaker: MAX98357A on I2S1. A tone per state change and the spoken state. Its pins must never float
+// between sounds: left floating, the amp picks up the display SPI traffic as clicks and hiss (as in lend4iu-box).
 constexpr int AMP_BCLK = 15;
 constexpr int AMP_LRC = 16;
 constexpr int AMP_DIN = 17;
 
+// --- Gateway box button (to GND, internal pull-up): press = say the current state aloud.
+constexpr int BOX_BUTTON = 7;
+
 // --- BMS simulator (bare board).
-constexpr int BMS_BUTTON = 0;  // BOOT button: press to silence / wake the BMS
+constexpr int BMS_BUTTON = 0;        // BOOT button: press to silence / wake the BMS
+constexpr int BMS_FAULT_BUTTON = 7;  // push button to GND: each press toggles an over-temp fault (QNX must block)
 
 // --- Gateway (the box): ILI9341 2.8" panel driven in ILI9342 mode over SPI. Backlight tied to 3V3.
 constexpr int TFT_SCLK = 12;
