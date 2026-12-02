@@ -4,7 +4,7 @@
 
 #include <stdint.h>
 
-#include "wire.h"
+#include "chaka_wire.h"
 
 namespace canbus {
 

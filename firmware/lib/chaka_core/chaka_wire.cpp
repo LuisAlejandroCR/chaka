@@ -1,5 +1,5 @@
 // wire.cpp: encoder and decoder of chaka-udp v1 (see wire.h). Every length is checked before a byte is read.
-#include "wire.h"
+#include "chaka_wire.h"
 
 #include <string.h>
 
