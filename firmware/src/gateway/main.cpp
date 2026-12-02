@@ -226,7 +226,7 @@ void handle_serial() {
       speaker::say(announcer.current());
       Serial.printf("say %s\n", chaka::announce_name(announcer.current()));
     } else if (sscanf(line, "cue %d", &v) == 1 && v >= 0 && v < chaka::kAnnounceCount) {
-      speaker::tone(static_cast<chaka::Announce>(v));
+      speaker::tone(static_cast<chaka::Announce>(v), true);  // a manual test plays even when muted
       Serial.printf("cue %s\n", chaka::announce_name(static_cast<chaka::Announce>(v)));
     } else if (sscanf(line, "mute %d", &v) == 1) {
       speaker::set_muted(v != 0);
@@ -241,7 +241,7 @@ void handle_serial() {
 
 // The state the screen card shows, as the speaker names it. A tone once it changed and held.
 void announce(const ScreenModel& m, uint32_t now) {
-  qnx_ever |= m.qnx_alive;
+  qnx_ever |= model.qnx_alive;  // the live link only: a demo state must not count as "QNX was up"
   const bool ever = demo_state ? demo_state >= 3 : qnx_ever;  // demo 3 and 4 had QNX up before
   chaka::Announce a = chaka::announce_state(m.qnx_alive, ever, m.decision_fresh, m.decision.decision);
   chaka::Announce changed;

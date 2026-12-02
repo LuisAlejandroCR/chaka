@@ -9,9 +9,9 @@ namespace speaker {
 
 void pins_low();         // also called first thing in setup(), before the display starts
 bool begin();            // starts the playback task; false if it could not
-void tone(chaka::Announce a);  // the state's tone, queued
-void say(chaka::Announce a);   // the state's phrase, queued
-void set_muted(bool on);       // mutes the automatic tones only; say() always speaks
+void tone(chaka::Announce a, bool even_muted = false);  // the state's tone, queued
+void say(chaka::Announce a);   // the state's phrase, queued; ignored while a phrase is queued or playing
+void set_muted(bool on);       // mutes the automatic tones (and drops queued ones); say() always speaks
 bool muted();
 
 }  // namespace speaker

@@ -128,17 +128,27 @@ void play(const Request& r) {
   close_i2s();
 }
 
+volatile bool voice_pending = false;  // a phrase is queued or playing: more presses do not stack up
+
 void task(void*) {
   Request r;
   for (;;) {
-    if (xQueueReceive(queue, &r, portMAX_DELAY) == pdTRUE) play(r);
+    if (xQueueReceive(queue, &r, portMAX_DELAY) == pdTRUE) {
+      play(r);
+      if (r.voice) voice_pending = false;
+    }
   }
 }
 
 void post(bool voice, chaka::Announce a) {
   if (!queue) return;
+  if (voice && voice_pending) return;
   const Request r{voice, a};
-  if (xQueueSend(queue, &r, 0) != pdTRUE) Serial.println("speaker: busy, dropped");
+  if (xQueueSend(queue, &r, 0) != pdTRUE) {
+    Serial.println("speaker: busy, dropped");
+    return;
+  }
+  if (voice) voice_pending = true;
 }
 
 }  // namespace
@@ -158,13 +168,20 @@ bool begin() {
   return xTaskCreatePinnedToCore(task, "speaker", 4096, nullptr, 1, nullptr, 0) == pdPASS;
 }
 
-void tone(chaka::Announce a) {
-  if (!muted_) post(false, a);
+void tone(chaka::Announce a, bool even_muted) {
+  if (even_muted || !muted_) post(false, a);
 }
 
 void say(chaka::Announce a) { post(true, a); }
 
-void set_muted(bool on) { muted_ = on; }
+void set_muted(bool on) {
+  muted_ = on;
+  // Drop what is still queued. A queued phrase goes too, so voice_pending must not stay stuck.
+  if (on && queue) {
+    xQueueReset(queue);
+    voice_pending = false;
+  }
+}
 
 bool muted() { return muted_; }
 
