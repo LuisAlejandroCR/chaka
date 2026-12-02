@@ -1,5 +1,5 @@
 // main.cpp: the chaka gateway (the box). Bridges the CAN bus to QNX over UDP and shows the QNX decision.
-//   CAN -> UDP: every frame on the bus goes to the last QNX that sent a HELLO (chaka-udp v1, docs/PROTOCOL.md).
+//   CAN -> UDP: every frame on the bus goes to the last QNX that sent a HELLO (chaka-udp v1, see wire.h).
 //   UDP -> CAN: QNX sends CAN_TX messages (charge requests, guard decisions); they go on the bus.
 // QNX is the client and sends HELLO every 500 ms: replies travel back through the QEMU and WSL2 NATs on the
 // path QNX opened, so nothing has to be forwarded into the guest. The gateway decides nothing.

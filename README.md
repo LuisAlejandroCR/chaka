@@ -7,21 +7,53 @@ with two ESP32-S3 boards and no Raspberry Pi.
 - `gateway` (ESP32-S3 + 2.8" screen) bridges the bus to QNX over Wi-Fi/UDP and shows what QNX decided.
 - QNX runs the charge guard: **no fresh communication and acknowledgment from the BMS, no charging.**
 
-Status: **work in progress.** What exists today is the ESP32 firmware and a PC stand-in for the guard; the QNX
-side is not in this repository yet. Nothing here has been run on the boards yet.
+**Status: work in progress.** Today this repository holds the ESP32 firmware and a PC stand-in for the guard.
+The QNX side is not here yet, and nothing has run on the boards yet. The CAN frames are a demo layout of our
+own, not a standard. No timing or latency figures are published.
+
+## Layout
 
 | Path | What |
 |---|---|
-| `firmware/` | PlatformIO project: `gateway`, `bms_sim`, host tests of `lib/chaka_core` |
-| `hardware/WIRING.md` | Wiring in the three bus modes and the bring-up order |
-| `docs/PROTOCOL.md` | chaka-udp v1 and the demo CAN frames |
-| `tools/host/fake_guard.py` | PC stand-in for the QNX guard, for bring-up only |
+| `firmware/` | PlatformIO project: `gateway`, `bms_sim`, and host tests of `lib/chaka_core` |
+| `firmware/include/pins.h` | Every GPIO and panel constant |
+| `firmware/lib/chaka_core/` | UDP wire format (`wire.h`) and demo CAN frames (`demo_frames.h`), no Arduino |
+| `tools/host/fake_guard.py` | PC stand-in for the QNX guard, for bring-up only (Python 3, standard library) |
+
+## Hardware
+
+Two ESP32-S3 DevKitC-1 N16R8, one SN65HVD230 CAN transceiver module per board (3.3 V).
+
+| Function | GPIO |
+|---|---|
+| CAN TX → transceiver CTX | 18 |
+| CAN RX ← transceiver CRX | 8 |
+| BMS silence button (`bms_sim`) | 0 (BOOT) |
+| TFT SCLK / MOSI / MISO / CS / DC / RST (`gateway`) | 12 / 11 / 13 / 10 / 9 / 21 |
+
+CANH to CANH and CANL to CANL between the two transceivers, common ground, 120 Ω at each end (most modules
+already have it: ~60 Ω between CANH and CANL with power off). Bus mode: build flag `CHAKA_CAN_MODE` in
+`platformio.ini` — `0` transceivers (default), `1` single open-drain wire with a 4.7 kΩ pull-up (bench only,
+unproven), `2` self-test on one board with no wires. Both boards must use the same mode.
+
+## Build and run
 
 ```bash
 cd firmware
-pio run -e bms_sim -t upload      # bare board, UART port
-pio run -e gateway -t upload      # the box, native USB port (needs src/gateway/secrets.h for Wi-Fi)
-pio test -e native                # host tests
+cp src/gateway/secrets.h.example src/gateway/secrets.h   # then fill in Wi-Fi by hand; never committed
+pio run -e bms_sim -t upload -t monitor    # bare board, UART port
+pio run -e gateway -t upload -t monitor    # the box, native USB port
+pio test -e native                         # host tests
 ```
 
-The CAN layout is a demo protocol of our own, not a standard. No timing or latency figures are published.
+Then, from a PC on the same network, using the IP shown on the box:
+
+```bash
+python tools/host/fake_guard.py <gateway-ip>
+```
+
+Expected: green `CHARGE ALLOWED`; press BOOT on `bms_sim` → red `CHARGE BLOCKED`; stop the script → yellow
+`NO DECISION`.
+
+Serial commands — `gateway`: `dump`, `ip`, `rot 0-7`, `inv 0|1`, `bgr 0|1`. `bms_sim`: `mute`, `talk`,
+`fault ot|ov|cell`, `clear`, `soc <0-100>`.

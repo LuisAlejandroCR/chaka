@@ -1,6 +1,6 @@
 // wire.h: the UDP wire format between the ESP32-S3 gateway and the QNX side ("chaka-udp v1").
 // One datagram carries one message. Little-endian. Pure C++, no Arduino: tested on the host.
-// Not cannelloni and not slcan: a small format of our own, documented in docs/PROTOCOL.md.
+// Not cannelloni and not slcan: a small format of our own; the byte layout is in this file.
 #pragma once
 
 #include <stddef.h>

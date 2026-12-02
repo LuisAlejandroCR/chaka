@@ -1,6 +1,6 @@
 // pins.h: the single place for every GPIO number and panel constant of both chaka nodes.
 // Display pins: the box wiring confirmed in an earlier project (2026-11-12). CAN pins: chosen free on both boards.
-// Mirrored in hardware/WIRING.md; change both together.
+// Wiring summary in the README; change both together.
 #pragma once
 
 namespace pins {
@@ -26,7 +26,7 @@ constexpr int TFT_WIDTH = 320;
 constexpr int TFT_HEIGHT = 240;
 
 // Panel orientation and color, as in an earlier project. They can be tried at runtime over serial (rot / inv / bgr)
-// without reflashing; write the chosen values here and in hardware/WIRING.md.
+// without reflashing; write the chosen values here.
 constexpr int DISPLAY_ROTATION = 0;
 constexpr bool DISPLAY_INVERT = true;
 constexpr bool DISPLAY_SWAP_RB = false;  // true: red and blue are swapped by the panel (MADCTL BGR)

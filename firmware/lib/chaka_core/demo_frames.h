@@ -1,6 +1,6 @@
 // demo_frames.h: the CAN frames of the chaka bench demo (BMS simulator, QNX charge guard, gateway screen).
 // These identifiers and layouts are OUR OWN demo protocol. They do not follow any vendor or standard BMS
-// protocol, and the README must not say they do. Pure C++, tested on the host. Documented in docs/PROTOCOL.md.
+// protocol, and the README must not say they do. Pure C++, tested on the host.
 #pragma once
 
 #include <stdint.h>
