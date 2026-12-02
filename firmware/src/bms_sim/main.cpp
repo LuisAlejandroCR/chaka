@@ -12,7 +12,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-bms-sim/0.2.0";
+constexpr char kFirmware[] = "chaka-bms-sim/0.2.1";
 constexpr uint32_t kRequestWindowMs = 1500;
 constexpr int kCells = 13;
 
@@ -36,14 +36,17 @@ chaka::BmsState state() {
   return charging ? chaka::BmsState::Charging : chaka::BmsState::Ready;
 }
 
+// The board RGB LED: blue ready, green charging, red fault, blinking white silent. Its GPIO depends on the
+// DevKitC-1 revision (48 on v1.0, 38 on v1.1); "led <pin>" tries another one without reflashing.
+int led_pin = pins::BMS_RGB_LED;
+
 void led() {
-#ifdef RGB_BUILTIN
   const uint32_t t = millis();
-  if (muted) neopixelWrite(RGB_BUILTIN, (t / 250) % 2 ? 20 : 0, (t / 250) % 2 ? 20 : 0, (t / 250) % 2 ? 20 : 0);
-  else if (faults) neopixelWrite(RGB_BUILTIN, 40, 0, 0);
-  else if (charging) neopixelWrite(RGB_BUILTIN, 0, 40, 0);
-  else neopixelWrite(RGB_BUILTIN, 0, 0, 40);
-#endif
+  const uint8_t w = (t / 250) % 2 ? 20 : 0;
+  if (muted) neopixelWrite(led_pin, w, w, w);
+  else if (faults) neopixelWrite(led_pin, 40, 0, 0);
+  else if (charging) neopixelWrite(led_pin, 0, 40, 0);
+  else neopixelWrite(led_pin, 0, 0, 40);
 }
 
 void send(const chaka::CanFrame& f) {
@@ -135,7 +138,12 @@ void handle_serial() {
     else if (strcmp(line, "fault cell") == 0) faults |= chaka::kFaultCellImbalance;
     else if (strcmp(line, "clear") == 0) faults = 0;
     else if (sscanf(line, "soc %d", &v) == 1) soc = constrain(v, 0, 100);
-    else Serial.println("commands: mute | talk | fault ot|ov|cell | clear | soc <0-100>");
+    else if (sscanf(line, "led %d", &v) == 1 && v >= 0 && v <= 48) {
+      neopixelWrite(led_pin, 0, 0, 0);
+      led_pin = v;
+      Serial.printf("led on GPIO %d\n", led_pin);
+    }
+    else Serial.println("commands: mute | talk | fault ot|ov|cell | clear | soc <0-100> | led <gpio>");
     Serial.printf("bms state %s soc %d faults 0x%02X %s\n", chaka::bms_state_name(state()), (int)soc, faults,
                   muted ? "SILENT" : "talking");
   }
