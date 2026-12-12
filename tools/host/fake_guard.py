@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """fake_guard.py: a stand-in for the QNX charge guard, run on the PC, to bring up the gateway and the BMS
 simulator before the QNX side exists. Standard library only. It is NOT the judged part: the guard that counts
-runs in C on QNX 8.0 and must keep the same policy and the same wire format (firmware/lib/chaka_core/wire.h).
+runs in C on QNX 8.0 and must keep the same policy and the same wire format (firmware/lib/chaka_core/chaka_wire.h).
 
 Usage:  python tools/host/fake_guard.py <gateway-ip> [--port 7100] [--no-charge] [--quiet]
 """
