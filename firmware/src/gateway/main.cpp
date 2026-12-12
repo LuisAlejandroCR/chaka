@@ -27,7 +27,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.8.0";
+constexpr char kFirmware[] = "chaka-gateway/0.8.1";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
@@ -170,11 +170,11 @@ void send_status(uint32_t now) {
   model.bus = h.state;
   model.tec = h.tx_err;
   model.rec = h.rx_err;
-  Serial.printf("stat bus %u tec %u rec %u rx %lu tx %lu drop %lu bad %lu qnx %s bms %s car %s heap %u\n",
+  Serial.printf("stat bus %u tec %u rec %u rx %lu tx %lu drop %lu bad %lu qnx %s bms %s car %s heap %u shows %s\n",
                 (unsigned)h.state, h.tx_err, h.rx_err, (unsigned long)rx_frames, (unsigned long)tx_frames,
                 (unsigned long)dropped, (unsigned long)udp_bad, qnx.alive(now) ? "up" : "down",
                 bms_seen.alive(now) ? "up" : "down", car_seen.alive(now) ? "up" : "down",
-                (unsigned)ESP.getFreeHeap());
+                (unsigned)ESP.getFreeHeap(), chaka::announce_name(announcer.current()));
 
   // How the screen runs, and whether it costs anything to the bridge. Times in ms: per frame, and the worst ones.
   const screen_task::Stats p = screen_task::take_stats();
