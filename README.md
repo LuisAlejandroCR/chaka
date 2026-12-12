@@ -69,7 +69,7 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 48 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
 | Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 31 of 31 host tests | `firmware/`, `pio run`, `pio test -e native` |
-| The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | **Pending**: not tested yet | — |
+| The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | Runs on the real boards with **typed distances**, no sensors yet: the same 48 checks | `tools/host/rehearse.py` |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
 | Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
 | Web page served by the PC: what the car sees, who is in charge, and a driver button for the phone | **Pending**: not started | — |
@@ -208,7 +208,7 @@ pio test -e native                                       # host tests; needs g++
 
 ### 4. Join the boards and QNX
 
-Not tested yet with the real boards. With both plugged into the PC by their UART ports, one command boots QNX, types the
+With both boards plugged into the PC by their UART ports, one command boots QNX, types the
 distances of the sensors, checks every case on both boards and in QNX, and stops QNX at the end. If the motors have
 power they turn: wheels off the ground first.
 
