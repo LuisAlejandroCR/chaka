@@ -1,4 +1,4 @@
-// lgfx_panel.h: LovyanGFX device for the 320x240 ILI9342-mode panel of the box. Same setup as an earlier project.
+// lgfx_panel.h: LovyanGFX device for the 320x240 ILI9342-mode panel of the box.
 #pragma once
 
 #define LGFX_USE_V1
