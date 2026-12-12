@@ -12,7 +12,7 @@ boards and no Raspberry Pi.
 ```mermaid
 flowchart LR
   BMS["<b>bms_sim</b><br/>ESP32-S3<br/>simulated battery"] <-->|"CAN, 125 kbit/s<br/>2x SN65HVD230"| GW["<b>gateway</b><br/>ESP32-S3 + 2.8in screen<br/>+ speaker + button"]
-  GW <-->|"Wi-Fi, UDP<br/>chaka-udp v1"| G["<b>charge guard</b><br/>decides: allow or block"]
+  GW <-->|"Wi-Fi, UDP<br/>chaka-udp v1"| G["<b>charge guard</b><br/>QNX 8.0 in QEMU<br/>decides: allow or block"]
 ```
 
 ## The problem
@@ -35,7 +35,7 @@ Work in progress, last checked 2026-12-12.
 | Two boards on one CAN bus | `firmware/` | Not tested yet |
 | QNX 8.0 guest in QEMU (WSL2) | `tools/qemu/` | Boots and runs a `qcc` binary over SSH |
 | QNX outbound link | `qnx/echo_client/` | 5 of 5 lines echoed against the WSL2 host; not tested against a board yet |
-| Charge guard on QNX | — | **Not built yet.** `tools/host/fake_guard.py` stands in for it on a PC |
+| Charge guard on QNX | `qnx/charge_guard/` | Runs on QNX 8.0 in QEMU and passes every allow and block case against **simulated** boards (`tools/host/fake_gateway.py`); not tested against the real ones yet |
 
 ## What the box shows
 
@@ -120,6 +120,35 @@ bash tools/qemu/run_echo_test.sh                  # self-test against the WSL2 h
 bash tools/qemu/run_echo_test.sh <board-ip> 7000  # against a board running firmware/echo_server
 ```
 
+### 4. The charge guard on QNX
+
+One QNX process decides. It is a client of the gateway, so nothing is forwarded into the guest.
+
+| QNX piece | Where | What it does |
+|---|---|---|
+| `timer_create()` + pulse | `attach_timer()`, `arm_bms_deadline()` and `on_bms_deadline()` in `main.c` | Every battery status pushes a one-shot deadline back; when it expires, its pulse blocks the charge |
+| `resmgr_attach()` | `attach_device()` and `on_read()` in `main.c` | `cat /dev/chaka` tells the decision and the reason; opening it to write is refused |
+| `select_attach()` | `on_socket()` in `main.c` | The UDP socket arrives through the same dispatch loop: one thread, no polling |
+| The rule, no QNX API | `guard_decide()` in `guard_policy.c` | Allow or block, and why |
+
+No boards needed, inside WSL2 from the root of this repository:
+
+```bash
+make -C qnx/charge_guard test        # the rule and the bytes, on the PC; compared with the firmware's own encoder
+bash tools/qemu/run_guard_test.sh    # builds with qcc, boots QNX, runs every case, stops QEMU
+```
+
+Against the real box, with the IP its screen shows:
+
+```bash
+bash tools/qemu/boot_qnx.sh
+scp -O -P 2222 qnx/charge_guard/build/charge_guard root@127.0.0.1:/tmp/
+ssh -p 2222 root@127.0.0.1 /tmp/charge_guard <box-ip>      # leave it running
+ssh -p 2222 root@127.0.0.1 cat /dev/chaka                  # from another terminal
+ssh -p 2222 root@127.0.0.1 slay charge_guard               # the box should turn yellow
+kill "$(cat ~/qnx-work/vm/output/qemu.pid)"                # stop QEMU
+```
+
 ## Where things are
 
 | Path | What |
@@ -128,9 +157,11 @@ bash tools/qemu/run_echo_test.sh <board-ip> 7000  # against a board running firm
 | `firmware/lib/chaka_core/` | UDP wire format (`chaka_wire.h`), demo CAN frames (`demo_frames.h`) and announced state (`announce.h`); no Arduino |
 | `firmware/src/gateway/`, `firmware/src/bms_sim/` | The two nodes |
 | `firmware/echo_server/` | ESP32-S3 echo server for the QNX link test |
+| `qnx/charge_guard/` | The charge guard: `main.c` (QNX), `guard_policy.c` (the rule), `guard_wire.c` (the bytes) and its host tests |
 | `qnx/echo_client/` | QNX client for the link test |
-| `tools/qemu/` | Boot QNX in QEMU and run the link test |
+| `tools/qemu/` | Boot QNX in QEMU and run the link test and the guard test |
 | `tools/host/fake_guard.py` | PC stand-in for the QNX guard, for bring-up only |
+| `tools/host/fake_gateway.py` | PC stand-in for the two boards, to test the QNX guard without hardware |
 | `tools/voice/make_voice.ps1` | Regenerates the spoken states (`voice_clips.h`) with the offline Windows voice |
 
 <details>
