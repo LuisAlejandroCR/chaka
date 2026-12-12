@@ -60,7 +60,8 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | **Pending**: not tested yet | — |
 | Bridge as a QNX resource manager, so any QNX program can read and write CAN frames under `/dev/chaka/` | **Pending** | — |
 | Demo guard: hands control back to the driver when the sensors of a simulated autopilot contradict each other | **Pending** | — |
-| Distance sensors (laser and ultrasonic) on a toy car that only moves with a fresh decision from QNX | **Pending** | — |
+| Distance sensors: laser and ultrasonic | **Pending** | [Parts](#parts) |
+| Small car with motors, which moves only with a fresh go-ahead from QNX and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
 | Animation and video | **Pending** | `docs/media/` |
 
 ## Where QNX is
@@ -194,6 +195,21 @@ modules already have: with the power off, CANH to CANL should read about 60 Ω.
 | Yellow `UNSURE`, QNX link crossed out | falling | The link to the guard was up and dropped |
 
 A tone plays once the new state holds for 300 ms; power-on is silent. The box button says the current state aloud.
+
+### Parts
+
+| Part | Quantity | For | State |
+|---|---|---|---|
+| ESP32-S3 DevKitC-1 N16R8 | 2 | The two nodes | In use |
+| SN65HVD230 CAN module, 3.3 V | 2 | One per board | On hand; the bus between the boards is not tested yet |
+| 2.8" ILI9341 SPI screen, MAX98357A amplifier, speaker, push button | 1 each | The box | In use |
+| Two-wheel-drive chassis with 2 motors and a 4x AAA holder | 1 | The car | **Pending**, COP 37,300 |
+| L298N motor driver | 1 | The car | **Pending**, COP 9,900 |
+| US-100 ultrasonic distance sensor | 1 | The car | **Pending**, COP 14,900 |
+| VL53L0X laser distance sensor; it measures a single point | 1 | The car | **Pending**, COP 17,900 |
+
+Prices are from one store in Bogotá, checked on 2026-12-12: COP 80,000 for the car, without shipping, the 4 AAA cells
+or the USB battery that powers its board. The pins of the sensors and motors will be listed once they are tested.
 
 ## Where things are
 
