@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/QNX-8.0-1f6feb" alt="QNX 8.0">
   <img src="https://img.shields.io/badge/target-QEMU%20x86__64-5b3a8c" alt="Target: QEMU x86_64">
   <img src="https://img.shields.io/badge/boards-2x%20ESP32--S3-e7352c" alt="Boards: two ESP32-S3">
-  <img src="https://img.shields.io/badge/tests-47%20host%20%C2%B7%2056%20checks%20in%20QNX-2ea44f" alt="Tests: 47 on the host, 56 checks in QNX">
+  <img src="https://img.shields.io/badge/tests-58%20host%20%C2%B7%2056%20checks%20in%20QNX-2ea44f" alt="Tests: 58 on the host, 56 checks in QNX">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0f766e" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/video-pending-lightgrey" alt="Video: pending">
 </p>
@@ -67,7 +67,7 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER` | Runs against a **simulated** car: 20 checks | `qnx/takeover_guard/`, same script (P2) |
 | One process dies and the other lives; the box falls back to `UNSURE` | Runs against a **simulated** box: 9 checks | Same script (P3) |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
-| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 18 of 18 host tests | `firmware/`, `pio run`, `pio test -e native` |
+| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 29 of 29 host tests | `firmware/`, `pio run`, `pio test -e native` |
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | **Pending**: not tested yet | — |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
 | Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
