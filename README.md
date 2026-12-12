@@ -258,7 +258,7 @@ A tone plays once the new state holds for 300 ms; power-on is silent. The box bu
 | VL53L0X laser distance sensor; it measures a single point | 1 | The car | **Pending**, COP 17,900 |
 
 Prices are from one store in Bogotá, checked on 2026-12-12: COP 124,800 for the car, without shipping, the 4 AA cells
-or the USB battery that powers its board. The pins of the sensors and motors will be listed once they are tested.
+or the USB battery that powers its board. The pins of the motors will be listed once they are tested.
 
 ## Where things are
 
