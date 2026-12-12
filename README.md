@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/QNX-8.0-1f6feb" alt="QNX 8.0">
   <img src="https://img.shields.io/badge/target-QEMU%20x86__64-5b3a8c" alt="Target: QEMU x86_64">
   <img src="https://img.shields.io/badge/boards-2x%20ESP32--S3-e7352c" alt="Boards: two ESP32-S3">
-  <img src="https://img.shields.io/badge/tests-58%20host%20%C2%B7%2056%20checks%20in%20QNX-2ea44f" alt="Tests: 58 on the host, 56 checks in QNX">
+  <img src="https://img.shields.io/badge/tests-70%20host%20%C2%B7%2056%20checks%20in%20QNX-2ea44f" alt="Tests: 70 on the host, 56 checks in QNX">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0f766e" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/video-pending-lightgrey" alt="Video: pending">
 </p>
@@ -67,7 +67,7 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER` | Runs against a **simulated** car: 20 checks | `qnx/takeover_guard/`, same script (P2) |
 | One process dies and the other lives; the box falls back to `UNSURE` | Runs against a **simulated** box: 9 checks | Same script (P3) |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
-| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 29 of 29 host tests | `firmware/`, `pio run`, `pio test -e native` |
+| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 41 of 41 host tests | `firmware/`, `pio run`, `pio test -e native` |
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | **Pending**: not tested yet | — |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
 | Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
@@ -192,6 +192,9 @@ pio run -e gateway -t upload -t monitor --upload-port <PORT_A>
 pio test -e native                                       # host tests; needs g++ (Linux, macOS or WSL2)
 ```
 
+The box can play rendered clips from its own flash partition, `clips` (`firmware/partitions_gateway.csv`). Without them it
+draws a plain screen with the same states, so everything above works as it is.
+
 `CHAKA_CAN_MODE` in `platformio.ini` picks the bus, and **both boards must use the same value**:
 
 | Value | Bus |
@@ -272,7 +275,7 @@ or the USB battery that powers both boards. The pins of the motors will be liste
 | `qnx/echo_client/` | QNX client for the link test |
 | `firmware/src/gateway/`, `firmware/src/test_bench/`, `firmware/src/bms_sim/` | The box, the simulated car and the simulated battery |
 | `firmware/include/pins.h` | Every GPIO and panel constant |
-| `firmware/lib/chaka_core/` | UDP wire format (`chaka_wire.h`), CAN frames of the two demos (`takeover_frames.h`, `demo_frames.h`), bench inputs (`car_inputs.h`) and announced state (`announce.h`); no Arduino |
+| `firmware/lib/chaka_core/` | UDP wire format (`chaka_wire.h`), CAN frames of the two demos (`takeover_frames.h`, `demo_frames.h`), bench inputs (`car_inputs.h`), announced state (`announce.h`) and the clips of the box screen (`clip_pack.h`, `clip_player.h`); no Arduino |
 | `firmware/echo_server/` | ESP32-S3 echo server for the link test against a board |
 | `tools/qemu/` | Boot QNX in QEMU and run the tests there |
 | `tools/host/` | PC stand-ins: `fake_car.py` for the two boards, `fake_gateway.py` and `fake_guard.py` for the battery example |
