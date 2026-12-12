@@ -384,7 +384,7 @@ def main():
     a = ap.parse_args()
     os.chdir(ROOT)
     if a.no_boards:
-        if subprocess.run(LINUX + ["make", "-s", "-C", "firmware/host"]).returncode:
+        if subprocess.run(LINUX + ["make", "-s", "-C", "firmware/host"], stdin=subprocess.DEVNULL).returncode:
             raise SystemExit("rehearse: the host build failed")
         links = host_board("test_bench", "7201:7202"), host_board("gateway", "7202:7201")
     else:
