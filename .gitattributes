@@ -1,0 +1,2 @@
+# .gitattributes: shell scripts run in WSL2, so they keep Unix line endings even on a Windows checkout.
+*.sh text eol=lf
