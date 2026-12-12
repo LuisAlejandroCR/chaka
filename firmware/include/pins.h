@@ -30,6 +30,16 @@ constexpr int BENCH_LASER_SDA = 9;        // VL53L0X
 constexpr int BENCH_LASER_SCL = 10;
 constexpr int BENCH_ULTRASONIC_TRIG = 11;  // US-100 with its back jumper removed (trigger/echo mode)
 constexpr int BENCH_ULTRASONIC_ECHO = 12;  // 3.3 V only: an HC-SR04 at 5 V would need a divider here
+// L298N motor driver of the car: the two left motors in parallel on IN1/IN2, the two right ones on IN3/IN4, speed
+// as PWM on ENA/ENB (its two jumpers removed). None of the six is a strapping, flash or PSRAM pin on the N16R8, and
+// none has a pull-up at reset (ESP32-S3 datasheet v2.2, table 2-1): they float until setup() drives them low, so ENA
+// and ENB carry a resistor to GND. 40 and 41 are JTAG pins: free while no external debugger is used.
+constexpr int BENCH_MOTOR_IN1 = 13;
+constexpr int BENCH_MOTOR_IN2 = 14;
+constexpr int BENCH_MOTOR_IN3 = 21;
+constexpr int BENCH_MOTOR_IN4 = 47;
+constexpr int BENCH_MOTOR_ENA = 40;
+constexpr int BENCH_MOTOR_ENB = 41;
 constexpr int BENCH_MUTE_BUTTON = 0;      // BOOT button: the whole car goes silent, or talks again
 constexpr int BENCH_RGB_LED = 48;
 
