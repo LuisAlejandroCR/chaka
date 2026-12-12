@@ -31,4 +31,18 @@ Distance ultrasonic_distance(bool started, bool ended, uint32_t pulse_us);
 // remember one, so it asks the guard's last decision who has the control.
 DriverRequest next_request(DriverRequest last, bool guard_says_driver_has_control);
 
+// A push button whose wire runs next to motors: a press counts once it held for 30 ms, so a spike never hands the
+// car over.
+constexpr uint32_t kButtonHoldMs = 30;
+
+class PressDetector {
+ public:
+  bool pressed(bool down, uint32_t now_ms);  // call it all the time: true once per press
+
+ private:
+  bool last_ = false;
+  bool settled_ = false;
+  uint32_t since_ = 0;
+};
+
 }  // namespace chaka

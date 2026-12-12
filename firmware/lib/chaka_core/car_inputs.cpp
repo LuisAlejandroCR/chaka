@@ -35,4 +35,14 @@ DriverRequest next_request(DriverRequest last, bool guard_says_driver_has_contro
   return last == DriverRequest::Take ? DriverRequest::GiveBack : DriverRequest::Take;
 }
 
+bool PressDetector::pressed(bool down, uint32_t now_ms) {
+  if (down != last_) {
+    last_ = down;
+    since_ = now_ms;
+  }
+  if (last_ == settled_ || now_ms - since_ < kButtonHoldMs) return false;
+  settled_ = last_;
+  return settled_;
+}
+
 }  // namespace chaka
