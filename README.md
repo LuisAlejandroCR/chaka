@@ -60,7 +60,7 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | **Pending**: not tested yet | — |
 | Bridge as a QNX resource manager, so any QNX program can read and write CAN frames under `/dev/chaka/` | **Pending** | — |
 | Demo guard: hands control back to the driver when the sensors of a simulated autopilot contradict each other | **Pending** | — |
-| Distance sensors on the board (laser and ultrasonic) | **Pending** | — |
+| Distance sensors (laser and ultrasonic) on a toy car that only moves with a fresh decision from QNX | **Pending** | — |
 | Animation and video | **Pending** | `docs/media/` |
 
 ## Where QNX is
