@@ -1,0 +1,80 @@
+// takeover_policy.h: who drives, AUTO, STOP or DRIVER, as pure C with no QNX API.
+// The caller feeds it what the car and the autopilot said and the current time; it answers who drives and why.
+// Anything missing, late or contradictory is DRIVER. The numbers are in takeover_limits.h.
+// Tested on the host by test/test_takeover.cpp.
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Same values as Takeover, TakeoverReason and DriverRequest in firmware/lib/chaka_core/takeover_frames.h.
+typedef enum { TAKEOVER_DRIVER = 0, TAKEOVER_AUTO = 1, TAKEOVER_STOP = 2 } takeover_decision_t;
+
+typedef enum {
+    REASON_DRIVER_TOOK = 1,
+    REASON_CAR_SILENT = 2,
+    REASON_SENSOR_MISSING = 3,
+    REASON_SENSORS_DISAGREE = 4,
+    REASON_PILOT_SILENT = 5,
+    REASON_LOW_CONFIDENCE = 6,
+    REASON_OBSTACLE = 7,
+    REASON_PATH_CLEAR = 8,
+} takeover_reason_t;
+
+typedef enum { DRIVER_NONE = 0, DRIVER_TAKE = 1, DRIVER_GIVE_BACK = 2 } driver_request_t;
+
+typedef struct {
+    uint16_t laser_mm, ultrasonic_mm;
+    bool laser_valid, ultrasonic_valid;
+    driver_request_t driver;
+    uint8_t counter;
+} car_status_t;
+
+typedef struct {
+    uint8_t confidence_pct;
+    uint8_t counter;
+} pilot_status_t;
+
+typedef struct {
+    takeover_decision_t decision;
+    takeover_reason_t reason;
+} takeover_verdict_t;
+
+// A periodic sender: alive until its deadline expires. Zeroed means never heard, which is silent.
+typedef struct {
+    bool heard, fresh;
+    uint8_t counter;
+    uint64_t at_ms;
+} takeover_sender_t;
+
+typedef struct {
+    takeover_sender_t car, pilot;
+    car_status_t last_car;
+    pilot_status_t last_pilot;
+    bool driver_has_control;     // stays set until the driver gives the control back
+    bool settling;               // all is well, but not yet for TAKEOVER_SETTLE_MS
+    uint64_t settling_since_ms;
+    takeover_verdict_t refused;  // the last answer that was not AUTO
+} takeover_policy_t;
+
+void takeover_init(takeover_policy_t *t);
+
+// Both return false, and the frame does not count as a sign of life, if it only repeats the previous counter.
+bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now_ms);
+bool takeover_on_pilot(takeover_policy_t *t, const pilot_status_t *pilot, uint64_t now_ms);
+
+// A silence deadline expired. Returns true if that sender is now silent, false if a newer frame won the race.
+bool takeover_on_deadline(takeover_sender_t *sender, uint64_t now_ms);
+
+takeover_verdict_t takeover_decide(takeover_policy_t *t, uint64_t now_ms);
+
+const char *takeover_decision_name(takeover_decision_t d);
+const char *takeover_reason_name(takeover_reason_t r);
+
+#ifdef __cplusplus
+}
+#endif

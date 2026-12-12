@@ -1,0 +1,71 @@
+// takeover_frames.h: the CAN frames of the takeover demo (simulated car, QNX takeover guard, box screen).
+// OUR OWN demo protocol, like demo_frames.h (the battery demo); it follows no vendor or standard. Pure C++,
+// tested on the host. The C side the guard uses is qnx/takeover_guard/takeover_frames.h: change both together.
+#pragma once
+
+#include <stdint.h>
+
+#include "chaka_wire.h"
+
+namespace chaka {
+
+constexpr uint32_t kIdCarStatus = 0x120;         // car -> all, every 100 ms and at once when the driver acts
+constexpr uint32_t kIdPilotStatus = 0x121;       // simulated autopilot -> all, every 100 ms
+constexpr uint32_t kIdTakeoverDecision = 0x230;  // QNX (through the gateway) -> all, every 200 ms
+
+// Flag bits of CarStatus. A sensor that sees nothing in range is valid and far; one that does not answer is not.
+constexpr uint8_t kLaserValid = 0x01;
+constexpr uint8_t kUltrasonicValid = 0x02;
+constexpr uint8_t kFromSensors = 0x04;  // real sensors; clear means the test knobs
+
+// What the driver last asked for. It repeats in every frame, so a lost frame loses nothing; None after a reset
+// changes nothing, so a car that restarts never hands the control back by accident.
+enum class DriverRequest : uint8_t { None = 0, Take = 1, GiveBack = 2 };
+
+struct CarStatus {
+  uint16_t laser_mm = 0;
+  uint16_t ultrasonic_mm = 0;
+  uint8_t flags = 0;
+  DriverRequest driver = DriverRequest::None;
+  uint8_t counter = 0;  // +1 per frame: a frozen sender repeats it and stops counting as alive
+};
+
+struct PilotStatus {
+  uint8_t confidence_pct = 0;  // 0..100, how sure the simulated autopilot is of its own plan
+  uint8_t counter = 0;
+};
+
+// Driver is 0 on purpose: a zeroed frame hands the car to the human.
+enum class Takeover : uint8_t { Driver = 0, Auto = 1, Stop = 2 };
+
+enum class TakeoverReason : uint8_t {
+  None = 0,
+  DriverTook = 1,
+  CarSilent = 2,
+  SensorMissing = 3,
+  SensorsDisagree = 4,
+  PilotSilent = 5,
+  LowConfidence = 6,
+  Obstacle = 7,
+  PathClear = 8,
+};
+
+struct TakeoverDecision {
+  Takeover decision = Takeover::Driver;
+  TakeoverReason reason = TakeoverReason::None;
+  uint8_t counter = 0;
+};
+
+CanFrame pack(const CarStatus& s);
+CanFrame pack(const PilotStatus& s);
+CanFrame pack(const TakeoverDecision& s);
+
+// Each unpack checks the id, the dlc and the ranges; it returns false and leaves out untouched otherwise.
+bool unpack(const CanFrame& f, CarStatus& out);
+bool unpack(const CanFrame& f, PilotStatus& out);
+bool unpack(const CanFrame& f, TakeoverDecision& out);
+
+const char* takeover_name(Takeover d);
+const char* takeover_reason_name(TakeoverReason r);
+
+}  // namespace chaka

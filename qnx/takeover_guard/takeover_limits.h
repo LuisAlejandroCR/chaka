@@ -1,0 +1,10 @@
+// takeover_limits.h: every threshold of the takeover guard, in one file. Bench values for a toy car on a table:
+// first guesses to be adjusted with measurements of the real sensors, not numbers for a real vehicle.
+#pragma once
+
+#define TAKEOVER_STOP_MM 300u      // an obstacle closer than this stops the car
+#define TAKEOVER_AGREE_MM 150u     // the two sensors agree while they differ by no more than this
+#define TAKEOVER_RANGE_MM 1200u    // farther readings count as this: the laser sees less far than the ultrasound
+#define TAKEOVER_CONFIDENCE 70u    // the autopilot must be at least this sure, in %
+#define TAKEOVER_SILENCE_MS 500u   // car and pilot talk every 100 ms; this old means silent
+#define TAKEOVER_SETTLE_MS 500u    // everything must be fine for this long before the autopilot drives (again)
