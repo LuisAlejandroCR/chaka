@@ -1,2 +1,5 @@
-# .gitattributes: shell scripts run in WSL2, so they keep Unix line endings even on a Windows checkout.
+# .gitattributes: shell scripts keep LF on every checkout. A Windows clone used from WSL2 would otherwise
+# get CRLF and bash would stop at the first function.
+* text=auto
 *.sh text eol=lf
+Makefile text eol=lf
