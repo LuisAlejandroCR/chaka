@@ -1,5 +1,5 @@
 #!/bin/bash
-# run_echo_test.sh: CA2 helper. Boots QNX in QEMU, copies qnx/echo_client into the guest and runs it
+# run_echo_test.sh: boots QNX in QEMU, copies qnx/echo_client into the guest and runs it
 # against <host> <port>. With no arguments it starts a local echo in WSL, reached as 10.0.2.2 from
 # the guest (self-test). Always stops QEMU at the end.
 HOST=${1:-10.0.2.2}; PORT=${2:-7000}

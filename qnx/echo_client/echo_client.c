@@ -1,4 +1,4 @@
-// echo_client.c: QNX 8.0 TCP client for the CA2 link test against the ESP32-S3 echo server.
+// echo_client.c: QNX 8.0 TCP client for the link test against the ESP32-S3 echo server.
 // Connects to <host> <port>, sends <count> numbered lines, checks each echo byte for byte, and
 // exits 0 only if every line came back intact before a 3 s receive timeout.
 #include <arpa/inet.h>

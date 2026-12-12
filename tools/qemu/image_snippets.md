@@ -1,7 +1,6 @@
-<!-- image_snippets.md: los dos snippets que se agregaron a ~/qnx-work/vm/local/snippets para que
-     sshd funcione en QNX 8.0 bajo QEMU sin KVM, y cómo reconstruir la imagen. Es nota de trabajo
-     local, no el README: el README del repo describirá solo lo que ya corre de punta a punta.
-     El detalle con fecha y la causa viven en la base de conocimiento privada. -->
+<!-- image_snippets.md: los dos snippets que se agregan a ~/qnx-work/vm/local/snippets para que sshd funcione en
+     QNX 8.0 bajo QEMU sin KVM, y cómo reconstruir la imagen. Se distingue del README, que da los pasos completos
+     y enlaza aquí solo para esta falla. -->
 
 # Snippets de la imagen QNX (QEMU, sin KVM)
 

@@ -1,4 +1,4 @@
-// echo_server.ino: ESP32-S3 TCP echo server for the CA2 link test with QNX 8.0 in QEMU.
+// echo_server.ino: ESP32-S3 TCP echo server for the link test with QNX 8.0 in QEMU.
 // Joins Wi-Fi, listens on TCP port 7000, sends back every byte it receives, and prints its IP
 // and an echo counter on Serial so the QNX client knows where to connect.
 #include <WiFi.h>
