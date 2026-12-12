@@ -264,6 +264,32 @@ static void test_sensor_readings() {
   TEST_ASSERT_EQUAL_UINT16(200, ultrasonic_distance(true, true, 1167).mm);  // 1.167 ms there and back is 20 cm
 }
 
+static void test_typed_distances() {
+  TEST_ASSERT_TRUE(typed_distance(0).valid);
+  TEST_ASSERT_EQUAL_UINT16(200, typed_distance(200).mm);
+  TEST_ASSERT_EQUAL_UINT16(kFarMm, typed_distance(70000).mm);  // no wrap around into a near one
+  TEST_ASSERT_FALSE(typed_distance(-1).valid);
+}
+
+static void test_sources() {
+  Source s = Source::Knobs;
+  TEST_ASSERT_TRUE(source_from_name("sim", s));
+  TEST_ASSERT_EQUAL(Source::Simulated, s);
+  TEST_ASSERT_FALSE(source_from_name("simulated", s));
+  TEST_ASSERT_FALSE(source_from_name("", s));
+  TEST_ASSERT_EQUAL(Source::Simulated, s);  // a bad name leaves it untouched
+  TEST_ASSERT_EQUAL_STRING("sensors", source_name(Source::Sensors));
+
+  // A reset goes back to a remembered source, and typed distances never pass for readings of real sensors.
+  TEST_ASSERT_TRUE(source_is_remembered(Source::Knobs));
+  TEST_ASSERT_TRUE(source_is_remembered(Source::Sensors));
+  TEST_ASSERT_FALSE(source_is_remembered(Source::Simulated));
+  const Distance near = typed_distance(200), missing;
+  TEST_ASSERT_EQUAL_UINT8(kLaserValid | kUltrasonicValid, car_flags(near, near, Source::Simulated));
+  TEST_ASSERT_EQUAL_UINT8(kUltrasonicValid, car_flags(missing, near, Source::Knobs));
+  TEST_ASSERT_EQUAL_UINT8(kLaserValid | kFromSensors, car_flags(near, missing, Source::Sensors));
+}
+
 static void test_driver_button() {
   TEST_ASSERT_EQUAL(DriverRequest::Take, next_request(DriverRequest::None, false));
   TEST_ASSERT_EQUAL(DriverRequest::GiveBack, next_request(DriverRequest::Take, true));
@@ -473,6 +499,8 @@ int main(int, char**) {
   RUN_TEST(test_takeover_frames_refuse_bad_input);
   RUN_TEST(test_knobs);
   RUN_TEST(test_sensor_readings);
+  RUN_TEST(test_typed_distances);
+  RUN_TEST(test_sources);
   RUN_TEST(test_driver_button);
   RUN_TEST(test_press_needs_to_hold);
   RUN_TEST(test_motors_start_stopped);

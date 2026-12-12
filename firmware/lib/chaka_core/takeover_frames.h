@@ -16,7 +16,7 @@ constexpr uint32_t kIdTakeoverDecision = 0x230;  // QNX (through the gateway) ->
 // Flag bits of CarStatus. A sensor that sees nothing in range is valid and far; one that does not answer is not.
 constexpr uint8_t kLaserValid = 0x01;
 constexpr uint8_t kUltrasonicValid = 0x02;
-constexpr uint8_t kFromSensors = 0x04;  // real sensors; clear means the test knobs
+constexpr uint8_t kFromSensors = 0x04;  // real sensors; clear means the test knobs or typed distances
 
 // What the driver last asked for. It repeats in every frame, so a lost frame loses nothing; None after a reset
 // changes nothing, so a car that restarts never hands the control back by accident.

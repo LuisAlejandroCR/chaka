@@ -1,6 +1,10 @@
 // car_inputs.cpp: conversions of the test bench inputs (see car_inputs.h).
 #include "car_inputs.h"
 
+#include <string.h>
+
+#include <initializer_list>
+
 namespace chaka {
 namespace {
 
@@ -28,6 +32,31 @@ Distance ultrasonic_distance(bool started, bool ended, uint32_t pulse_us) {
   if (!started) return Distance{};
   if (!ended || pulse_us > 12000) return seen(kFarMm);
   return seen(pulse_us * 343 / 2000);  // 343 m/s, there and back
+}
+
+Distance typed_distance(int mm) { return mm < 0 ? Distance{} : seen(static_cast<uint32_t>(mm)); }
+
+const char* source_name(Source s) {
+  switch (s) {
+    case Source::Knobs: return "knobs";
+    case Source::Sensors: return "sensors";
+    case Source::Simulated: return "sim";
+  }
+  return "?";
+}
+
+bool source_from_name(const char* name, Source& out) {
+  for (const Source s : {Source::Knobs, Source::Sensors, Source::Simulated})
+    if (strcmp(name, source_name(s)) == 0) {
+      out = s;
+      return true;
+    }
+  return false;
+}
+
+uint8_t car_flags(const Distance& laser, const Distance& ultrasonic, Source s) {
+  return (laser.valid ? kLaserValid : 0) | (ultrasonic.valid ? kUltrasonicValid : 0) |
+         (s == Source::Sensors ? kFromSensors : 0);
 }
 
 DriverRequest next_request(DriverRequest last, bool guard_says_driver_has_control) {

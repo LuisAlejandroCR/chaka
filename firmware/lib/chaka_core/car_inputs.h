@@ -27,6 +27,21 @@ Distance laser_distance(uint16_t raw_mm);
 // nobody is there; a pulse cut off by the wait (ended = false) means there was no echo in range.
 Distance ultrasonic_distance(bool started, bool ended, uint32_t pulse_us);
 
+// A distance typed on the serial port, for a rehearsal with no sensors and no knobs. It looks like a reading of a real
+// sensor: never farther than kFarMm. A negative number is not a distance.
+Distance typed_distance(int mm);
+
+// Where the car takes its distances from. The board remembers the first two. Simulated is forgotten at every reset:
+// a car must never start with made-up distances.
+enum class Source : uint8_t { Knobs = 0, Sensors = 1, Simulated = 2 };
+
+const char* source_name(Source s);  // the word of the serial port: knobs, sensors or sim
+bool source_from_name(const char* name, Source& out);
+inline bool source_is_remembered(Source s) { return s != Source::Simulated; }
+
+// The flags of CarStatus: which sensors answer, and whether they are real ones.
+uint8_t car_flags(const Distance& laser, const Distance& ultrasonic, Source s);
+
 // What a press of the driver's button asks for: the opposite of the last request. After a reset the bench does not
 // remember one, so it asks the guard's last decision who has the control.
 DriverRequest next_request(DriverRequest last, bool guard_says_driver_has_control);
