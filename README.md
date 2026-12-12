@@ -69,7 +69,8 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 18 of 18 host tests | `firmware/`, `pio run`, `pio test -e native` |
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | **Pending**: not tested yet | — |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
-| Small car with motors, which moves only with a fresh go-ahead from QNX and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
+| Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
+| Web page served by the PC: what the car sees, who is in charge, and a driver button for the phone | **Pending**: not started | — |
 | Animation and video | **Pending** | `docs/media/` |
 
 ## Where QNX is
@@ -258,7 +259,7 @@ A tone plays once the new state holds for 300 ms; power-on is silent. The box bu
 | VL53L0X laser distance sensor; it measures a single point | 1 | The car | **Pending**, COP 17,900 |
 
 Prices are from one store in Bogotá, checked on 2026-12-12: COP 124,800 for the car, without shipping, the 4 AA cells
-or the USB battery that powers its board. The pins of the motors will be listed once they are tested.
+or the USB battery that powers both boards. The pins of the motors will be listed once they are tested.
 
 ## Where things are
 
