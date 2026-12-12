@@ -10,23 +10,27 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 
+#include <atomic>
+
 #include "clip_frame.h"
 #include "clip_pack.h"
 #include "clip_player.h"
 #include "lgfx_panel.h"
 #include "pins.h"
+#include "speaker.h"
 #include "strip.h"
 
 namespace screen_task {
 namespace {
 
 constexpr uint32_t kDrawnPollMs = 10;
+constexpr uint32_t kHoldPollMs = 5;
 
 // What loop() asked for and the task has not taken yet. -1: nothing.
 struct Mail {
   bool fresh = false;
   ScreenModel model;
-  int rotation = -1, invert = -1, swap_rb = -1, spi_mhz = -1, links = -1;
+  int rotation = -1, invert = -1, swap_rb = -1, spi_mhz = -1, drive = -1, hold = -1, links = -1;
   bool intro = false;
 };
 
@@ -38,6 +42,7 @@ PanelLGFX lcd;
 Screen drawn(lcd);
 chaka::ClipPack pack;
 FrameMemory mem = {};
+std::atomic<bool> sending_{false};
 
 struct Guard {
   Guard() { xSemaphoreTake(lock, portMAX_DELAY); }
@@ -111,12 +116,14 @@ void note(bool clips, uint32_t total_us, uint32_t send_us, bool failed) {
 void play_frame(const chaka::Shot& shot, bool swap_rb) {
   uint32_t send_us = 0;
   const int64_t t0 = esp_timer_get_time();
+  sending_ = true;
   lcd.startWrite();
   lcd.setAddrWindow(0, 0, pack.width(), pack.height());
   const int err = paint_frame(pack, shot, swap_rb, mem, send_strip, &send_us);
   const int64_t t1 = esp_timer_get_time();
   lcd.waitDMA();
   lcd.endWrite();
+  sending_ = false;
   const int64_t t2 = esp_timer_get_time();
   note(true, static_cast<uint32_t>(t2 - t0), send_us + static_cast<uint32_t>(t2 - t1), err != 0);
 }
@@ -140,6 +147,7 @@ void task(void*) {
   chaka::Shot shot, shown;
   bool on_clips = false, started = false, redraw = true;
   bool swap_rb = pins::DISPLAY_SWAP_RB;
+  bool hold = true;
   int clip_rotation = pins::CLIP_ROTATION;
 
   for (;;) {
@@ -184,6 +192,14 @@ void task(void*) {
       lcd.set_spi_hz(static_cast<uint32_t>(in.spi_mhz) * 1000000);
       Serial.printf("spi %d MHz\n", in.spi_mhz);
     }
+    if (in.drive >= 0) {
+      lcd.set_drive(in.drive);
+      Serial.printf("drive %d\n", in.drive);
+    }
+    if (in.hold >= 0) {
+      hold = in.hold != 0;
+      Serial.printf("hold %d\n", in.hold);
+    }
     if (in.links >= 0) drawn.set_links_seen(in.links != 0);
     if (in.intro) {
       if (clips) player.restart();
@@ -201,6 +217,13 @@ void task(void*) {
       continue;
     }
 
+    if (hold && speaker::busy()) {
+      pacer.restart(esp_timer_get_time());  // the clip goes on from here, it does not jump
+      if (chaka::may_wait(shown, input_of(in.model))) {
+        vTaskDelay(pdMS_TO_TICKS(kHoldPollMs));
+        continue;
+      }
+    }
     const uint32_t due = pacer.due(esp_timer_get_time());
     if (due > 1) {
       Guard g;
@@ -237,8 +260,12 @@ void set_rotation(int r) { Guard g; mail.rotation = r & 7; }
 void set_invert(bool on) { Guard g; mail.invert = on; }
 void set_swap_rb(bool on) { Guard g; mail.swap_rb = on; }
 void set_spi_mhz(int mhz) { Guard g; mail.spi_mhz = mhz; }
+void set_drive(int level) { Guard g; mail.drive = level & 3; }
+void set_hold(bool on) { Guard g; mail.hold = on; }
 void replay_intro() { Guard g; mail.intro = true; }
 void set_links_seen(bool seen) { Guard g; mail.links = seen; }
+
+bool sending() { return sending_; }
 
 Stats take_stats() {
   Guard g;

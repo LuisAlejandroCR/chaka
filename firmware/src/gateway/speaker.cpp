@@ -5,12 +5,16 @@
 
 #include <Arduino.h>
 #include <driver/i2s.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
 #include <math.h>
 
+#include <atomic>
+
 #include "pins.h"
+#include "screen_task.h"
 #include "voice_clips.h"
 
 namespace speaker {
@@ -20,6 +24,7 @@ constexpr i2s_port_t kPort = I2S_NUM_1;
 constexpr uint32_t kRate = kVoiceRate;  // tones use the same rate as the clips
 constexpr int16_t kToneAmp = 6000;
 constexpr size_t kBlock = 256;  // frames per write
+constexpr int kFrameWaitMs = 150;  // a frame of the screen takes up to 70 ms
 
 struct Step {
   uint16_t hz;  // 0 = silence
@@ -40,6 +45,9 @@ struct Request {
 
 QueueHandle_t queue = nullptr;
 volatile bool muted_ = false;
+std::atomic<bool> busy_{false};  // written by the task alone
+int64_t last_write_us = 0;
+uint32_t worst_gap_us = 0;  // between two writes: over 96 ms the DMA ran dry and the sound broke
 int16_t buf[kBlock * 2];  // stereo frames, only touched by the task
 
 bool open_i2s() {
@@ -69,6 +77,9 @@ bool open_i2s() {
 void write_frames(size_t frames) {
   size_t written = 0;
   i2s_write(kPort, buf, frames * 2 * sizeof(int16_t), &written, portMAX_DELAY);
+  const int64_t now = esp_timer_get_time();
+  if (last_write_us != 0 && now - last_write_us > worst_gap_us) worst_gap_us = static_cast<uint32_t>(now - last_write_us);
+  last_write_us = now;
 }
 
 void close_i2s() {
@@ -110,6 +121,9 @@ void play_clip(const VoiceClip& c) {
 }
 
 void play(const Request& r) {
+  last_write_us = 0;
+  worst_gap_us = 0;
+  const int64_t start = esp_timer_get_time();
   if (!open_i2s()) {
     pins_low();
     Serial.println("speaker: i2s FAILED");
@@ -130,6 +144,8 @@ void play(const Request& r) {
     }
   }
   close_i2s();
+  Serial.printf("sound %s %s ms %u gap %.1f\n", r.voice ? "voice" : "tone", chaka::announce_name(r.state),
+                (unsigned)((esp_timer_get_time() - start) / 1000), worst_gap_us / 1000.0f);
 }
 
 volatile bool voice_pending = false;  // a phrase is queued or playing: more presses do not stack up
@@ -138,8 +154,11 @@ void task(void*) {
   Request r;
   for (;;) {
     if (xQueueReceive(queue, &r, portMAX_DELAY) == pdTRUE) {
+      busy_ = true;
+      for (int ms = 0; ms < kFrameWaitMs && screen_task::sending(); ++ms) vTaskDelay(pdMS_TO_TICKS(1));
       play(r);
       if (r.voice) voice_pending = false;
+      if (uxQueueMessagesWaiting(queue) == 0) busy_ = false;
     }
   }
 }
@@ -188,5 +207,6 @@ void set_muted(bool on) {
 }
 
 bool muted() { return muted_; }
+bool busy() { return busy_; }
 
 }  // namespace speaker

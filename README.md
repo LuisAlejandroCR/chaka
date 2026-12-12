@@ -67,7 +67,7 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER` | Runs against a **simulated** car: 20 checks | `qnx/takeover_guard/`, same script (P2) |
 | One process dies and the other lives; the box falls back to `UNSURE` | Runs against a **simulated** box: 9 checks | Same script (P3) |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
-| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 41 of 41 host tests | `firmware/`, `pio run`, `pio test -e native` |
+| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 42 of 42 host tests | `firmware/`, `pio run`, `pio test -e native` |
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | **Pending**: not tested yet | — |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
 | Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
@@ -286,7 +286,7 @@ or the USB battery that powers both boards. The pins of the motors will be liste
 
 | Board | Commands |
 |---|---|
-| `gateway` | `dump`, `ip`, `demo 0-8`, `say`, `cue 0-6`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1` |
+| `gateway` | `dump`, `ip`, `demo 0-8`, `say`, `cue 0-6`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1`, `spi 5-80`, `drive 0-3`, `hold 0\|1`, `intro` |
 | `test_bench` | `source knobs\|sensors`, `laser on\|off`, `ultra on\|off`, `pilot on\|off`, `car on\|off`, `driver`, `conf <0-100>` |
 | `bms_sim` | `mute`, `talk`, `fault ot\|ov\|cell`, `clear`, `soc <0-100>`, `led <gpio>` |
 

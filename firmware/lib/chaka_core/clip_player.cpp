@@ -67,6 +67,8 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
   out.warning = out.caption != Caption::YouAreDriving;
 }
 
+bool may_wait(const Shot& shown, const ClipInput& now) { return !shown.word || shown.caption == now.caption; }
+
 void ClipPlayer::restart() {
   play(ClipId::Intro);
   dark_ = 0;

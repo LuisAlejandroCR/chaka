@@ -27,7 +27,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.8.1";
+constexpr char kFirmware[] = "chaka-gateway/0.8.2";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
@@ -262,13 +262,17 @@ void handle_serial() {
       echo_frames = !echo_frames;
       Serial.printf("dump %s\n", echo_frames ? "on" : "off");
     } else if (sscanf(line, "rot %d", &v) == 1) {
-      screen_task::set_rotation(v);  // the screen task answers this one and the next four
+      screen_task::set_rotation(v);  // the screen task answers this one and the next six
     } else if (sscanf(line, "inv %d", &v) == 1) {
       screen_task::set_invert(v != 0);
     } else if (sscanf(line, "bgr %d", &v) == 1) {
       screen_task::set_swap_rb(v != 0);
     } else if (sscanf(line, "spi %d", &v) == 1 && v >= 5 && v <= 80) {
       screen_task::set_spi_mhz(v);
+    } else if (sscanf(line, "drive %d", &v) == 1 && v >= 0 && v <= 3) {
+      screen_task::set_drive(v);
+    } else if (sscanf(line, "hold %d", &v) == 1) {
+      screen_task::set_hold(v != 0);
     } else if (strcmp(line, "intro") == 0) {
       screen_task::replay_intro();
     } else if (sscanf(line, "demo %d", &v) == 1) {
@@ -287,7 +291,7 @@ void handle_serial() {
     } else if (strcmp(line, "ip") == 0) {
       Serial.printf("ip %s port %u wifi %s\n", model.ip, kUdpPort, model.wifi_up ? "up" : "down");
     } else {
-      Serial.println("commands: dump | ip | demo <0-8> | say | cue <0-6> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1> | spi <5-80> | intro");
+      Serial.println("commands: dump | ip | demo <0-8> | say | cue <0-6> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1> | spi <5-80> | drive <0-3> | hold <0|1> | intro");
     }
   }
 }

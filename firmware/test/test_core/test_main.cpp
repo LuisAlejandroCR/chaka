@@ -733,6 +733,17 @@ static void test_pacer_skips_late_frames() {
   TEST_ASSERT_EQUAL(240, n);
 }
 
+static void test_the_picture_waits_for_a_sound_but_the_words_do_not() {
+  chaka::Shot shown;
+  shown.word = true;
+  shown.caption = kAuto.caption;
+  TEST_ASSERT_TRUE(chaka::may_wait(shown, kAuto));
+  TEST_ASSERT_FALSE(chaka::may_wait(shown, kStop));
+  TEST_ASSERT_FALSE(chaka::may_wait(shown, ClipInput()));  // the guard went silent
+  shown.word = false;                                     // the intro: no state on screen that could be old
+  TEST_ASSERT_TRUE(chaka::may_wait(shown, kStop));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_hello_roundtrip);
@@ -776,5 +787,6 @@ int main(int, char**) {
   RUN_TEST(test_strip_packs_and_clips_a_block);
   RUN_TEST(test_strip_mask_blends_across_two_strips);
   RUN_TEST(test_pacer_skips_late_frames);
+  RUN_TEST(test_the_picture_waits_for_a_sound_but_the_words_do_not);
   return UNITY_END();
 }

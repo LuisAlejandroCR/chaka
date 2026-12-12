@@ -41,6 +41,10 @@ struct Shot {
   }
 };
 
+// While the speaker sounds the picture may wait, because the amplifier picks up the display bus. New words never do: the
+// screen must not keep saying AUTO over a STOP.
+bool may_wait(const Shot& shown, const ClipInput& now);
+
 class ClipPlayer {
  public:
   explicit ClipPlayer(const ClipPack& pack) : pack_(pack) {}

@@ -3,6 +3,7 @@
 
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
+#include <driver/gpio.h>
 
 #include "pins.h"
 
@@ -49,4 +50,9 @@ class PanelLGFX : public lgfx::LGFX_Device {
     setPanel(&panel_);
   }
   void set_spi_hz(uint32_t hz) { bus_.setClock(hz); }  // from the next transfer on
+  void set_drive(int level) {
+    for (int pin : {pins::TFT_SCLK, pins::TFT_MOSI, pins::TFT_CS, pins::TFT_DC}) {
+      gpio_set_drive_capability(static_cast<gpio_num_t>(pin), static_cast<gpio_drive_cap_t>(level));
+    }
+  }
 };
