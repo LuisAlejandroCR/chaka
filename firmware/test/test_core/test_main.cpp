@@ -1,4 +1,4 @@
-// test_main.cpp: host unit tests of lib/chaka_core (wire format, frames of both demos, bench inputs, motor rule, announced state). Run: pio test -e native
+// test_main.cpp: host unit tests of lib/chaka_core (wire format, frames of both demos, bench inputs, motor rule, announced state, screen clips). Run: pio test -e native
 #include <string.h>
 
 #include <initializer_list>
@@ -7,6 +7,8 @@
 
 #include "announce.h"
 #include "car_inputs.h"
+#include "clip_pack.h"
+#include "clip_player.h"
 #include "demo_frames.h"
 #include "chaka_wire.h"
 #include "motor_rule.h"
@@ -456,6 +458,228 @@ static void test_announce_debounce() {
   TEST_ASSERT_EQUAL(Announce::Lost, d.current());
 }
 
+// ---- Screen clips: a small pack with the real clip lengths at 24 fps and 4-byte "JPEGs".
+
+static const uint16_t kClipLen[kClipCount] = {192, 48, 24, 48, 19, 36, 19, 72, 36, 48, 24, 24};
+
+struct TestPack {
+  uint8_t bytes[kPackHeaderLen + kPackEntryLen * (kClipCount + 600) + 4] = {};
+  size_t len = 0;
+  static void put(uint8_t* p, uint32_t v, int n) {
+    for (int i = 0; i < n; ++i) p[i] = static_cast<uint8_t>(v >> (8 * i));
+  }
+  // The CRC-32 written the plain way, so it checks the one of the library.
+  static uint32_t crc(const uint8_t* p, size_t n) {
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; ++i)
+      for (int b = 0; b < 8; ++b) c = ((c ^ (p[i] >> b)) & 1) ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+    return ~c;
+  }
+  TestPack() {
+    uint16_t total = 0;
+    for (uint16_t n : kClipLen) total += n;
+    const size_t index = kPackEntryLen * (kClipCount + total), data = kPackHeaderLen + index;
+    len = data + 4;
+    memcpy(bytes, "CHKCLIP1", 8);
+    put(bytes + 8, 320, 2), put(bytes + 10, 240, 2), bytes[12] = 24, bytes[13] = kClipCount;
+    put(bytes + 14, total, 2), put(bytes + 16, len, 4);
+    uint8_t* e = bytes + kPackHeaderLen;
+    uint16_t first = 0;
+    for (uint8_t i = 0; i < kClipCount; ++i, e += kPackEntryLen) {
+      e[0] = i, put(e + 2, first, 2), put(e + 4, kClipLen[i], 2);
+      first += kClipLen[i];
+    }
+    for (uint8_t i = 0; i < kClipCount; ++i) {
+      for (uint16_t f = 0; f < kClipLen[i]; ++f, e += kPackEntryLen) {
+        const bool leave = i == static_cast<uint8_t>(ClipId::AutoLoop) && f % 12 == 0;  // every half second
+        put(e, data, 4), put(e + 4, 4u | (leave ? 0x80000000u : 0), 4);
+      }
+    }
+    memcpy(bytes + data, "\xFF\xD8\xFF\xD9", 4);
+    seal();
+  }
+  void seal() { put(bytes + 20, crc(bytes + kPackHeaderLen, len - 4 - kPackHeaderLen), 4); }
+};
+
+static ClipInput heard(Takeover d, TakeoverReason r) {
+  ClipInput in;
+  in.can_up = in.wifi_up = in.qnx_up = true;
+  TakeoverDecision w;
+  w.decision = d;
+  w.reason = r;
+  read_decision(true, true, w, in);
+  return in;
+}
+static const ClipInput kAuto = heard(Takeover::Auto, TakeoverReason::PathClear), kStop = heard(Takeover::Stop, TakeoverReason::Obstacle),
+                       kButton = heard(Takeover::Driver, TakeoverReason::DriverTook), kFault = heard(Takeover::Driver, TakeoverReason::SensorsDisagree);
+
+static void test_clip_pack_reads_frames() {
+  static TestPack t;
+  ClipPack p;
+  TEST_ASSERT_EQUAL(PackError::None, p.open(t.bytes, sizeof(t.bytes)));
+  TEST_ASSERT_EQUAL(24, p.fps());
+  TEST_ASSERT_EQUAL(72, p.count(ClipId::Warning));
+  size_t n = 0;
+  TEST_ASSERT_NOT_NULL(p.jpeg(ClipId::StopToDriver, 23, n));
+  TEST_ASSERT_EQUAL(4, n);
+  TEST_ASSERT_NULL(p.jpeg(ClipId::StopToDriver, 24, n));
+  TEST_ASSERT_TRUE(p.exit_at(ClipId::AutoLoop, 36));
+  TEST_ASSERT_FALSE(p.exit_at(ClipId::AutoLoop, 35));
+}
+
+static void test_clip_pack_refuses_damage() {
+  static TestPack t;
+  ClipPack p;
+  static uint8_t erased[64];
+  memset(erased, 0xFF, sizeof(erased));
+  TEST_ASSERT_EQUAL(PackError::Magic, p.open(erased, sizeof(erased)));
+  TEST_ASSERT_FALSE(p.ok());
+  TEST_ASSERT_EQUAL(PackError::Short, p.open(t.bytes, 10));
+  TEST_ASSERT_EQUAL(PackError::Shape, p.open(t.bytes, t.len - 1));  // cut while flashing
+  uint8_t* frame = t.bytes + kPackHeaderLen + kPackEntryLen * (kClipCount + 5);
+  frame[0] ^= 1;
+  TEST_ASSERT_EQUAL(PackError::Crc, p.open(t.bytes, t.len));
+  TestPack::put(frame, 0x7FFFFFF0u, 4);  // outside the pack, with a good CRC
+  t.seal();
+  TEST_ASSERT_EQUAL(PackError::Frame, p.open(t.bytes, t.len));
+  TEST_ASSERT_FALSE(p.ok());
+}
+
+// Plays until the clip changes and returns how many frames that took.
+static int until(ClipPlayer& player, const ClipInput& in, ClipId c, int limit = 400) {
+  for (int i = 1; i <= limit; ++i) {
+    const Shot s = player.next(in);
+    if (s.clip == c && s.light == 255) return i;
+  }
+  return -1;
+}
+
+static void test_intro_waits_for_each_link() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  ClipInput in;  // nothing answers
+  Shot s;
+  for (int i = 0; i < 500; ++i) s = player.next(in);
+  TEST_ASSERT_EQUAL(27, s.frame);
+  TEST_ASSERT_EQUAL(Caption::WaitCan, s.caption);
+  TEST_ASSERT_FALSE(s.word);
+  in.can_up = true;
+  for (int i = 0; i < 500; ++i) s = player.next(in);
+  TEST_ASSERT_EQUAL(42, s.frame);
+  TEST_ASSERT_EQUAL(Caption::WaitWifi, s.caption);
+  in.wifi_up = true;
+  for (int i = 0; i < 500; ++i) s = player.next(in);
+  TEST_ASSERT_EQUAL(51, s.frame);
+  TEST_ASSERT_EQUAL(Caption::WaitQnx, s.caption);
+  in.qnx_up = true;
+  s = player.next(in);
+  TEST_ASSERT_EQUAL(52, s.frame);
+  TEST_ASSERT_EQUAL(Caption::None, s.caption);
+  TEST_ASSERT_EQUAL(255, s.wordmark);
+}
+
+static void test_intro_does_not_hide_a_decision() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  ClipInput in = heard(Takeover::Driver, TakeoverReason::CarSilent);
+  in.can_up = false;  // the car is silent, and QNX says so: the intro goes on
+  Shot s;
+  for (int i = 0; i < 100; ++i) s = player.next(in);
+  TEST_ASSERT_EQUAL(99, s.frame);
+  TEST_ASSERT_TRUE(s.word);
+  TEST_ASSERT_EQUAL(Caption::CarSilent, s.caption);
+}
+
+static void test_clip_routes() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  const struct { const ClipInput* from; ClipId loop; const ClipInput* to; ClipId via; } routes[] = {
+      {&kButton, ClipId::HomeLoop, &kAuto, ClipId::HomeToAuto},   {&kAuto, ClipId::AutoLoop, &kStop, ClipId::AutoToStop},
+      {&kStop, ClipId::StopLoop, &kAuto, ClipId::StopToAuto},     {&kAuto, ClipId::AutoLoop, &kFault, ClipId::Warning},
+      {&kAuto, ClipId::AutoLoop, &kButton, ClipId::AutoToDriver}, {&kStop, ClipId::StopLoop, &kButton, ClipId::StopToDriver},
+      {&kStop, ClipId::StopLoop, &kFault, ClipId::StopToDriver},
+  };
+  for (const auto& r : routes) {
+    ClipPlayer player(p);
+    player.skip_intro();
+    TEST_ASSERT_GREATER_THAN(0, until(player, *r.from, r.loop));
+    TEST_ASSERT_GREATER_THAN(0, until(player, *r.to, r.via));
+    Shot s = player.next(*r.to);
+    TEST_ASSERT_EQUAL(1, s.frame);  // the clip starts at its first frame and nothing is skipped
+    for (uint16_t i = 2; i < p.count(r.via); ++i) s = player.next(*r.to);
+    TEST_ASSERT_EQUAL(p.count(r.via) - 1, s.frame);
+    s = player.next(*r.to);
+    TEST_ASSERT_EQUAL(0, s.frame);
+    TEST_ASSERT_TRUE(s.clip == (r.to == &kAuto ? ClipId::AutoLoop : r.to == &kStop ? ClipId::StopLoop : ClipId::HomeLoop));
+  }
+}
+
+static void test_auto_is_left_within_half_a_second() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  for (int wait = 0; wait < 48; ++wait) {
+    ClipPlayer player(p);
+    player.skip_intro();
+    until(player, kAuto, ClipId::AutoLoop);
+    for (int i = 0; i < wait; ++i) player.next(kAuto);
+    Shot s = player.next(kStop);
+    TEST_ASSERT_EQUAL(Caption::ObstacleAhead, s.caption);  // the words never wait for the clip
+    if (s.clip != ClipId::AutoToStop) TEST_ASSERT_LESS_OR_EQUAL(11, until(player, kStop, ClipId::AutoToStop));
+  }
+}
+
+static void test_blackout_when_there_is_no_clip() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  player.skip_intro();
+  until(player, kStop, ClipId::StopLoop);
+  const ClipInput lost;
+  Shot s = player.next(lost);  // at once, at any frame
+  TEST_ASSERT_LESS_THAN(255, s.light);
+  TEST_ASSERT_EQUAL(Caption::GuardSilent, s.caption);
+  uint8_t last = s.light;
+  int steps = 1;
+  while ((s = player.next(lost)).light < 255) {
+    TEST_ASSERT_LESS_OR_EQUAL(last, s.light);
+    last = s.light;
+    ++steps;
+  }
+  TEST_ASSERT_EQUAL(8, steps);  // a third of a second
+  TEST_ASSERT_EQUAL(0, last);
+  TEST_ASSERT_TRUE(s.clip == ClipId::UnsureLoop && s.frame == 0);
+}
+
+static void test_long_clip_is_cut_when_the_decision_changes() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  player.skip_intro();
+  until(player, kAuto, ClipId::AutoLoop);
+  until(player, kFault, ClipId::Warning);
+  TEST_ASSERT_LESS_THAN(255, player.next(ClipInput()).light);  // 3 s of warning do not outlive a lost guard
+  TEST_ASSERT_LESS_OR_EQUAL(9, until(player, ClipInput(), ClipId::UnsureLoop));
+}
+
+static void test_stale_decision_is_never_shown() {
+  ClipInput in;
+  TakeoverDecision d;
+  d.decision = Takeover::Auto;
+  d.reason = TakeoverReason::PathClear;
+  for (int i = 0; i < 3; ++i) {
+    read_decision(i & 1, i >> 1, d, in);
+    TEST_ASSERT_TRUE(in.scene == Scene::Unsure && in.caption == Caption::GuardSilent);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_hello_roundtrip);
@@ -487,5 +711,14 @@ int main(int, char**) {
   RUN_TEST(test_speed_has_a_limit);
   RUN_TEST(test_announce_takeover);
   RUN_TEST(test_announce_debounce);
+  RUN_TEST(test_clip_pack_reads_frames);
+  RUN_TEST(test_clip_pack_refuses_damage);
+  RUN_TEST(test_intro_waits_for_each_link);
+  RUN_TEST(test_intro_does_not_hide_a_decision);
+  RUN_TEST(test_clip_routes);
+  RUN_TEST(test_auto_is_left_within_half_a_second);
+  RUN_TEST(test_blackout_when_there_is_no_clip);
+  RUN_TEST(test_long_clip_is_cut_when_the_decision_changes);
+  RUN_TEST(test_stale_decision_is_never_shown);
   return UNITY_END();
 }

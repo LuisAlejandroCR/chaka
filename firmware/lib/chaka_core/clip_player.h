@@ -1,0 +1,63 @@
+// clip_player.h: which frame of which clip the car screen shows next, and the words over it.
+// Pure logic (no Arduino). It only follows the decision of QNX: the words change at once, the picture changes at the
+// next frame where the running clip can be left without a jump. A change with no clip of its own goes through a short
+// blackout. During the intro a plank hangs in the air until its link answers.
+#pragma once
+
+#include <stdint.h>
+
+#include "clip_pack.h"
+#include "takeover_frames.h"
+
+namespace chaka {
+
+// What the screen is about. Unsure: no fresh decision from QNX (fail closed).
+enum class Scene : uint8_t { Home, Auto, Stop, Unsure };
+
+enum class Caption : uint8_t {
+  None, YouAreDriving, SensorsDisagree, CarSilent, SensorMissing, PilotSilent, LowConfidence, PathClear, ObstacleAhead, GuardSilent,
+  WaitCan, WaitWifi, WaitQnx
+};
+
+struct ClipInput {
+  bool can_up = false, wifi_up = false, qnx_up = false;
+  Scene scene = Scene::Unsure;
+  bool warning = false;  // the guard took the wheel because something failed, not because the driver asked
+  Caption caption = Caption::GuardSilent;
+};
+
+// The scene and the cause of a decision, only while the link and the decision are fresh.
+void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& d, ClipInput& out);
+
+struct Shot {
+  ClipId clip = ClipId::Intro;
+  uint16_t frame = 0;
+  uint8_t light = 255;           // 0: black, nothing to decode
+  bool word = false;             // the scene's word is shown over the caption
+  Caption caption = Caption::None;
+  uint8_t wordmark = 0;          // opacity of the name during the intro
+  bool operator==(const Shot& o) const {
+    return clip == o.clip && frame == o.frame && light == o.light && word == o.word && caption == o.caption && wordmark == o.wordmark;
+  }
+};
+
+class ClipPlayer {
+ public:
+  explicit ClipPlayer(const ClipPack& pack) : pack_(pack) {}
+  void restart();                   // plays the intro again
+  void skip_intro();                // straight to the scene of the next input
+  Shot next(const ClipInput& in);   // one call per frame period (1 / pack fps)
+
+ private:
+  void step(const ClipInput& in);
+  void go(const ClipInput& in, bool may_leave);
+  void play(ClipId c) { clip_ = c, frame_ = 0; }
+  const ClipPack& pack_;
+  ClipId clip_ = ClipId::Intro;
+  uint16_t frame_ = 0;
+  uint8_t dark_ = 0;                // blackout steps left
+  bool started_ = false;
+  Caption wait_ = Caption::None;    // the intro is stopped until this link answers
+};
+
+}  // namespace chaka
