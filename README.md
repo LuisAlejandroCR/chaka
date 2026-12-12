@@ -251,12 +251,13 @@ A tone plays once the new state holds for 300 ms; power-on is silent. The box bu
 | ESP32-S3 DevKitC-1 N16R8 | 2 | The two nodes | In use |
 | SN65HVD230 CAN module, 3.3 V | 2 | One per board | On hand; the bus between the boards is not tested yet |
 | 2.8" ILI9341 SPI screen, MAX98357A amplifier, speaker, push button | 1 each | The box | In use |
-| Two-wheel-drive chassis with 2 motors and a 4x AAA holder | 1 | The car | **Pending**, COP 37,300 |
+| Four-wheel-drive chassis with 4 motors | 1 | The car | **Pending**, COP 78,900 |
+| 4x AA battery holder | 1 | The motors | **Pending**, COP 3,200 |
 | L298N motor driver | 1 | The car | **Pending**, COP 9,900 |
 | US-100 ultrasonic distance sensor | 1 | The car | **Pending**, COP 14,900 |
 | VL53L0X laser distance sensor; it measures a single point | 1 | The car | **Pending**, COP 17,900 |
 
-Prices are from one store in Bogotá, checked on 2026-12-12: COP 80,000 for the car, without shipping, the 4 AAA cells
+Prices are from one store in Bogotá, checked on 2026-12-12: COP 124,800 for the car, without shipping, the 4 AA cells
 or the USB battery that powers its board. The pins of the sensors and motors will be listed once they are tested.
 
 ## Where things are
