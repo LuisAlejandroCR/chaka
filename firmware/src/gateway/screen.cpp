@@ -12,36 +12,36 @@
 
 namespace {
 
-PanelLGFX lcd;
-LGFX_Sprite frame(&lcd);
-
+LGFX_Sprite frame;
 
 }  // namespace
 
 bool Screen::begin() {
   swap_rb_ = pins::DISPLAY_SWAP_RB;
-  lcd.init();
-  lcd.setRotation(pins::DISPLAY_ROTATION);
+  rotation_ = pins::DISPLAY_ROTATION;
+  lcd_.init();
+  lcd_.setRotation(rotation_);
   frame.setColorDepth(16);
   frame.setPsram(true);
-  ok_ = frame.createSprite(lcd.width(), lcd.height()) != nullptr;
+  ok_ = frame.createSprite(lcd_.width(), lcd_.height()) != nullptr;
   if (!ok_) {
-    lcd.fillScreen(TFT_RED);
-    lcd.setTextColor(TFT_WHITE);
-    lcd.drawString("DISPLAY ERROR: no PSRAM sprite", 4, 4);
+    lcd_.fillScreen(TFT_RED);
+    lcd_.setTextColor(TFT_WHITE);
+    lcd_.drawString("DISPLAY ERROR: no PSRAM sprite", 4, 4);
   }
   return ok_;
 }
 
 void Screen::set_rotation(int r) {
-  lcd.setRotation(r & 7);
+  rotation_ = r & 7;
+  lcd_.setRotation(rotation_);
   if (ok_) {
     frame.deleteSprite();
-    ok_ = frame.createSprite(lcd.width(), lcd.height()) != nullptr;
+    ok_ = frame.createSprite(lcd_.width(), lcd_.height()) != nullptr;
   }
 }
 
-void Screen::set_invert(bool on) { lcd.invertDisplay(on); }
+void Screen::resume() { lcd_.setRotation(rotation_); }
 void Screen::set_swap_rb(bool on) { swap_rb_ = on; }
 
 // #RRGGBB -> RGB565. It must stay a 16-bit type: LovyanGFX reads a 32-bit value as RGB888.
@@ -105,7 +105,7 @@ void Screen::boot_animation() {
     frame.fillRoundRect(X(48), Y(248), X(144), Y(8), 4, off_fill);
     frame.fillRoundRect(X(48), Y(248), X(bar_w[phase]), Y(8), 4, phase == 4 ? (flash_on ? amber : off_fill) : blue);
 
-    frame.pushSprite(0, 0);
+    frame.pushSprite(&lcd_, 0, 0);
     delay(100);
   }
 }
@@ -165,7 +165,7 @@ void Screen::draw(const ScreenModel& m) {
 
   if (m.takeover) draw_takeover(m);
   else draw_battery(m);
-  frame.pushSprite(0, 0);
+  frame.pushSprite(&lcd_, 0, 0);
 }
 
 // Question mark on amber: a 270-degree hook, a stem and a dot.

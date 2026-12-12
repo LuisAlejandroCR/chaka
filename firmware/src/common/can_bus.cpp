@@ -107,6 +107,8 @@ Health health() {
   h.tx_failed = s.tx_failed_count;
   h.arb_lost = s.arb_lost_count;
   h.bus_errors = s.bus_error_count;
+  h.rx_missed = s.rx_missed_count;
+  h.rx_overrun = s.rx_overrun_count;
   return h;
 }
 

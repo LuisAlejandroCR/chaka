@@ -12,7 +12,7 @@
 #include "can_bus.h"
 #include "demo_frames.h"
 #include "pins.h"
-#include "screen.h"
+#include "screen_task.h"
 #include "speaker.h"
 #include "chaka_wire.h"
 #include "takeover_frames.h"
@@ -27,7 +27,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.7.0";
+constexpr char kFirmware[] = "chaka-gateway/0.8.0";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
@@ -35,7 +35,6 @@ constexpr uint32_t kBmsWindowMs = 500;        // status every 100 ms
 constexpr uint32_t kCarWindowMs = 500;        // status every 100 ms
 constexpr uint32_t kAnnounceHoldMs = 300;     // a state must hold this long before it beeps
 
-Screen screen;
 ScreenModel model;
 WiFiUDP udp;
 bool udp_open = false;
@@ -50,6 +49,7 @@ chaka::Freshness car_seen(kCarWindowMs);
 uint32_t tx_seq = 0;
 uint32_t rx_frames = 0, tx_frames = 0, dropped = 0, udp_bad = 0;
 uint32_t last_status_ms = 0, last_draw_ms = 0, last_wifi_try_ms = 0;
+uint32_t worst_loop_us = 0;  // the longest gap between two turns of loop() since the last "perf" line
 bool echo_frames = false;  // serial "candump" of every frame, toggled with "dump"
 chaka::AnnounceDebounce announcer(kAnnounceHoldMs);
 bool qnx_ever = false;  // QNX link was up once: its loss is announced as "lost", not "unsure"
@@ -175,6 +175,15 @@ void send_status(uint32_t now) {
                 (unsigned long)dropped, (unsigned long)udp_bad, qnx.alive(now) ? "up" : "down",
                 bms_seen.alive(now) ? "up" : "down", car_seen.alive(now) ? "up" : "down",
                 (unsigned)ESP.getFreeHeap());
+
+  // How the screen runs, and whether it costs anything to the bridge. Times in ms: per frame, and the worst ones.
+  const screen_task::Stats p = screen_task::take_stats();
+  const float per_frame = p.frames ? 0.001f / p.frames : 0;
+  Serial.printf("perf %s fps %u dec %.1f send %.1f worst %.1f skip %u bad %u loop %.1f canmiss %lu canover %lu\n",
+                p.clips ? "clips" : "drawn", p.frames, p.decode_us * per_frame, p.send_us * per_frame,
+                p.worst_us * 0.001f, p.skipped, p.failed, worst_loop_us * 0.001f, (unsigned long)h.rx_missed,
+                (unsigned long)h.rx_overrun);
+  worst_loop_us = 0;
 }
 
 void service_wifi(uint32_t now) {
@@ -253,18 +262,18 @@ void handle_serial() {
       echo_frames = !echo_frames;
       Serial.printf("dump %s\n", echo_frames ? "on" : "off");
     } else if (sscanf(line, "rot %d", &v) == 1) {
-      screen.set_rotation(v);
-      Serial.printf("rotation %d\n", v & 7);
+      screen_task::set_rotation(v);  // the screen task answers this one and the next four
     } else if (sscanf(line, "inv %d", &v) == 1) {
-      screen.set_invert(v != 0);
-      Serial.printf("invert %d\n", v != 0);
+      screen_task::set_invert(v != 0);
     } else if (sscanf(line, "bgr %d", &v) == 1) {
-      screen.set_swap_rb(v != 0);
-      Serial.printf("swap_rb %d\n", v != 0);
+      screen_task::set_swap_rb(v != 0);
+    } else if (sscanf(line, "spi %d", &v) == 1 && v >= 5 && v <= 80) {
+      screen_task::set_spi_mhz(v);
+    } else if (strcmp(line, "intro") == 0) {
+      screen_task::replay_intro();
     } else if (sscanf(line, "demo %d", &v) == 1) {
       demo_state = v < 0 || v > kDemoStates ? 0 : v;
-      screen.reset_links();
-      if (demo_state >= 3) screen.draw(demo_model(demo_state >= 5 ? 5 : 2));  // links seen up once: they read "lost"
+      screen_task::set_links_seen(demo_state >= 3);  // links seen up once: they read "lost"
       Serial.printf("demo %d\n", demo_state);
     } else if (strcmp(line, "say") == 0) {
       speaker::say(announcer.current());
@@ -278,7 +287,7 @@ void handle_serial() {
     } else if (strcmp(line, "ip") == 0) {
       Serial.printf("ip %s port %u wifi %s\n", model.ip, kUdpPort, model.wifi_up ? "up" : "down");
     } else {
-      Serial.println("commands: dump | ip | demo <0-8> | say | cue <0-6> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1>");
+      Serial.println("commands: dump | ip | demo <0-8> | say | cue <0-6> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1> | spi <5-80> | intro");
     }
   }
 }
@@ -316,11 +325,11 @@ void handle_button(uint32_t now) {
 
 void setup() {
   speaker::pins_low();  // first, before the display starts its SPI traffic
+  Serial.setTxBufferSize(1024);  // a status line must not stop loop() while it leaves at 115200 baud
   Serial.begin(115200);
   delay(300);
   Serial.printf("{\"t\":\"hello\",\"fw\":\"%s\"}\n", kFirmware);
-  screen.begin();
-  screen.boot_animation();
+  if (!screen_task::begin()) Serial.println("screen: task FAILED");
   pinMode(pins::BOX_BUTTON, INPUT_PULLUP);
   if (!speaker::begin()) Serial.println("speaker: task FAILED");
   model.udp_port = kUdpPort;
@@ -337,6 +346,11 @@ void setup() {
 }
 
 void loop() {
+  static uint32_t last_turn_us = 0;
+  const uint32_t turn_us = micros();
+  if (last_turn_us != 0 && turn_us - last_turn_us > worst_loop_us) worst_loop_us = turn_us - last_turn_us;
+  last_turn_us = turn_us;
+
   const uint32_t now = millis();
   canbus::service();
   service_wifi(now);
@@ -359,7 +373,7 @@ void loop() {
     model.decision_fresh = decision_seen.alive(now);
     model.rx_frames = rx_frames;
     const ScreenModel shown = demo_state ? demo_model(demo_state) : model;
-    screen.draw(shown);
+    screen_task::show(shown);
     announce(shown, now);
   }
   delay(1);

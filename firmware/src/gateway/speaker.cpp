@@ -168,8 +168,8 @@ bool begin() {
   pins_low();
   queue = xQueueCreate(3, sizeof(Request));
   if (!queue) return false;
-  // Core 0, low priority: the Arduino loop (CAN, UDP, screen) stays alone on core 1.
-  return xTaskCreatePinnedToCore(task, "speaker", 4096, nullptr, 1, nullptr, 0) == pdPASS;
+  // Core 0, above the screen task: the Arduino loop (CAN, UDP, serial) stays alone on core 1.
+  return xTaskCreatePinnedToCore(task, "speaker", 4096, nullptr, 2, nullptr, 0) == pdPASS;
 }
 
 void tone(chaka::Announce a, bool even_muted) {

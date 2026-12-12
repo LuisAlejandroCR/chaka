@@ -48,4 +48,5 @@ class PanelLGFX : public lgfx::LGFX_Device {
     }
     setPanel(&panel_);
   }
+  void set_spi_hz(uint32_t hz) { bus_.setClock(hz); }  // from the next transfer on
 };
