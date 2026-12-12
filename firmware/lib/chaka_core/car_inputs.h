@@ -1,0 +1,34 @@
+// car_inputs.h: how the test bench turns knobs, an echo pulse and a button into the numbers of CarStatus.
+// Pure logic (no Arduino), tested on the host. The frames themselves are in takeover_frames.h; the pins in pins.h.
+#pragma once
+
+#include <stdint.h>
+
+#include "takeover_frames.h"
+
+namespace chaka {
+
+// "Nothing in range" is a valid reading: far. A sensor that does not answer is a missing one, never a far one.
+constexpr uint16_t kFarMm = 2000;
+
+struct Distance {
+  uint16_t mm = 0;
+  bool valid = false;
+};
+
+// A test knob, from the millivolts on its pin (0 to 3.3 V): distance from 0 to 1500 mm, confidence from 0 to 100 %.
+uint16_t knob_distance_mm(uint32_t millivolts);
+uint8_t knob_confidence_pct(uint32_t millivolts);
+
+// The laser answers with millimetres; 8190 or more is its way of saying "no target".
+Distance laser_distance(uint16_t raw_mm);
+
+// The ultrasonic sensor answers with a pulse as long as the sound took to go and come back. No pulse at all means
+// nobody is there; a pulse cut off by the wait (ended = false) means there was no echo in range.
+Distance ultrasonic_distance(bool started, bool ended, uint32_t pulse_us);
+
+// What a press of the driver's button asks for: the opposite of the last request. After a reset the bench does not
+// remember one, so it asks the guard's last decision who has the control.
+DriverRequest next_request(DriverRequest last, bool guard_says_driver_has_control);
+
+}  // namespace chaka

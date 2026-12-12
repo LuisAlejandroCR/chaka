@@ -20,6 +20,19 @@ constexpr int AMP_DIN = 17;
 // --- Gateway box button (to GND, internal pull-up): press = say the current state aloud.
 constexpr int BOX_BUTTON = 7;
 
+// --- Test bench of the takeover demo (bare board): the simulated car. Sensors are powered from 3V3. The knobs are
+// only for tests; GPIO 8, the usual I2C pin, belongs to the CAN bus. Its other button and LED are the ones below.
+constexpr int BENCH_KNOB_LASER = 1;       // 10k potentiometers between 3V3 and GND, wiper to the pin
+constexpr int BENCH_KNOB_ULTRASONIC = 2;
+constexpr int BENCH_KNOB_CONFIDENCE = 4;
+constexpr int BENCH_DRIVER_BUTTON = 7;    // to GND: the driver takes the control, or gives it back
+constexpr int BENCH_LASER_SDA = 9;        // VL53L0X
+constexpr int BENCH_LASER_SCL = 10;
+constexpr int BENCH_ULTRASONIC_TRIG = 11;  // US-100 with its back jumper removed (trigger/echo mode)
+constexpr int BENCH_ULTRASONIC_ECHO = 12;  // 3.3 V only: an HC-SR04 at 5 V would need a divider here
+constexpr int BENCH_MUTE_BUTTON = 0;      // BOOT button: the whole car goes silent, or talks again
+constexpr int BENCH_RGB_LED = 48;
+
 // --- BMS simulator (bare board).
 constexpr int BMS_BUTTON = 0;        // BOOT button: press to silence / wake the BMS
 constexpr int BMS_RGB_LED = 48;      // board RGB LED (YD-ESP32-S3: bridge the "RGB" solder pad to connect it)

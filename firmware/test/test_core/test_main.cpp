@@ -1,11 +1,13 @@
-// test_main.cpp: host unit tests of lib/chaka_core (wire format, demo frames, freshness, announced state). Run: pio test -e native
+// test_main.cpp: host unit tests of lib/chaka_core (wire format, frames of both demos, bench inputs, announced state). Run: pio test -e native
 #include <string.h>
 
 #include <unity.h>
 
 #include "announce.h"
+#include "car_inputs.h"
 #include "demo_frames.h"
 #include "chaka_wire.h"
+#include "takeover_frames.h"
 
 using namespace chaka;
 
@@ -201,6 +203,82 @@ static void test_announce_state() {
   TEST_ASSERT_EQUAL_STRING("QNX LOST", announce_name(Announce::Lost));
 }
 
+static void test_car_status_layout() {
+  CarStatus s;
+  s.laser_mm = 0x0384;
+  s.ultrasonic_mm = 0x00C8;
+  s.flags = kLaserValid | kUltrasonicValid;
+  s.driver = DriverRequest::Take;
+  s.counter = 5;
+  const CanFrame f = pack(s);
+  const uint8_t wire[7] = {0x84, 0x03, 0xC8, 0x00, 0x03, 0x01, 0x05};  // the same bytes tools/host/fake_car.py sends
+  TEST_ASSERT_EQUAL_UINT32(0x120, f.id);
+  TEST_ASSERT_EQUAL_UINT8(7, f.dlc);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(wire, f.data, 7);
+  CarStatus o;
+  TEST_ASSERT_TRUE(unpack(f, o));
+  TEST_ASSERT_EQUAL_UINT16(900, o.laser_mm);
+  TEST_ASSERT_EQUAL_UINT16(200, o.ultrasonic_mm);
+  TEST_ASSERT_EQUAL(DriverRequest::Take, o.driver);
+}
+
+static void test_takeover_frames_refuse_bad_input() {
+  TakeoverDecision d;
+  d.decision = Takeover::Auto;
+  d.reason = TakeoverReason::PathClear;
+  CanFrame f = pack(d);
+  TakeoverDecision o;
+  TEST_ASSERT_TRUE(unpack(f, o));
+  TEST_ASSERT_EQUAL(Takeover::Auto, o.decision);
+  f.data[0] = 3;
+  TEST_ASSERT_FALSE(unpack(f, o));
+  f.data[0] = 1;
+  f.data[1] = 9;
+  TEST_ASSERT_FALSE(unpack(f, o));
+  PilotStatus p;
+  p.confidence_pct = 101;
+  PilotStatus po;
+  TEST_ASSERT_FALSE(unpack(pack(p), po));
+  GuardDecision battery;
+  TEST_ASSERT_FALSE(unpack(pack(d), battery));  // the two demos never read each other's decision
+}
+
+static void test_knobs() {
+  TEST_ASSERT_EQUAL_UINT16(0, knob_distance_mm(0));
+  TEST_ASSERT_EQUAL_UINT16(750, knob_distance_mm(1550));
+  TEST_ASSERT_EQUAL_UINT16(1500, knob_distance_mm(3300));
+  TEST_ASSERT_EQUAL_UINT8(0, knob_confidence_pct(0));
+  TEST_ASSERT_EQUAL_UINT8(100, knob_confidence_pct(5000));
+}
+
+static void test_sensor_readings() {
+  TEST_ASSERT_TRUE(laser_distance(250).valid);
+  TEST_ASSERT_EQUAL_UINT16(250, laser_distance(250).mm);
+  TEST_ASSERT_EQUAL_UINT16(kFarMm, laser_distance(8190).mm);             // no target: far, and valid
+  TEST_ASSERT_FALSE(ultrasonic_distance(false, false, 0).valid);          // unplugged: no pulse at all
+  TEST_ASSERT_TRUE(ultrasonic_distance(true, false, 12000).valid);        // no echo in range: far
+  TEST_ASSERT_EQUAL_UINT16(kFarMm, ultrasonic_distance(true, false, 12000).mm);
+  TEST_ASSERT_EQUAL_UINT16(200, ultrasonic_distance(true, true, 1167).mm);  // 1.167 ms there and back is 20 cm
+}
+
+static void test_driver_button() {
+  TEST_ASSERT_EQUAL(DriverRequest::Take, next_request(DriverRequest::None, false));
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, next_request(DriverRequest::Take, true));
+  // Given back a moment ago and pressed again: take, even if the guard's last answer still says driver.
+  TEST_ASSERT_EQUAL(DriverRequest::Take, next_request(DriverRequest::GiveBack, true));
+  // The bench restarted while the driver had the control: one press is enough to give it back.
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, next_request(DriverRequest::None, true));
+}
+
+static void test_announce_takeover() {
+  TEST_ASSERT_EQUAL(Announce::Lost, announce_state(false, true, true, Takeover::Auto));
+  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(false, false, true, Takeover::Auto));
+  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(true, true, false, Takeover::Auto));
+  TEST_ASSERT_EQUAL(Announce::Auto, announce_state(true, true, true, Takeover::Auto));
+  TEST_ASSERT_EQUAL(Announce::Stop, announce_state(true, true, true, Takeover::Stop));
+  TEST_ASSERT_EQUAL(Announce::Driver, announce_state(true, true, true, Takeover::Driver));
+}
+
 static void test_announce_debounce() {
   AnnounceDebounce d(300);
   Announce out = Announce::Unsure;
@@ -232,6 +310,12 @@ int main(int, char**) {
   RUN_TEST(test_request_and_ack_roundtrip);
   RUN_TEST(test_freshness);
   RUN_TEST(test_announce_state);
+  RUN_TEST(test_car_status_layout);
+  RUN_TEST(test_takeover_frames_refuse_bad_input);
+  RUN_TEST(test_knobs);
+  RUN_TEST(test_sensor_readings);
+  RUN_TEST(test_driver_button);
+  RUN_TEST(test_announce_takeover);
   RUN_TEST(test_announce_debounce);
   return UNITY_END();
 }
