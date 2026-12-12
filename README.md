@@ -66,8 +66,9 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | Bridge: the CAN bus as `/dev/chaka/can`, for any QNX program to read and write | Runs against a **simulated** gateway: 11 checks | `qnx/bridge/`, `tools/qemu/run_takeover_test.sh` (P1) |
 | Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER` | Runs against a **simulated** car: 20 checks | `qnx/takeover_guard/`, same script (P2) |
 | One process dies and the other lives; the box falls back to `UNSURE` | Runs against a **simulated** box: 9 checks | Same script (P3) |
+| The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 48 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
-| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 29 of 29 host tests | `firmware/`, `pio run`, `pio test -e native` |
+| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 31 of 31 host tests | `firmware/`, `pio run`, `pio test -e native` |
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | **Pending**: not tested yet | — |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
 | Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
@@ -171,7 +172,12 @@ echo 123#DEADBEEF > /dev/chaka/can                         # <id>#<bytes in hex>
 cat /dev/chaka/decision
 ```
 
-Outside QNX, `kill "$(cat ~/qnx-work/vm/output/qemu.pid)"` stops it. The link test on its own:
+Outside QNX, `kill "$(cat ~/qnx-work/vm/output/qemu.pid)"` stops it.
+
+`python tools/host/rehearse.py --no-boards` goes one step further: it builds the real firmware of both boards for the PC
+and runs every case with it, from Windows or from Linux.
+
+The link test on its own:
 
 ```bash
 source ~/qnx800/qnxsdp-env.sh
@@ -202,8 +208,16 @@ pio test -e native                                       # host tests; needs g++
 
 ### 4. Join the boards and QNX
 
-Not tested yet with the real boards. The commands are the ones of step 2, with the IP the box shows instead of
-`10.0.2.2` and without `fake_car.py`. `slay takeover_guard` inside QNX should turn the box to `UNSURE`.
+Not tested yet with the real boards. With both plugged into the PC by their UART ports, one command boots QNX, types the
+distances of the sensors, checks every case on both boards and in QNX, and stops QNX at the end. If the motors have
+power they turn: wheels off the ground first.
+
+```bash
+pip install pyserial
+python tools/host/rehearse.py        # from Windows or Linux; --stay leaves QNX running to go on by hand
+```
+
+By hand, the commands are the ones of step 2, with the IP the box shows instead of `10.0.2.2` and without `fake_car.py`.
 
 For the battery example, flash `bms_sim` instead of `test_bench` and run only `qnx/charge_guard/build/charge_guard`,
 with the same IP: it takes the place of both processes and answers on `/dev/chaka`.
@@ -273,8 +287,10 @@ or the USB battery that powers both boards. The pins of the motors will be liste
 | `firmware/src/gateway/`, `firmware/src/test_bench/`, `firmware/src/bms_sim/` | The box, the simulated car and the simulated battery |
 | `firmware/include/pins.h` | Every GPIO and panel constant |
 | `firmware/lib/chaka_core/` | UDP wire format (`chaka_wire.h`), CAN frames of the two demos (`takeover_frames.h`, `demo_frames.h`), bench inputs (`car_inputs.h`) and announced state (`announce.h`); no Arduino |
+| `firmware/host/` | The few Arduino calls that let the real firmware of both boards run on the PC; pins and timing are not covered |
 | `firmware/echo_server/` | ESP32-S3 echo server for the link test against a board |
 | `tools/qemu/` | Boot QNX in QEMU and run the tests there |
+| `tools/host/rehearse.py` | The rehearsal: both boards and QNX, distances typed over serial, `PASS` or `FAIL` per case |
 | `tools/host/` | PC stand-ins: `fake_car.py` for the two boards, `fake_gateway.py` and `fake_guard.py` for the battery example |
 | `tools/voice/make_voice.ps1` | Regenerates the spoken states (`voice_clips.h`) with the offline Windows voice |
 
@@ -284,7 +300,7 @@ or the USB battery that powers both boards. The pins of the motors will be liste
 | Board | Commands |
 |---|---|
 | `gateway` | `dump`, `ip`, `demo 0-8`, `say`, `cue 0-6`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1` |
-| `test_bench` | `source knobs\|sensors`, `laser on\|off`, `ultra on\|off`, `pilot on\|off`, `car on\|off`, `driver`, `conf <0-100>` |
+| `test_bench` | `source knobs\|sensors\|sim` (`sim` is forgotten at every reset), `laser on\|off\|<mm>`, `ultra on\|off\|<mm>` (mm only with `sim`), `pilot on\|off`, `car on\|off`, `driver`, `conf <0-100>`, `speed <0-80> [right]`, `wheels left\|right\|both\|stop` |
 | `bms_sim` | `mute`, `talk`, `fault ot\|ov\|cell`, `clear`, `soc <0-100>`, `led <gpio>` |
 
 </details>
