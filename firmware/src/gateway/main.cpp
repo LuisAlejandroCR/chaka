@@ -1,6 +1,6 @@
 // main.cpp: the chaka gateway (the box). Bridges the CAN bus to QNX over UDP and shows the QNX decision.
 //   CAN -> UDP: every frame on the bus goes to the last QNX that sent a HELLO (chaka-udp v1, see chaka_wire.h).
-//   UDP -> CAN: QNX sends CAN_TX messages (charge requests, guard decisions); they go on the bus.
+//   UDP -> CAN: QNX sends CAN_TX messages (the decisions of its guard, or any frame); they go on the bus.
 // QNX is the client and sends HELLO every 500 ms: replies travel back through the QEMU and WSL2 NATs on the
 // path QNX opened, so nothing has to be forwarded into the guest. The gateway decides nothing.
 // The speaker beeps when the shown state changes; the box button says the state aloud.
@@ -15,6 +15,7 @@
 #include "screen.h"
 #include "speaker.h"
 #include "chaka_wire.h"
+#include "takeover_frames.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -26,11 +27,12 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.6.0";
+constexpr char kFirmware[] = "chaka-gateway/0.7.0";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
 constexpr uint32_t kBmsWindowMs = 500;        // status every 100 ms
+constexpr uint32_t kCarWindowMs = 500;        // status every 100 ms
 constexpr uint32_t kAnnounceHoldMs = 300;     // a state must hold this long before it beeps
 
 Screen screen;
@@ -43,6 +45,7 @@ uint16_t peer_port = 0;
 chaka::Freshness qnx(kQnxWindowMs);
 chaka::Freshness decision_seen(kDecisionWindowMs);
 chaka::Freshness bms_seen(kBmsWindowMs);
+chaka::Freshness car_seen(kCarWindowMs);
 
 uint32_t tx_seq = 0;
 uint32_t rx_frames = 0, tx_frames = 0, dropped = 0, udp_bad = 0;
@@ -57,16 +60,35 @@ void print_frame(const char* dir, const chaka::CanFrame& f) {
   Serial.println();
 }
 
+// The two demos share the box. The last one seen on the bus is the one shown; a decision of the other is forgotten.
+void show_demo(bool takeover) {
+  if (model.takeover == takeover) return;
+  model.takeover = takeover;
+  decision_seen.reset();
+}
+
 void note_frame(const chaka::CanFrame& f, uint32_t now) {
+  chaka::CarStatus c;
+  chaka::TakeoverDecision w;
   chaka::BmsStatus s;
   chaka::BmsLimits l;
   chaka::GuardDecision d;
-  if (chaka::unpack(f, s)) {
+  if (chaka::unpack(f, c)) {
+    show_demo(true);
+    model.car = c;
+    car_seen.seen(now);
+  } else if (chaka::unpack(f, w)) {
+    show_demo(true);
+    model.who_drives = w;
+    decision_seen.seen(now);
+  } else if (chaka::unpack(f, s)) {
+    show_demo(false);
     model.bms = s;
     bms_seen.seen(now);
   } else if (chaka::unpack(f, l)) {
     model.bms_faults = l.faults;
   } else if (chaka::unpack(f, d)) {
+    show_demo(false);
     model.decision = d;
     decision_seen.seen(now);
   }
@@ -148,10 +170,11 @@ void send_status(uint32_t now) {
   model.bus = h.state;
   model.tec = h.tx_err;
   model.rec = h.rx_err;
-  Serial.printf("stat bus %u tec %u rec %u rx %lu tx %lu drop %lu bad %lu qnx %s bms %s heap %u\n",
+  Serial.printf("stat bus %u tec %u rec %u rx %lu tx %lu drop %lu bad %lu qnx %s bms %s car %s heap %u\n",
                 (unsigned)h.state, h.tx_err, h.rx_err, (unsigned long)rx_frames, (unsigned long)tx_frames,
                 (unsigned long)dropped, (unsigned long)udp_bad, qnx.alive(now) ? "up" : "down",
-                bms_seen.alive(now) ? "up" : "down", (unsigned)ESP.getFreeHeap());
+                bms_seen.alive(now) ? "up" : "down", car_seen.alive(now) ? "up" : "down",
+                (unsigned)ESP.getFreeHeap());
 }
 
 void service_wifi(uint32_t now) {
@@ -174,12 +197,33 @@ void service_wifi(uint32_t now) {
   model.wifi_up = up && udp_open;
 }
 
-// "demo N" freezes the screen in one of the designed states (1 B nothing linked, 2 C allowed, 3 D BMS silent,
-// 4 E QNX lost) so the design can be checked without the bus or QNX; "demo 0" goes back to live data.
+// "demo N" freezes the screen in one of the designed states so the design can be checked without the bus or QNX;
+// "demo 0" goes back to live data. Battery: 1 nothing linked, 2 allowed, 3 BMS silent, 4 QNX lost.
+// Takeover: 5 AUTO, 6 STOP, 7 DRIVER, 8 QNX lost.
 int demo_state = 0;
+constexpr int kDemoStates = 8;
+
+ScreenModel demo_takeover(int v) {
+  ScreenModel d;
+  d.bus = chaka::BusState::Running;
+  d.wifi_up = d.car_alive = true;
+  d.qnx_alive = d.decision_fresh = v != 8;
+  d.car.flags = chaka::kLaserValid | chaka::kUltrasonicValid;
+  d.car.laser_mm = v == 6 ? 190 : 900;
+  d.car.ultrasonic_mm = v == 5 || v == 8 ? 910 : 200;
+  using chaka::Takeover;
+  using chaka::TakeoverReason;
+  d.who_drives.decision = v == 5 ? Takeover::Auto : v == 6 ? Takeover::Stop : Takeover::Driver;
+  d.who_drives.reason = v == 5   ? TakeoverReason::PathClear
+                        : v == 6 ? TakeoverReason::Obstacle
+                                 : TakeoverReason::SensorsDisagree;
+  return d;
+}
 
 ScreenModel demo_model(int v) {
+  if (v >= 5) return demo_takeover(v);
   ScreenModel d;
+  d.takeover = false;
   d.bus = chaka::BusState::Running;
   const bool bms = v == 2 || v == 4, qnx = v == 2 || v == 3;
   d.bms_alive = bms;
@@ -218,9 +262,9 @@ void handle_serial() {
       screen.set_swap_rb(v != 0);
       Serial.printf("swap_rb %d\n", v != 0);
     } else if (sscanf(line, "demo %d", &v) == 1) {
-      demo_state = v < 0 || v > 4 ? 0 : v;
+      demo_state = v < 0 || v > kDemoStates ? 0 : v;
       screen.reset_links();
-      if (demo_state >= 3) screen.draw(demo_model(2));  // links seen up once, so they read "lost"
+      if (demo_state >= 3) screen.draw(demo_model(demo_state >= 5 ? 5 : 2));  // links seen up once: they read "lost"
       Serial.printf("demo %d\n", demo_state);
     } else if (strcmp(line, "say") == 0) {
       speaker::say(announcer.current());
@@ -234,7 +278,7 @@ void handle_serial() {
     } else if (strcmp(line, "ip") == 0) {
       Serial.printf("ip %s port %u wifi %s\n", model.ip, kUdpPort, model.wifi_up ? "up" : "down");
     } else {
-      Serial.println("commands: dump | ip | demo <0-4> | say | cue <0-3> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1>");
+      Serial.println("commands: dump | ip | demo <0-8> | say | cue <0-6> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1>");
     }
   }
 }
@@ -243,7 +287,9 @@ void handle_serial() {
 void announce(const ScreenModel& m, uint32_t now) {
   qnx_ever |= model.qnx_alive;  // the live link only: a demo state must not count as "QNX was up"
   const bool ever = demo_state ? demo_state >= 3 : qnx_ever;  // demo 3 and 4 had QNX up before
-  chaka::Announce a = chaka::announce_state(m.qnx_alive, ever, m.decision_fresh, m.decision.decision);
+  const chaka::Announce a =
+      m.takeover ? chaka::announce_state(m.qnx_alive, ever, m.decision_fresh, m.who_drives.decision)
+                 : chaka::announce_state(m.qnx_alive, ever, m.decision_fresh, m.decision.decision);
   chaka::Announce changed;
   if (announcer.update(a, now, changed)) {
     Serial.printf("state %s\n", chaka::announce_name(changed));
@@ -307,6 +353,7 @@ void loop() {
     last_draw_ms = now;
     model.bms_alive = bms_seen.alive(now);
     model.bms_ever = bms_seen.ever();
+    model.car_alive = car_seen.alive(now);
     model.bms_age_ms = bms_seen.age_ms(now);
     model.qnx_alive = qnx.alive(now);
     model.decision_fresh = decision_seen.alive(now);

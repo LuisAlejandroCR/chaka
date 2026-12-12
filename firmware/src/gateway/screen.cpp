@@ -1,8 +1,10 @@
 // screen.cpp: the box screen as designed with Gemini (2026-12-02): a boot animation (CAN -> QNX), then three
-// status chips, the QNX decision as one symbol and one word, and the battery. Diagnostics stay on the serial port.
+// status chips, the QNX decision as one symbol and one word, and what it is about: two distances (takeover demo) or
+// the battery. Diagnostics stay on the serial port.
 // Full-frame drawing into a PSRAM sprite pushed in one go (no flicker), on a 240x320 grid scaled to the sprite.
 #include "screen.h"
 
+#include <math.h>
 #include <stdio.h>
 
 #include "lgfx_panel.h"
@@ -152,7 +154,7 @@ void Screen::draw(const ScreenModel& m) {
   frame.fillScreen(color(0x0F1115));
 
   // Top bar: the three links.
-  const bool can_up = m.bms_alive && m.bus == chaka::BusState::Running;
+  const bool can_up = (m.takeover ? m.car_alive : m.bms_alive) && m.bus == chaka::BusState::Running;
   can_ever_ |= can_up;
   wifi_ever_ |= m.wifi_up;
   qnx_ever_ |= m.qnx_alive;
@@ -161,36 +163,113 @@ void Screen::draw(const ScreenModel& m) {
   chip(1, state(m.wifi_up, wifi_ever_));
   chip(2, state(m.qnx_alive, qnx_ever_));
 
+  if (m.takeover) draw_takeover(m);
+  else draw_battery(m);
+  frame.pushSprite(0, 0);
+}
+
+// Question mark on amber: a 270-degree hook, a stem and a dot.
+void Screen::unsure_card() {
+  const uint16_t mark = color(0x0F1115);
+  frame.fillRoundRect(X(12), Y(60), X(216), Y(168), 16, color(0xF5B800));
+  frame.fillArc(X(120), Y(108), 25, 15, 180, 360, mark);
+  frame.fillArc(X(120), Y(108), 25, 15, 0, 90, mark);
+  frame.fillCircle(X(100), Y(108), 5, mark);
+  frame.drawWideLine(X(120), Y(128), X(120), Y(140), 5.0f, mark);
+  frame.fillCircle(X(120), Y(158), 6, mark);
+  frame.setFont(&fonts::FreeSansBold18pt7b);
+  frame.setTextDatum(textdatum_t::baseline_center);
+  frame.setTextColor(mark);
+  frame.drawString("UNSURE", X(120), Y(208));
+}
+
+// Who drives, as QNX said it and only while it is fresh: AUTO green, STOP red, DRIVER blue, with the reason below.
+void Screen::draw_takeover(const ScreenModel& m) {
+  if (!m.qnx_alive || !m.decision_fresh) {
+    unsure_card();
+  } else {
+    const chaka::Takeover d = m.who_drives.decision;
+    const uint16_t mark = color(0xFFFFFF);
+    const uint32_t card = d == chaka::Takeover::Auto ? 0x0D7336 : d == chaka::Takeover::Stop ? 0xC81E1E : 0x1D4ED8;
+    const uint16_t back = color(card);
+    frame.fillRoundRect(X(12), Y(60), X(216), Y(168), 16, back);
+    const int cx = X(120), cy = Y(114);
+    if (d == chaka::Takeover::Auto) {
+      // Two arrow heads: the car goes on by itself.
+      for (int dx : {-24, 10}) frame.fillTriangle(cx + dx, cy - 32, cx + dx + 32, cy, cx + dx, cy + 32, mark);
+    } else if (d == chaka::Takeover::Stop) {
+      // The road sign: a filled octagon with a bar.
+      int px = cx + (int)lroundf(40 * cosf((float)M_PI / 8)), py = cy + (int)lroundf(40 * sinf((float)M_PI / 8));
+      for (int i = 1; i <= 8; ++i) {
+        const float a = (float)M_PI / 8 + i * (float)M_PI / 4;
+        const int qx = cx + (int)lroundf(40 * cosf(a)), qy = cy + (int)lroundf(40 * sinf(a));
+        frame.fillTriangle(cx, cy, px, py, qx, qy, mark);
+        px = qx;
+        py = qy;
+      }
+      frame.fillRect(cx - 24, cy - 7, 48, 14, back);
+    } else {
+      // A steering wheel: the human drives.
+      frame.fillArc(cx, cy, 40, 31, 0, 360, mark);
+      frame.fillCircle(cx, cy, 10, mark);
+      frame.drawWideLine(cx - 34, cy, cx + 34, cy, 4.0f, mark);
+      frame.drawWideLine(cx, cy, cx, cy + 34, 4.0f, mark);
+    }
+    frame.setTextDatum(textdatum_t::baseline_center);
+    frame.setTextColor(mark);
+    frame.setFont(&fonts::FreeSansBold18pt7b);
+    frame.drawString(chaka::takeover_name(d), X(120), Y(192));
+    frame.setFont(&fonts::FreeSansBold9pt7b);
+    frame.drawString(chaka::takeover_reason_name(m.who_drives.reason), X(120), Y(216));
+  }
+
+  // The two distances the car reports, side by side: what the decision is about.
+  const struct { const char* name; uint16_t mm; bool valid; } sensor[2] = {
+      {"LASER", m.car.laser_mm, (m.car.flags & chaka::kLaserValid) != 0},
+      {"SOUND", m.car.ultrasonic_mm, (m.car.flags & chaka::kUltrasonicValid) != 0},
+  };
+  for (int i = 0; i < 2; ++i) {
+    const int x0 = 12 + i * 112;
+    const bool shown = m.car_alive && sensor[i].valid;
+    frame.fillRoundRect(X(x0), Y(240), X(104), Y(68), 14, color(0x181C24));
+    for (int t = 0; t < 2; ++t) frame.drawRoundRect(X(x0) + t, Y(240) + t, X(104) - 2 * t, Y(68) - 2 * t, 14 - t, color(0x2E3646));
+    frame.setTextColor(color(0x94A0B4));
+    frame.setFont(&fonts::FreeSansBold9pt7b);
+    frame.drawString(sensor[i].name, X(x0 + 52), Y(262));
+    char text[12] = "?";
+    if (shown) snprintf(text, sizeof(text), "%u cm", (sensor[i].mm + 5) / 10);
+    frame.setTextColor(color(shown ? 0xF4F6F8 : 0x94A0B4));
+    frame.setFont(&fonts::FreeSansBold12pt7b);
+    frame.drawString(text, X(x0 + 52), Y(294));
+  }
+}
+
+void Screen::draw_battery(const ScreenModel& m) {
   // Decision card: only what QNX said, and only while it is fresh. Otherwise "unsure" (fail closed).
   int decision = 0;  // 0 unknown, 1 allow, 2 block
   if (m.qnx_alive && m.decision_fresh) {
     if (m.decision.decision == chaka::Decision::Allow) decision = 1;
     if (m.decision.decision == chaka::Decision::Block) decision = 2;
   }
-  const uint32_t card[3] = {0xF5B800, 0x0D7336, 0xC81E1E};
-  const uint16_t mark = color(decision == 0 ? 0x0F1115 : 0xFFFFFF);
-  frame.fillRoundRect(X(12), Y(60), X(216), Y(168), 16, color(card[decision]));
   if (decision == 0) {
-    // Question mark: a 270-degree hook, a stem and a dot.
-    frame.fillArc(X(120), Y(108), 25, 15, 180, 360, mark);
-    frame.fillArc(X(120), Y(108), 25, 15, 0, 90, mark);
-    frame.fillCircle(X(100), Y(108), 5, mark);
-    frame.drawWideLine(X(120), Y(128), X(120), Y(140), 5.0f, mark);
-    frame.fillCircle(X(120), Y(158), 6, mark);
-  } else if (decision == 1) {
-    // Lightning bolt.
-    frame.fillTriangle(X(130), Y(83), X(94), Y(129), X(122), Y(129), mark);
-    frame.fillTriangle(X(118), Y(119), X(146), Y(119), X(110), Y(165), mark);
+    unsure_card();
   } else {
-    // "No entry" sign.
-    frame.fillArc(X(120), Y(124), 41, 31, 0, 360, mark);
-    frame.drawWideLine(X(95), Y(99), X(145), Y(149), 5.0f, mark);
+    const uint16_t mark = color(0xFFFFFF);
+    frame.fillRoundRect(X(12), Y(60), X(216), Y(168), 16, color(decision == 1 ? 0x0D7336 : 0xC81E1E));
+    if (decision == 1) {
+      // Lightning bolt.
+      frame.fillTriangle(X(130), Y(83), X(94), Y(129), X(122), Y(129), mark);
+      frame.fillTriangle(X(118), Y(119), X(146), Y(119), X(110), Y(165), mark);
+    } else {
+      // "No entry" sign.
+      frame.fillArc(X(120), Y(124), 41, 31, 0, 360, mark);
+      frame.drawWideLine(X(95), Y(99), X(145), Y(149), 5.0f, mark);
+    }
+    frame.setFont(&fonts::FreeSansBold18pt7b);
+    frame.setTextDatum(textdatum_t::baseline_center);
+    frame.setTextColor(mark);
+    frame.drawString(decision == 1 ? "CHARGE" : "BLOCK", X(120), Y(208));
   }
-  const char* word[3] = {"UNSURE", "CHARGE", "BLOCK"};
-  frame.setFont(&fonts::FreeSansBold18pt7b);
-  frame.setTextDatum(textdatum_t::baseline_center);
-  frame.setTextColor(mark);
-  frame.drawString(word[decision], X(120), Y(208));
 
   // Battery card: SoC from the bus; green fill only while charging is allowed.
   frame.fillRoundRect(X(12), Y(240), X(216), Y(68), 14, color(0x181C24));
@@ -211,6 +290,4 @@ void Screen::draw(const ScreenModel& m) {
   frame.setFont(&fonts::FreeSansBold18pt7b);
   frame.setTextColor(batt);
   frame.drawString(pct, X(178), Y(283));
-
-  frame.pushSprite(0, 0);
 }

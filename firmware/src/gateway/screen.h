@@ -5,8 +5,15 @@
 #include <stdint.h>
 
 #include "demo_frames.h"
+#include "takeover_frames.h"
 
 struct ScreenModel {
+  // Which demo is on the bus: the simulated car (takeover) or the simulated battery. Set by the last frame seen.
+  bool takeover = true;
+  // The car, from the bus.
+  bool car_alive = false;
+  chaka::CarStatus car;
+  chaka::TakeoverDecision who_drives;
   // BMS, from the bus.
   bool bms_alive = false;
   uint32_t bms_age_ms = 0;
@@ -43,6 +50,9 @@ class Screen {
   uint16_t color(uint32_t rgb) const;  // #RRGGBB -> RGB565, honoring the red/blue swap
   enum class Link { Never, Up, Lost };  // grey, white, red/amber with a cross
   void chip(int kind, Link state);       // kind: 0 CAN, 1 Wi-Fi, 2 QNX
+  void draw_takeover(const ScreenModel& m);  // the decision card and the two distances
+  void draw_battery(const ScreenModel& m);   // the same for the battery demo
+  void unsure_card();                        // both demos: no fresh decision from QNX
   // A link that was up once and is down now reads "lost", not "never".
   bool can_ever_ = false, wifi_ever_ = false, qnx_ever_ = false;
   bool swap_rb_ = false;

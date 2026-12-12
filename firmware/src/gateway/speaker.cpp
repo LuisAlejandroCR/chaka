@@ -26,9 +26,10 @@ struct Step {
   uint16_t ms;
 };
 
-// Rising = charge allowed, low = blocked, single mid = unsure, falling triple = QNX lost.
+// Rising = charge allowed or AUTO, low = blocked or STOP, two equal = DRIVER, single mid = unsure, falling triple = lost.
 const Step kCueCharge[] = {{660, 80}, {0, 25}, {990, 120}};
 const Step kCueBlock[] = {{330, 260}};
+const Step kCueDriver[] = {{770, 110}, {0, 60}, {770, 110}};
 const Step kCueUnsure[] = {{550, 140}};
 const Step kCueLost[] = {{880, 90}, {0, 25}, {660, 90}, {0, 25}, {440, 160}};
 
@@ -119,8 +120,11 @@ void play(const Request& r) {
     play_clip(kVoiceClips[i < chaka::kAnnounceCount ? i : 0]);
   } else {
     switch (r.state) {
+      case chaka::Announce::Auto:
       case chaka::Announce::Charge: play_steps(kCueCharge, sizeof(kCueCharge) / sizeof(kCueCharge[0])); break;
+      case chaka::Announce::Stop:
       case chaka::Announce::Block: play_steps(kCueBlock, sizeof(kCueBlock) / sizeof(kCueBlock[0])); break;
+      case chaka::Announce::Driver: play_steps(kCueDriver, sizeof(kCueDriver) / sizeof(kCueDriver[0])); break;
       case chaka::Announce::Lost: play_steps(kCueLost, sizeof(kCueLost) / sizeof(kCueLost[0])); break;
       default: play_steps(kCueUnsure, sizeof(kCueUnsure) / sizeof(kCueUnsure[0])); break;
     }
