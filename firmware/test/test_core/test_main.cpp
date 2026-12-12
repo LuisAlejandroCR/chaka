@@ -12,6 +12,7 @@
 #include "demo_frames.h"
 #include "chaka_wire.h"
 #include "motor_rule.h"
+#include "strip.h"
 #include "takeover_frames.h"
 
 using namespace chaka;
@@ -680,6 +681,58 @@ static void test_stale_decision_is_never_shown() {
   }
 }
 
+// --- the strips and the pace of the car screen
+
+static void test_strip_packs_and_clips_a_block() {
+  uint16_t px[4 * 2] = {};
+  chaka::Strip s = {px, 4, 2, 16};                                 // lines 16 and 17 of a frame 4 pixels wide
+  const uint8_t rgb[2 * 2 * 3] = {1, 1, 1, 255, 0, 0, 2, 2, 2, 0, 0, 255};  // the right column: red, then blue
+  strip_block(s, rgb, -1, 16, 2, 2, 255, false);                   // the left column falls outside
+  TEST_ASSERT_EQUAL_HEX16(0x00F8, px[0]);                          // 0xF800 with the high byte first
+  TEST_ASSERT_EQUAL_HEX16(0x1F00, px[4]);
+  TEST_ASSERT_EQUAL_HEX16(0, px[1]);
+  strip_block(s, rgb, 0, 15, 2, 2, 255, true);                     // only its second line is in the strip
+  TEST_ASSERT_EQUAL_HEX16(0x00F8, px[1]);                          // blue, on a panel that swaps red and blue
+  TEST_ASSERT_EQUAL_HEX16(0x1F00, px[4]);
+  strip_block(s, rgb, 0, 16, 2, 2, 0, false);
+  TEST_ASSERT_EQUAL_HEX16(0, px[1]);                               // light 0 is black
+}
+
+static void test_strip_mask_blends_across_two_strips() {
+  uint16_t px[3 * 2] = {};
+  const uint8_t bits[3] = {0x0F, 0xF0, 0x0F};                      // 2 wide, 3 high: the left pixel, the right one, the left one
+  chaka::Strip s = {px, 3, 2, 0};
+  strip_mask(s, bits, 1, 1, 2, 3, 0xFFFFFF, 255, false);           // only its first line fits
+  TEST_ASSERT_EQUAL_HEX16(0xFFFF, px[4]);
+  TEST_ASSERT_EQUAL_HEX16(0, px[5]);
+  s.top = 2;
+  strip_fill(s, 0);
+  strip_mask(s, bits, 1, 1, 2, 3, 0xFFFFFF, 255, false);           // and here the other two
+  TEST_ASSERT_EQUAL_HEX16(0xFFFF, px[2]);
+  TEST_ASSERT_EQUAL_HEX16(0xFFFF, px[4]);
+  TEST_ASSERT_EQUAL_HEX16(0, px[1]);
+  strip_fill(s, 0);
+  strip_mask(s, bits, 1, 1, 2, 3, 0xFFFFFF, 0, false);
+  TEST_ASSERT_EQUAL_HEX16(0, px[2]);                               // opacity 0 leaves the picture alone
+}
+
+static void test_pacer_skips_late_frames() {
+  chaka::FramePacer p(25);                                         // 40 ms each
+  p.restart(1000);
+  TEST_ASSERT_EQUAL(1, p.due(1000));
+  TEST_ASSERT_EQUAL(0, p.due(40999));
+  TEST_ASSERT_EQUAL(1, p.wait_us(40999));
+  TEST_ASSERT_EQUAL(1, p.due(41000));
+  TEST_ASSERT_EQUAL(3, p.due(170000));                             // two periods were lost
+  TEST_ASSERT_EQUAL(1, p.due(5000000));                            // a long stall: go on from here
+  TEST_ASSERT_EQUAL(1, p.due(5040000));
+  chaka::FramePacer q(24);                                         // a period that is not a whole number of us
+  q.restart(0);
+  uint32_t n = 0;
+  for (uint64_t t = 0; t < 10000000; t += 1000) n += q.due(t);
+  TEST_ASSERT_EQUAL(240, n);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_hello_roundtrip);
@@ -720,5 +773,8 @@ int main(int, char**) {
   RUN_TEST(test_blackout_when_there_is_no_clip);
   RUN_TEST(test_long_clip_is_cut_when_the_decision_changes);
   RUN_TEST(test_stale_decision_is_never_shown);
+  RUN_TEST(test_strip_packs_and_clips_a_block);
+  RUN_TEST(test_strip_mask_blends_across_two_strips);
+  RUN_TEST(test_pacer_skips_late_frames);
   return UNITY_END();
 }
