@@ -452,6 +452,15 @@ static void test_announce_takeover() {
   TEST_ASSERT_EQUAL(Announce::Driver, announce_state(true, true, true, Takeover::Driver));
 }
 
+// In the car demo the box says what its screen says: without a decision the person drives.
+static void test_the_voice_says_what_the_screen_says() {
+  for (Announce a : {Announce::Unsure, Announce::Lost, Announce::Driver}) TEST_ASSERT_EQUAL(Announce::Driver, spoken(a, true));
+  TEST_ASSERT_EQUAL(Announce::Auto, spoken(Announce::Auto, true));
+  TEST_ASSERT_EQUAL(Announce::Stop, spoken(Announce::Stop, true));
+  for (uint8_t i = 0; i < kAnnounceCount; ++i)  // the battery demo has nobody to hand the wheel to
+    TEST_ASSERT_EQUAL(static_cast<Announce>(i), spoken(static_cast<Announce>(i), false));
+}
+
 static void test_announce_debounce() {
   AnnounceDebounce d(300);
   Announce out = Announce::Unsure;
@@ -578,27 +587,46 @@ static void test_intro_never_stops() {
     in.can_up = i >= 40;
     in.wifi_up = i >= 60;
     in.caption = Caption::GuardSilent;
-    name_wait(in);
+    name_cause(in, false);
     s = player.next(in);
     TEST_ASSERT_TRUE(s.clip == ClipId::Intro);
     TEST_ASSERT_EQUAL(i, s.frame);
-    TEST_ASSERT_FALSE(s.word);
+    TEST_ASSERT_EQUAL(i >= 92, s.word);  // DRIVER takes the place of the name
     if (i >= 28) TEST_ASSERT_EQUAL(i < 40 ? Caption::WaitCan : i < 60 ? Caption::WaitWifi : Caption::WaitQnx, s.caption);
   }
-  TEST_ASSERT_LESS_OR_EQUAL(9, until(player, in, ClipId::UnsureLoop));  // it ends in UNSURE, with the same words
-  s = player.next(in);
+  s = player.next(in);  // it ends in DRIVER, with the same words and no blackout
+  TEST_ASSERT_TRUE(s.clip == ClipId::HomeLoop && s.frame == 0 && s.light == 255);
   TEST_ASSERT_TRUE(s.word);
   TEST_ASSERT_EQUAL(Caption::WaitQnx, s.caption);
 }
 
-static void test_a_wait_is_named_only_without_qnx() {
+static Caption cause_without_decision(bool can, bool wifi, bool qnx, bool qnx_ever) {
   ClipInput in;
-  in.can_up = in.wifi_up = in.qnx_up = true;  // QNX answers but no decision came: that is a silent guard
-  name_wait(in);
-  TEST_ASSERT_EQUAL(Caption::GuardSilent, in.caption);
-  in = heard(Takeover::Auto, TakeoverReason::PathClear);
-  name_wait(in);
+  in.can_up = can, in.wifi_up = wifi, in.qnx_up = qnx;
+  name_cause(in, qnx_ever);
+  return in.caption;
+}
+
+static void test_the_cause_names_the_missing_link() {
+  TEST_ASSERT_EQUAL(Caption::WaitCan, cause_without_decision(false, false, false, false));  // just powered on
+  TEST_ASSERT_EQUAL(Caption::WaitWifi, cause_without_decision(true, false, false, false));
+  TEST_ASSERT_EQUAL(Caption::WaitQnx, cause_without_decision(true, true, false, false));
+  TEST_ASSERT_EQUAL(Caption::QnxLost, cause_without_decision(true, true, false, true));     // it was there and it is gone
+  TEST_ASSERT_EQUAL(Caption::QnxLost, cause_without_decision(false, true, false, true));    // the CAN bus does not explain it
+  TEST_ASSERT_EQUAL(Caption::NoWifi, cause_without_decision(true, false, false, true));
+  TEST_ASSERT_EQUAL(Caption::NoWifi, cause_without_decision(true, false, true, true));      // QNX still counts as up for a moment
+  TEST_ASSERT_EQUAL(Caption::GuardSilent, cause_without_decision(true, true, true, true));  // QNX answers but no decision came
+}
+
+static void test_a_fresh_decision_keeps_its_own_cause() {
+  ClipInput in = kAuto;
+  in.wifi_up = in.qnx_up = in.can_up = false;
+  name_cause(in, true);
   TEST_ASSERT_EQUAL(Caption::PathClear, in.caption);
+  in = kFault;
+  in.can_up = false;
+  name_cause(in, false);
+  TEST_ASSERT_EQUAL(Caption::SensorsDisagree, in.caption);
 }
 
 static void test_intro_does_not_hide_a_decision() {
@@ -661,21 +689,20 @@ static void test_blackout_when_there_is_no_clip() {
   p.open(t.bytes, t.len);
   ClipPlayer player(p);
   player.skip_intro();
-  until(player, kStop, ClipId::StopLoop);
-  const ClipInput lost;
-  Shot s = player.next(lost);  // at once, at any frame
+  until(player, kButton, ClipId::HomeLoop);
+  Shot s = player.next(kStop);  // no clip goes from the driver to a stop. At once, at any frame
   TEST_ASSERT_LESS_THAN(255, s.light);
-  TEST_ASSERT_EQUAL(Caption::GuardSilent, s.caption);
+  TEST_ASSERT_EQUAL(Caption::ObstacleAhead, s.caption);
   uint8_t last = s.light;
   int steps = 1;
-  while ((s = player.next(lost)).light < 255) {
+  while ((s = player.next(kStop)).light < 255) {
     TEST_ASSERT_LESS_OR_EQUAL(last, s.light);
     last = s.light;
     ++steps;
   }
   TEST_ASSERT_EQUAL(8, steps);  // a third of a second
   TEST_ASSERT_EQUAL(0, last);
-  TEST_ASSERT_TRUE(s.clip == ClipId::UnsureLoop && s.frame == 0);
+  TEST_ASSERT_TRUE(s.clip == ClipId::StopLoop && s.frame == 0);
 }
 
 static void test_long_clip_is_cut_when_the_decision_changes() {
@@ -686,8 +713,27 @@ static void test_long_clip_is_cut_when_the_decision_changes() {
   player.skip_intro();
   until(player, kAuto, ClipId::AutoLoop);
   until(player, kFault, ClipId::Warning);
-  TEST_ASSERT_LESS_THAN(255, player.next(ClipInput()).light);  // 3 s of warning do not outlive a lost guard
-  TEST_ASSERT_LESS_OR_EQUAL(9, until(player, ClipInput(), ClipId::UnsureLoop));
+  TEST_ASSERT_LESS_THAN(255, player.next(kAuto).light);  // 3 s of warning do not outlive their cause
+  TEST_ASSERT_LESS_OR_EQUAL(9, until(player, kAuto, ClipId::AutoLoop));
+}
+
+// Nobody decides, so the person drives: the same picture and the same word as when the guard takes the wheel.
+static void test_without_a_decision_the_driver_drives() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  const ClipInput lost;
+  for (const ClipInput* from : {&kAuto, &kStop}) {
+    ClipPlayer player(p);
+    player.skip_intro();
+    until(player, *from, from == &kAuto ? ClipId::AutoLoop : ClipId::StopLoop);
+    Shot s = player.next(lost);
+    TEST_ASSERT_TRUE(s.word);
+    TEST_ASSERT_EQUAL(Caption::GuardSilent, s.caption);  // the words change at once
+    if (s.clip != (from == &kAuto ? ClipId::Warning : ClipId::StopToDriver))
+      TEST_ASSERT_LESS_OR_EQUAL(from == &kAuto ? 11 : 35, until(player, lost, from == &kAuto ? ClipId::Warning : ClipId::StopToDriver));
+    TEST_ASSERT_GREATER_THAN(0, until(player, lost, ClipId::HomeLoop));
+  }
 }
 
 static void test_stale_decision_is_never_shown() {
@@ -697,7 +743,7 @@ static void test_stale_decision_is_never_shown() {
   d.reason = TakeoverReason::PathClear;
   for (int i = 0; i < 3; ++i) {
     read_decision(i & 1, i >> 1, d, in);
-    TEST_ASSERT_TRUE(in.scene == Scene::Unsure && in.caption == Caption::GuardSilent);
+    TEST_ASSERT_TRUE(in.scene == Scene::Home && in.warning && in.caption == Caption::GuardSilent);
   }
 }
 
@@ -770,9 +816,9 @@ static void test_link_icons_move_only_while_a_link_is_down() {
   ClipPack p;
   p.open(t.bytes, t.len);
   ClipPlayer player(p);
+  player.skip_intro();
   ClipInput in = kAuto;
-  in.can_up = in.wifi_up = in.qnx_up = true;
-  for (int i = 0; i < 200; ++i) {  // the intro included
+  for (int i = 0; i < 200; ++i) {
     const Shot s = player.next(in);
     TEST_ASSERT_EQUAL(255, s.can);
     TEST_ASSERT_EQUAL(kWifiPieces, s.wifi);
@@ -799,11 +845,31 @@ static void test_wifi_fills_from_the_dot_up() {
   ClipPack p;
   p.open(t.bytes, t.len);
   ClipPlayer player(p);
+  player.skip_intro();
   const ClipInput in;  // nothing answers
   for (int i = 0; i < 128; ++i) {
     const Shot s = player.next(in);
     TEST_ASSERT_EQUAL(1 + i / 8 % 4, s.wifi);  // a third of a second per piece, and the dot never goes off
     TEST_ASSERT_EQUAL(s.can, s.qnx);           // the other two blink together
+  }
+}
+
+// The intro plays clean. The clock of the icons still runs, so they come in at their place.
+static void test_the_intro_has_no_icons() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  for (const ClipInput& in : {ClipInput(), kAuto}) {
+    ClipPlayer player(p);
+    const int n = p.count(ClipId::Intro);
+    for (int i = 0; i < n; ++i) {
+      const Shot s = player.next(in);
+      TEST_ASSERT_TRUE(s.clip == ClipId::Intro && s.can == 0 && s.wifi == 0 && s.qnx == 0);
+    }
+    const Shot s = player.next(in);
+    TEST_ASSERT_EQUAL(255, s.can);
+    TEST_ASSERT_EQUAL(255, s.qnx);
+    TEST_ASSERT_EQUAL(in.wifi_up ? kWifiPieces : 1 + n / 8 % 4, s.wifi);
   }
 }
 
@@ -850,23 +916,27 @@ int main(int, char**) {
   RUN_TEST(test_wheel_test_is_gone_once_qnx_speaks);
   RUN_TEST(test_speed_has_a_limit);
   RUN_TEST(test_announce_takeover);
+  RUN_TEST(test_the_voice_says_what_the_screen_says);
   RUN_TEST(test_announce_debounce);
   RUN_TEST(test_clip_pack_reads_frames);
   RUN_TEST(test_clip_pack_refuses_damage);
   RUN_TEST(test_intro_never_stops);
-  RUN_TEST(test_a_wait_is_named_only_without_qnx);
+  RUN_TEST(test_the_cause_names_the_missing_link);
+  RUN_TEST(test_a_fresh_decision_keeps_its_own_cause);
   RUN_TEST(test_intro_does_not_hide_a_decision);
   RUN_TEST(test_clip_routes);
   RUN_TEST(test_auto_is_left_within_half_a_second);
   RUN_TEST(test_blackout_when_there_is_no_clip);
   RUN_TEST(test_long_clip_is_cut_when_the_decision_changes);
   RUN_TEST(test_stale_decision_is_never_shown);
+  RUN_TEST(test_without_a_decision_the_driver_drives);
   RUN_TEST(test_strip_packs_and_clips_a_block);
   RUN_TEST(test_strip_mask_blends_across_two_strips);
   RUN_TEST(test_pacer_skips_late_frames);
   RUN_TEST(test_the_picture_waits_for_a_sound_but_the_words_do_not);
   RUN_TEST(test_link_icons_move_only_while_a_link_is_down);
   RUN_TEST(test_wifi_fills_from_the_dot_up);
+  RUN_TEST(test_the_intro_has_no_icons);
   RUN_TEST(test_a_still_picture_is_drawn_again_for_an_icon);
   return UNITY_END();
 }

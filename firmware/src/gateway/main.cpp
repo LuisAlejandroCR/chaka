@@ -27,7 +27,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.8.6";
+constexpr char kFirmware[] = "chaka-gateway/0.8.7";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
@@ -54,6 +54,7 @@ uint32_t worst_loop_us = 0;  // the longest gap between two turns of loop() sinc
 bool echo_frames = false;  // serial "candump" of every frame, toggled with "dump"
 chaka::AnnounceDebounce announcer(kAnnounceHoldMs);
 bool qnx_ever = false;  // QNX link was up once: its loss is announced as "lost", not "unsure"
+bool takeover_shown = true;  // which demo is on screen: the speaker says what that screen says
 
 void print_frame(const char* dir, const chaka::CanFrame& f) {
   Serial.printf("%s %03lX [%u]", dir, (unsigned long)f.id, f.dlc);
@@ -287,8 +288,9 @@ void handle_serial() {
       screen_task::set_links_seen(demo_state >= 3);  // links seen up once: they read "lost"
       Serial.printf("demo %d\n", demo_state);
     } else if (strcmp(line, "say") == 0) {
-      speaker::say(announcer.current());
-      Serial.printf("say %s\n", chaka::announce_name(announcer.current()));
+      const chaka::Announce a = chaka::spoken(announcer.current(), takeover_shown);
+      speaker::say(a);
+      Serial.printf("say %s\n", chaka::announce_name(a));
     } else if (sscanf(line, "cue %d", &v) == 1 && v >= 0 && v < chaka::kAnnounceCount) {
       speaker::tone(static_cast<chaka::Announce>(v), true);  // a manual test plays even when muted
       Serial.printf("cue %s\n", chaka::announce_name(static_cast<chaka::Announce>(v)));
@@ -317,10 +319,14 @@ void announce(const ScreenModel& m, uint32_t now) {
   const chaka::Announce a =
       m.takeover ? chaka::announce_state(m.qnx_alive, ever, m.decision_fresh, m.who_drives.decision)
                  : chaka::announce_state(m.qnx_alive, ever, m.decision_fresh, m.decision.decision);
+  takeover_shown = m.takeover;
+  const chaka::Announce before = chaka::spoken(announcer.current(), m.takeover);
   chaka::Announce changed;
   if (announcer.update(a, now, changed)) {
     Serial.printf("state %s\n", chaka::announce_name(changed));
-    speaker::tone(changed);
+    // One tone when the wheel changes hands. Losing the decision and then the link is one change for who listens.
+    const chaka::Announce after = chaka::spoken(changed, m.takeover);
+    if (after != before) speaker::tone(after);
   }
 }
 
@@ -333,8 +339,9 @@ void handle_button(uint32_t now) {
     changed = now;
     was_down = down;
     if (down) {
-      Serial.printf("button: say %s\n", chaka::announce_name(announcer.current()));
-      speaker::say(announcer.current());
+      const chaka::Announce a = chaka::spoken(announcer.current(), takeover_shown);
+      Serial.printf("button: say %s\n", chaka::announce_name(a));
+      speaker::say(a);
     }
   }
 }

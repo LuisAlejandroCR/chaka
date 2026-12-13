@@ -1,6 +1,7 @@
 // announce.h: which state the gateway announces on its speaker, and when a change is worth a tone.
-// Pure logic (no Arduino): the same reading as the screen card (AUTO / STOP / DRIVER in the takeover demo, CHARGE /
-// BLOCK in the battery demo, UNSURE in both) plus "QNX lost" once the link was up and dropped. A change is announced only after it holds, so a stale frame does not beep.
+// Pure logic (no Arduino): AUTO / STOP / DRIVER in the takeover demo, CHARGE / BLOCK in the battery demo, UNSURE without
+// a decision and "QNX lost" once the link was up and dropped. A change is announced only after it holds, so a stale
+// frame does not beep. These names go to the serial port; spoken() gives the one the speaker says.
 #pragma once
 
 #include <stdint.h>
@@ -19,6 +20,10 @@ Announce announce_state(bool qnx_alive, bool qnx_ever, bool decision_fresh, Deci
 Announce announce_state(bool qnx_alive, bool qnx_ever, bool decision_fresh, Takeover d);
 
 const char* announce_name(Announce a);
+
+// What the speaker says for a state. In the takeover demo the screen never says UNSURE: without a decision the person
+// drives, so it is DRIVER. The battery demo keeps its own words.
+Announce spoken(Announce a, bool takeover);
 
 // Reports a new state once it held for hold_ms. The first state seen is the baseline and is never reported,
 // so power-on is silent.

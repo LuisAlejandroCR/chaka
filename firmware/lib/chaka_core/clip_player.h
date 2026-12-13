@@ -1,8 +1,9 @@
 // clip_player.h: which frame of which clip the car screen shows next, and the words over it.
 // Pure logic (no Arduino). It only follows the decision of QNX: the words change at once, the picture changes at the
 // next frame where the running clip can be left without a jump. A change with no clip of its own goes through a short
-// blackout. The intro never stops for a link: it names the one still missing and, if QNX has not spoken, ends in UNSURE.
-// The link icons keep one rule: steady is connected; blinking (CAN, QNX) or filling up (Wi-Fi) is waiting or down.
+// blackout. Without a fresh decision the person drives: the screen says DRIVER and names the link that is missing.
+// The link icons keep one rule: steady is connected; blinking (CAN, QNX) or filling up (Wi-Fi) is waiting or down. The
+// intro plays without them.
 #pragma once
 
 #include <stdint.h>
@@ -12,26 +13,27 @@
 
 namespace chaka {
 
-// What the screen is about. Unsure: no fresh decision from QNX (fail closed).
-enum class Scene : uint8_t { Home, Auto, Stop, Unsure };
+// What the screen is about. Home: the person drives, because QNX said so or because it says nothing (fail closed).
+enum class Scene : uint8_t { Home, Auto, Stop };
 
 enum class Caption : uint8_t {
   None, YouAreDriving, SensorsDisagree, CarSilent, SensorMissing, PilotSilent, LowConfidence, PathClear, ObstacleAhead, GuardSilent,
-  WaitCan, WaitWifi, WaitQnx
+  WaitCan, WaitWifi, WaitQnx, NoWifi, QnxLost
 };
 
 struct ClipInput {
   bool can_up = false, wifi_up = false, qnx_up = false;
-  Scene scene = Scene::Unsure;
-  bool warning = false;  // the guard took the wheel because something failed, not because the driver asked
+  Scene scene = Scene::Home;
+  bool warning = true;   // the person drives because something failed, not because they asked
   Caption caption = Caption::GuardSilent;
 };
 
 // The scene and the cause of a decision, only while the link and the decision are fresh.
 void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& d, ClipInput& out);
 
-// Until QNX is heard for the first time there is no guard to call silent: UNSURE names the link still missing.
-void name_wait(ClipInput& in);
+// Without a decision, the cause is the link that is missing: one still awaited until QNX is heard for the first time, one
+// that was lost after that.
+void name_cause(ClipInput& in, bool qnx_ever);
 
 constexpr uint8_t kIconDim = 77;    // 30 %: the low half of a blink can still be read in a photo
 constexpr uint8_t kWifiPieces = 4;  // the dot and three arcs
@@ -43,7 +45,7 @@ struct Shot {
   bool word = false;             // the scene's word is shown over the caption
   Caption caption = Caption::None;
   uint8_t wordmark = 0;          // opacity of the name during the intro
-  uint8_t can = 0, qnx = 0;      // opacity of these two icons
+  uint8_t can = 0, qnx = 0;      // opacity of these two icons. 0: no icon
   uint8_t wifi = 0;              // lit pieces of the Wi-Fi icon, from the dot up; the others are dim. 0: no icon
   bool operator==(const Shot& o) const {
     return clip == o.clip && frame == o.frame && light == o.light && word == o.word && caption == o.caption && wordmark == o.wordmark &&

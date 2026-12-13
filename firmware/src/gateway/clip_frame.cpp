@@ -39,6 +39,8 @@ const TextMask* cause_of(Caption c) {
     case Caption::WaitCan: return &kCauseWaitCan;
     case Caption::WaitWifi: return &kCauseWaitWifi;
     case Caption::WaitQnx: return &kCauseWaitQnx;
+    case Caption::NoWifi: return &kCauseNoWifi;
+    case Caption::QnxLost: return &kCauseQnxLost;
     case Caption::None: break;
   }
   return nullptr;
@@ -49,7 +51,6 @@ const TextMask& word_of(Caption c) {
   switch (c) {
     case Caption::PathClear: return kWordAuto;
     case Caption::ObstacleAhead: return kWordStop;
-    case Caption::GuardSilent: case Caption::WaitCan: case Caption::WaitWifi: case Caption::WaitQnx: return kWordUnsure;
     default: return kWordDriver;
   }
 }

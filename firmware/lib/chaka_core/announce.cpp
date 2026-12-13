@@ -32,6 +32,10 @@ const char* announce_name(Announce a) {
   return "?";
 }
 
+Announce spoken(Announce a, bool takeover) {
+  return takeover && (a == Announce::Unsure || a == Announce::Lost) ? Announce::Driver : a;
+}
+
 bool AnnounceDebounce::update(Announce a, uint32_t now_ms, Announce& out) {
   if (!started_) {
     started_ = true;
