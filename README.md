@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/QNX-8.0-1f6feb" alt="QNX 8.0">
   <img src="https://img.shields.io/badge/target-QEMU%20x86__64-5b3a8c" alt="Target: QEMU x86_64">
   <img src="https://img.shields.io/badge/boards-2x%20ESP32--S3-e7352c" alt="Boards: two ESP32-S3">
-  <img src="https://img.shields.io/badge/tests-82%20host%20%C2%B7%2056%20checks%20in%20QNX-2ea44f" alt="Tests: 82 on the host, 56 checks in QNX">
+  <img src="https://img.shields.io/badge/tests-106%20host%20%C2%B7%20101%20checks%20in%20QNX-2ea44f" alt="Tests: 106 on the host, 101 checks in QNX">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0f766e" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/video-pending-lightgrey" alt="Video: pending">
 </p>
@@ -70,7 +70,7 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 82 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
 | Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 63 of 63 host tests | `firmware/`, `pio run`, `pio test -e native` |
-| The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | Runs on the real boards with **typed distances**, no sensors yet: 48 checks, before the rule of the button; **pending** with it | `tools/host/rehearse.py` |
+| The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | Ran on the real boards on 2026-12-12 with **typed distances**, no sensors: 48 of 48 cases, before the rule of the button. **Pending**: that rule has not run on the boards yet | `tools/host/rehearse.py` |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
 | Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
 | Web page served by the PC: what the car sees, who is in charge, and a driver button for the phone | **Pending**: not started | — |
@@ -233,7 +233,8 @@ python tools/host/rehearse.py        # from Windows or Linux; --stay leaves QNX 
 ```
 
 By hand, the commands are the ones of step 2, with the IP the box shows instead of `10.0.2.2` and without `fake_car.py`.
-`slay takeover_guard` inside QNX should turn the box to `DRIVER`.
+`slay takeover_guard` inside QNX should turn the box to `DRIVER`. The boards have not run the rule of the button yet: see
+[Status](#status).
 
 For the battery example, flash `bms_sim` instead of `test_bench` and run only `qnx/charge_guard/build/charge_guard`,
 with the same IP: it takes the place of both processes and answers on `/dev/chaka`. Read it there: the box does not show
@@ -273,6 +274,8 @@ modules already have: with the power off, CANH to CANL should read about 60 Ω.
 | Blue `DRIVER` with `No Wi-Fi`, `QNX lost` or `The guard is not answering` | two equal, if somebody else was driving | No fresh decision, so the person drives |
 
 A tone plays once the new state holds for 300 ms; power-on is silent. The box button says the current state aloud.
+On the serial port, and in the rehearsal, the last row has two other names: `UNSURE`, and `QNX LOST` when the link to QNX
+was up and dropped.
 
 ### Why an ESP32-S3 and not a Raspberry Pi
 
@@ -290,7 +293,7 @@ Only the ESP32-S3 has been tested here. The original ESP32 also has a CAN contro
 | Part | Quantity | For | State |
 |---|---|---|---|
 | ESP32-S3 DevKitC-1 N16R8 | 2 | The two nodes | In use |
-| SN65HVD230 CAN module, 3.3 V | 2 | One per board | On hand; the bus between the boards is not tested yet |
+| SN65HVD230 CAN module, 3.3 V | 2 | One per board | In use |
 | 2.8" ILI9341 SPI screen, MAX98357A amplifier, speaker, push button | 1 each | The box | In use |
 | Four-wheel-drive chassis with 4 motors | 1 | The car | **Pending**, COP 78,900 |
 | 4x AA battery holder | 1 | The motors | **Pending**, COP 3,200 |
@@ -324,7 +327,7 @@ or the USB battery that powers both boards. The pins of the motors will be liste
 
 | Board | Commands |
 |---|---|
-| `gateway` | `dump`, `ip`, `demo 0\|5-8`, `say`, `cue 0-4`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1`, `spi 5-80`, `drive 0-3`, `hold 0\|1`, `tail 96-3000`, `intro` |
+| `gateway` | `dump`, `ip`, `wifi on\|off`, `demo 0\|5-8`, `say`, `cue 0-4`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1`, `spi 5-80`, `drive 0-3`, `hold 0\|1`, `tail 96-3000`, `intro` |
 | `test_bench` | `source knobs\|sensors\|sim` (`sim` is forgotten at every reset), `laser on\|off\|<mm>`, `ultra on\|off\|<mm>` (mm only with `sim`), `pilot on\|off`, `qnx on\|off` (its decisions reach the car or not), `car on\|off`, `driver`, `conf <0-100>`, `speed <0-80> [right]`, `wheels left\|right\|both\|stop` |
 | `bms_sim` | `mute`, `talk`, `fault ot\|ov\|cell`, `clear`, `soc <0-100>`, `led <gpio>` |
 
