@@ -83,6 +83,8 @@ class MotorRule {
 
   Speeds update(uint32_t now_ms);  // call it all the time: what each side turns at right now
   MotorState state() const { return state_; }
+  // By the last update(): still true when the decision that stops the wheels came in the same loop.
+  bool moving() const { return state_ == MotorState::Running || state_ == MotorState::SlowingDown; }
   bool decisions_lost() const { return lost_; }  // QNX has to hear it: see DriverRequests in car_inputs.h
   // The hazard lights: while the car slows down, and from the moment something took the car from the autopilot, or is
   // about to, until a person presses the button.

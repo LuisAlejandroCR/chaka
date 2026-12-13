@@ -119,7 +119,7 @@ void press_driver_button(uint32_t now) {
   const bool wheels_wait =
       motor_rule.state() == chaka::MotorState::WaitsForDriver && decision.decision == chaka::Takeover::Auto;
   // A car that still rolls is never given back: that press is the late answer to the warning, or to whatever stopped it.
-  const bool rolling = motor_rule.state() == chaka::MotorState::SlowingDown;
+  const bool rolling = motor_rule.moving();
   const bool qnx_can_obey = wheels_wait || chaka::button_gives_back(decision);
   const chaka::DriverRequest asked =
       driver_requests.press((qnx_says_driver(now) && !rolling) || wheels_wait, qnx_can_obey, now);
