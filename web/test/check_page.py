@@ -443,8 +443,8 @@ def address(browser):
 def live(browser):
     said = "decision: STOP\\nreason: obstacle ahead\\ncar: fresh, laser 210 mm, ultrasonic missing\\nbridge: open\\nlink: up"
     for text, want in ((said, ["STOP", "Obstacle ahead", "210 mm", "no reading"]),
-                       (said.replace("link: up", "link: down"), ["UNSURE", "No Wi-Fi", "210 mm", "no reading"]),
-                       ("", ["UNSURE", "QNX lost", "no reading", "no reading"])):
+                       (said.replace("link: up", "link: down"), ["DRIVER", "Waiting for QNX", "210 mm", "no reading"]),
+                       ("", ["DRIVER", "Waiting for QNX", "no reading", "no reading"])):  # no answer yet: the person is at the wheel
         p, errors = serve("--command", f'"{sys.executable}" -c "print(\'{text}\')"'.replace("\\", "/").replace("/n", "\\\\n")), []
         try:
             page = open_page(browser, (1280, 800), errors, LIVE)
@@ -457,7 +457,8 @@ def live(browser):
             check(page.inner_text("#word") == before and "sends nothing" in page.inner_text("#hint"), "live: the button does nothing")
             p.kill()
             page.wait_for_timeout(2500)
-            check((page.inner_text("#cause"), page.inner_text("#source")) == ("QNX lost", "Live: no connection"), "live: without the server it says so")
+            gone = ("UNSURE", "QNX lost") if want[0] == "STOP" else ("DRIVER", "Waiting for QNX")  # lost, or never there
+            check((page.inner_text("#word"), page.inner_text("#cause")) == gone and page.inner_text("#source") == "Live: no connection", "live: without the server it says so")
             page.context.close()
         finally:
             p.kill()

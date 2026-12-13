@@ -31,6 +31,15 @@ test("without a fresh answer it says so, whatever the line says", () => {
   assert.deepEqual(said({}), [NO_ANSWER.word, NO_ANSWER.tone, "The guard is not answering"]);
 });
 
+test("before the first answer the person is at the wheel and nothing is a fault; an answer is never hidden by it", () => {
+  for (const lost of [["wifi"], ["qnx"], []]) {
+    const s = readState({ decision: null, lost, waiting: true });
+    assert.deepEqual([s.word, s.tone, s.cause, s.fault, s.answered], ["DRIVER", "driver", "Waiting for QNX", false, false]);
+  }
+  assert.equal(readState({ ...ok, waiting: true }).word, "AUTO");
+  assert.equal(readState({ ...ok, decision: null, waiting: false }).word, NO_ANSWER.word);
+});
+
 test("a fault that QNX answers says the word of a fault with its own cause, and a person who drives is not a fault", () => {
   const causes = ["car silent", "sensor missing", "sensors disagree", "pilot silent", "low confidence"].map((reason) => {
     const s = readState({ ...ok, decision: "DRIVER", reason });

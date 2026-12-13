@@ -148,7 +148,7 @@ async function watch() {
   setText($("hint"), "This page only watches. It sends nothing to the car.");
   setText($("count"), "Live from QNX");
   $("data").open = true;
-  let before = "", recording = newRecording();
+  let before = "", decided = false, recording = newRecording();
   panel.table(toRun(recording));
   for (;;) {
     let step = { decision: null, lost: ["qnx"] };
@@ -160,6 +160,8 @@ async function watch() {
       recording = addEvents(recording, answer);
       if (answer.events.length) panel.table(toRun(recording));
     } catch {}  // what it already recorded stays, and can be downloaded
+    decided ||= readState(step).answered;
+    step = { ...step, waiting: !decided };
     const s = draw(step);
     setText($("source"), label);
     panel.now(step, label, state);
