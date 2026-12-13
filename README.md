@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/QNX-8.0-1f6feb" alt="QNX 8.0">
   <img src="https://img.shields.io/badge/target-QEMU%20x86__64-5b3a8c" alt="Target: QEMU x86_64">
   <img src="https://img.shields.io/badge/boards-2x%20ESP32--S3-e7352c" alt="Boards: two ESP32-S3">
-  <img src="https://img.shields.io/badge/tests-70%20host%20%C2%B7%2056%20checks%20in%20QNX-2ea44f" alt="Tests: 70 on the host, 56 checks in QNX">
+  <img src="https://img.shields.io/badge/tests-81%20host%20%C2%B7%2056%20checks%20in%20QNX-2ea44f" alt="Tests: 81 on the host, 56 checks in QNX">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0f766e" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/video-pending-lightgrey" alt="Video: pending">
 </p>
@@ -68,7 +68,7 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER` | Runs against a **simulated** car: 20 checks | `qnx/takeover_guard/`, same script (P2) |
 | One process dies and the other lives; the box falls back to `DRIVER` | Runs against a **simulated** box: 9 checks | Same script (P3) |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
-| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 43 of 43 host tests | `firmware/`, `pio run`, `pio test -e native` |
+| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 52 of 52 host tests | `firmware/`, `pio run`, `pio test -e native` |
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | **Pending**: not tested yet | — |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
 | Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
@@ -107,7 +107,8 @@ be adjusted with measurements.
 
 ### The second example: a battery charge guard
 
-`qnx/charge_guard/` was the first guard of this project. It is one process that talks to the gateway directly.
+`qnx/charge_guard/` was the first guard of this project. It is one process that talks to the gateway directly. It runs
+against simulated boards (`tools/qemu/run_guard_test.sh`); the box carries its frames, but no longer shows its state.
 
 | QNX API | File and function | What it does |
 |---|---|---|
@@ -193,8 +194,8 @@ pio run -e gateway -t upload -t monitor --upload-port <PORT_A>
 pio test -e native                                       # host tests; needs g++ (Linux, macOS or WSL2)
 ```
 
-The box can play rendered clips from its own flash partition, `clips` (`firmware/partitions_gateway.csv`). Without them it
-draws a plain screen with the same states, so everything above works as it is.
+The box plays rendered clips from its own flash partition, `clips` (`firmware/partitions_gateway.csv`). Without them, or if
+one cannot be read, it shows the same state and its cause on black, so everything above works as it is.
 
 `CHAKA_CAN_MODE` in `platformio.ini` picks the bus, and **both boards must use the same value**:
 
@@ -210,7 +211,8 @@ Not tested yet with the real boards. The commands are the ones of step 2, with t
 `10.0.2.2` and without `fake_car.py`. `slay takeover_guard` inside QNX should turn the box to `DRIVER`.
 
 For the battery example, flash `bms_sim` instead of `test_bench` and run only `qnx/charge_guard/build/charge_guard`,
-with the same IP: it takes the place of both processes and answers on `/dev/chaka`.
+with the same IP: it takes the place of both processes and answers on `/dev/chaka`. Read it there: the box does not show
+this example.
 
 ## Hardware
 
@@ -243,12 +245,20 @@ modules already have: with the power off, CANH to CANL should read about 60 Ω.
 | Green `AUTO` | rising | The autopilot may drive |
 | Red `STOP` | low | Both sensors see an obstacle |
 | Blue `DRIVER` | two equal | The human drives; the reason is below the word |
-| Green `CHARGE` (battery example) | rising | The battery is fresh, has no faults and accepted the last request |
-| Red `BLOCK` (battery example) | low | The battery is silent, has a fault, rejected the request, did not answer it, or is full |
 | Blue `DRIVER` with `No Wi-Fi`, `QNX lost` or `The guard is not answering` | two equal, if somebody else was driving | No fresh decision, so the person drives |
-| Yellow `UNSURE`, battery demo only | single mid, falling if the link dropped | No fresh decision |
 
 A tone plays once the new state holds for 300 ms; power-on is silent. The box button says the current state aloud.
+
+### Why an ESP32-S3 and not a Raspberry Pi
+
+The documented way to give QNX real pins is a Raspberry Pi 4 or 5. chaka opens another door: QNX 8.0 runs in QEMU on a
+laptop, and two ESP32-S3 boards, small and low-cost, bring it a physical CAN bus, a screen, a speaker and a button. It is
+a way to explore QNX with real hardware before buying a bigger board.
+
+Low-cost does not mean careless. The ESP32-S3 does not run QNX, it is the hardware QNX talks to: every decision is made by
+a QNX process, the car stops when no fresh answer arrives, and one command rehearses every case with the two real boards.
+
+Only the ESP32-S3 has been tested here. The original ESP32 also has a CAN controller, but nobody has tried chaka on it.
 
 ### Parts
 
@@ -287,7 +297,7 @@ or the USB battery that powers both boards. The pins of the motors will be liste
 
 | Board | Commands |
 |---|---|
-| `gateway` | `dump`, `ip`, `demo 0-8`, `say`, `cue 0-6`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1`, `spi 5-80`, `drive 0-3`, `hold 0\|1`, `tail 96-3000`, `intro` |
+| `gateway` | `dump`, `ip`, `demo 0\|5-8`, `say`, `cue 0-4`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1`, `spi 5-80`, `drive 0-3`, `hold 0\|1`, `tail 96-3000`, `intro` |
 | `test_bench` | `source knobs\|sensors`, `laser on\|off`, `ultra on\|off`, `pilot on\|off`, `car on\|off`, `driver`, `conf <0-100>` |
 | `bms_sim` | `mute`, `talk`, `fault ot\|ov\|cell`, `clear`, `soc <0-100>`, `led <gpio>` |
 
