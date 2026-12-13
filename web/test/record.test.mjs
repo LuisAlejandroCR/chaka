@@ -149,9 +149,9 @@ test("the landing is right before the script runs, and says what the player show
   if (video) assert.ok(existsSync(new URL(`../site/${video}`, import.meta.url)), video);
 });
 
-test("the notes say the six things, and a line and the bar lead to them", () => {
+test("the notes have their seven stops, and a line and the bar lead to them", () => {
   const notes = landing.match(/<dialog[^>]*id="honesty"[^]*<\/dialog>/)[0];
-  assert.deepEqual([...notes.matchAll(/<dt>([^<]*)</g)].map((m) => m[1]), ["Autopilot", "QNX", "Words", "Laser", "Picture", "Demo"]);
+  assert.deepEqual([...notes.matchAll(/<h3>([^<]*)</g)].map((m) => m[1]), ["Car", "Laser", "Autopilot", "Boards", "QNX", "Answer", "Demo"]);
   assert.ok(notes.includes(JSON.parse(read("data/scene.json")).credit));
   assert.deepEqual([...landing.matchAll(/href="#honesty">([^<]*)/g)].map((m) => m[1].trim()), ["What is real", "Simulated autopilot \u00b7 Real QNX 8.0 VM \u00b7 Single-point laser"]);
   for (const page of [landing, viewer]) assert.doesNotMatch(page.replace("It is not a LiDAR and it makes no map.", ""), /lidar|self-driving|autonomous/i);

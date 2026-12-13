@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 
+from check_tour import tour
 from playwright.sync_api import Error, expect, sync_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -157,15 +158,15 @@ def story(browser):
         got = said.inner_text().replace("\u00a0", " ")
         check((pressed.inner_text(), got) == (word, line) and word in page.inner_text("#picked"), f"landing: {word} shows its line", got)
     check(page.inner_text("#tag") == "Simulated preview", "landing: the scene says that it is simulated")
-    open_, focus = lambda: page.is_visible("#honesty dd"), lambda: page.evaluate("document.activeElement.id || document.activeElement.className || document.activeElement.textContent")
+    open_, focus = lambda: page.is_visible("#honesty .says"), lambda: page.evaluate("document.activeElement.id || document.activeElement.className || document.activeElement.textContent")
     for link, name in ((".links a >> nth=2", "What is real"), (".truth", "truth")):
         page.focus(link)
         page.keyboard.press("Enter")
-        got = [open_(), focus(), page.locator("#honesty dd").count()]
+        got = [open_(), focus(), page.locator("#honesty .says").count()]
         page.keyboard.press("Tab")
         got.append(focus())
         page.keyboard.press("Escape")
-        check(got + [open_(), focus()] == [True, "notes-title", 6, "close", False, name], f"landing: {name} opens the notes with the keyboard, and Esc goes back", got + [open_(), focus()])
+        check(got + [open_(), focus()] == [True, "notes-title", 7, "close", False, name], f"landing: {name} opens the notes with the keyboard, and Esc goes back", got + [open_(), focus()])
     page.click(".truth")
     page.mouse.click(20, 450)
     check(not open_(), "landing: a click outside closes the notes")
@@ -195,7 +196,7 @@ def story(browser):
     check(said.inner_text() == line and page.get_attribute("#play", "aria-label") == "Play", "landing: pause stops it")
     page.goto(URL + "#honesty")
     page.reload()
-    expect(page.locator("#honesty dd").first).to_be_visible()
+    expect(page.locator("#honesty .says").first).to_be_visible()
     page.keyboard.press("Escape")
     expect(page).to_have_url(URL)  # the dialog says that it closed a moment after it does
     check(True, "landing: the link of the viewer finds the notes open, and closing them cleans the address")
@@ -203,7 +204,7 @@ def story(browser):
 
     page = browser.new_context(java_script_enabled=False, viewport={"width": 375, "height": 812}).new_page()
     page.goto(URL)
-    check(page.is_visible(".photo .table") and page.inner_text("#rules").count("\n") >= 2 and not page.is_visible("#play") and page.is_visible("#honesty dd") and page.evaluate(LANDING) == [],
+    check(page.is_visible(".photo .table") and page.inner_text("#rules").count("\n") >= 2 and not page.is_visible("#play") and page.is_visible("#honesty .says") and page.evaluate(LANDING) == [],
           "landing without JavaScript: the picture, the three rules, the links and the notes", page.evaluate(LANDING))
     page.context.close()
     check(not errors, "landing: no errors in the console", errors)
@@ -793,6 +794,7 @@ def main():
                 except Error:
                     print("SKIP", name, "does not start on this computer", flush=True)
                     continue
+                tour(browser, name, open_page, check, URL, SIZES)
                 landing(browser, name, shots if name == "chromium" else None)
                 every_step(browser, name, shots if name == "chromium" else None)
                 data(browser, name, shots if name == "chromium" else None)

@@ -74,11 +74,6 @@ button.state:not([aria-pressed="true"]):hover { border-color: var(--dim); }
 .head button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--mute); }
 .head button:hover { background: var(--wash); }
 .head svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; }
-.notes dl { padding: 4px 20px 12px; }
-.notes dl div { display: grid; gap: 2px 16px; padding: 14px 0; }
-.notes dl div + div { border-top: 1px solid var(--rule); }
-.notes dt { font-weight: 700; }
-.notes dd { margin: 0; color: var(--mute); text-wrap: pretty; }
 
 .doors { display: grid; gap: 16px; padding-top: 24px; border-top: 1px solid var(--rule-soft); }
 .doors section { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 16px 20px; border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); }
@@ -104,7 +99,6 @@ footer { padding: 8px var(--side) 24px; color: var(--soft); text-align: center; 
   .top .pill { justify-self: end; }
   .strip { grid-template-columns: 1fr 1fr; }
   .doors { grid-template-columns: 1fr 1fr; }
-  .notes dl div { grid-template-columns: 6.5em minmax(0, 1fr); }
 }
 /* The bar stays only where it leaves room for the page. */
 @media (min-width: 640px) and (min-height: 560px) {
