@@ -343,7 +343,7 @@ struct Fault {
 };
 // Steps with the fault until QNX answers any of them: what disagrees takes the longest.
 constexpr int kFaultSteps = 1 + TAKEOVER_DISAGREE_MS / 100;
-constexpr int kWarnSteps = TAKEOVER_WARN_MS / 100;
+constexpr int kWarnSteps = (TAKEOVER_WARN_MS + TAKEOVER_TELL_MS) / 100;
 static const Fault kFaults[] = {
     {REASON_CAR_SILENT, [](Bench &b, bool broken) { b.car_talks = !broken; }},
     {REASON_SENSOR_MISSING, [](Bench &b, bool broken) { b.car.laser_valid = !broken; }},
@@ -766,11 +766,12 @@ static void the_warning_lasts_ten_seconds() {
         for (int i = 0; i < kWarnSteps; i++) {          // the car goes on driving for all of it
             CHECK(b.warns(f.reason));
             const takeover_verdict_t v = b.now_says();
-            CHECK(v.seconds_left == 10 - (b.now - since) / 1000);
+            const uint64_t left_ms = kWarnSteps * 100 - (b.now - since);
+            CHECK(v.seconds_left == (left_ms >= 10000 ? 10 : (left_ms + 999) / 1000));
             CHECK(v.raised == (b.now - since >= TAKEOVER_RAISE_MS));
             b.step();
         }
-        CHECK(b.now - since == TAKEOVER_WARN_MS);
+        CHECK(b.now - since == TAKEOVER_WARN_MS + TAKEOVER_TELL_MS);
         CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK));
         CHECK(b.now_says().still_wrong == f.reason);
         b.step(200);

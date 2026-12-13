@@ -14,4 +14,5 @@
 // The warning follows the order of UN Regulation No. 157 (automated lane keeping), series 01. chaka is not certified and
 // does not claim to comply with it. They are part of the rule, not measurements.
 #define TAKEOVER_WARN_MS 10000u    // 5.4.4.1: the car goes on driving, and does not stop for this fault before this long
+#define TAKEOVER_TELL_MS 500u      // added to it: the car and the box hear of a warning late, or lose its first two frames
 #define TAKEOVER_RAISE_MS 4000u    // 5.4.3 and 6.4.1: with no answer, the warning is stronger at the latest after this

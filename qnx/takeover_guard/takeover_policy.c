@@ -8,6 +8,8 @@
 
 #include "takeover_limits.h"
 
+#define WARNING_MS (TAKEOVER_WARN_MS + TAKEOVER_TELL_MS)
+
 static takeover_verdict_t answer(takeover_decision_t d, takeover_reason_t why) {
     return (takeover_verdict_t){.decision = d, .reason = why};
 }
@@ -123,7 +125,7 @@ static void warn_or_take(takeover_policy_t *t, const road_t *r, uint64_t now_ms)
     if (r->blind || r->near || !(t->warning || t->driving)) {
         refuse(t, TAKEOVER_DRIVER, t->warned_for);
         driver_takes(t, REASON_NONE);
-    } else if (now_ms - t->warned_since_ms >= TAKEOVER_WARN_MS) {
+    } else if (now_ms - t->warned_since_ms >= WARNING_MS) {
         driver_takes(t, REASON_NOBODY_TOOK);
     } else {
         t->warning = true;
@@ -188,7 +190,8 @@ takeover_verdict_t takeover_decide(takeover_policy_t *t, uint64_t now_ms) {
         else settle(t, now_ms);
         const uint64_t warned_ms = now_ms - t->warned_since_ms;
         takeover_verdict_t v = answer(TAKEOVER_WARNING, t->warned_for);
-        v.seconds_left = (uint8_t)((TAKEOVER_WARN_MS - warned_ms + 999u) / 1000u);
+        const uint64_t left_ms = WARNING_MS - warned_ms;
+        v.seconds_left = (uint8_t)(((left_ms < TAKEOVER_WARN_MS ? left_ms : TAKEOVER_WARN_MS) + 999u) / 1000u);
         v.raised = warned_ms >= TAKEOVER_RAISE_MS;
         return v;
     }
