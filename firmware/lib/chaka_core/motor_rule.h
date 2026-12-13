@@ -9,7 +9,7 @@
 
 namespace chaka {
 
-constexpr uint32_t kMotorDecisionMs = 600;  // decision every 200 ms: three missed and the AUTO is no longer one
+constexpr uint32_t kMotorDecisionMs = 600;  // decision every 200 ms: two lost in a row and the AUTO is no longer one
 constexpr uint32_t kWheelTestMs = 3000;     // a wheel test ends by itself after this
 constexpr uint8_t kSpeedStartPct = 40;      // of the PWM. Bench guesses, to be adjusted with the car on the floor
 constexpr uint8_t kSpeedMaxPct = 80;
