@@ -515,9 +515,8 @@ static void an_alarm_cuts_the_sound_before_it() {
   CHECK(sounds.back().from < asked + 400);
   run(4000);
   says(Takeover::TakeOver, TakeoverReason::SensorMissing, true);
-  while (count("harder", asked) == 0) run(1);  // it has just ended, so the next one starts in about 600 ms
-  const uint32_t next = sounds.back().from + chaka::kHarderEveryMs;
-  run(next - millis() - 60);
+  for (int ms = 0; ms < 2000 && count("harder", asked) == 0; ++ms) run(1);  // it has just ended
+  run(730);                                                                 // and the next one has just started
   take();
   bool cut = false;
   for (const Heard& h : sounds) cut |= h.name == "harder" && h.cut;
@@ -611,6 +610,7 @@ int main(int argc, char** argv) {
     fflush(stdout);
     const pid_t child = fork();  // a box of its own: what one test leaves behind is not there for the next one
     if (child == 0) {
+      alarm(60);  // a test that never ends is a failure too
       t.run();
       fflush(stdout);
       _exit(failures || !checks);
