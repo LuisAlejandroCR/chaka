@@ -9,8 +9,11 @@ Commands on stdin:
   ultra <mm>|off          the same for the ultrasonic sensor
   conf <0-100>            how sure the simulated autopilot is
   pilot on|off            the autopilot talks | goes silent
+  laser blink             one frame without the laser, and a good one right behind it
+  qnx on|off              the decisions of QNX reach the car | they do not, while QNX still hears the car
   car on|off              the whole car talks | goes silent
-  driver take|give|none   the driver takes the control | gives it back | the car restarted and knows nothing
+  driver take|give|none   the driver takes the control | one press gives it back | the car restarted and knows nothing
+  driver hold             a car that says "give back" in every frame, as the firmware before chaka-test-bench/0.4.0
   frame <id> <hex>        puts one frame on the simulated bus, e.g. frame 7a1 0102
   gateway on|off          the gateway answers | is gone
   quit
@@ -29,8 +32,10 @@ ID_CAR, ID_PILOT, ID_DECISION = 0x120, 0x121, 0x230
 BOX = {0: "DRIVER", 1: "AUTO", 2: "STOP"}
 REASONS = {1: "driver took over", 2: "car silent", 3: "sensor missing", 4: "sensors disagree", 5: "pilot silent",
            6: "low confidence", 7: "obstacle ahead", 8: "path clear"}
-DRIVER = {"none": 0, "take": 1, "give": 2}
+DRIVER = {"none": 0, "take": 1, "give": 2, "hold": 2}
+GIVE_BACK_FRAMES = 3  # what one press lasts in the firmware (kGiveBackMs)
 QNX_WINDOW, DECISION_WINDOW = 1.5, 1.0  # seconds, as in the firmware
+CAR_WINDOW = 0.6  # the car waits less for a decision than the box (kMotorDecisionMs)
 
 
 class Car:
@@ -38,11 +43,24 @@ class Car:
 
     def __init__(self):
         self.laser, self.ultra, self.conf, self.driver = 900, 900, 90, 0  # None: that sensor does not answer
-        self.car = self.pilot = self.gateway = True
+        self.car = self.pilot = self.gateway = self.qnx = True
+        self.heard_at = None  # the last decision that reached the car
         self.car_counter = self.pilot_counter = 0
+        self.press_left = 0  # frames of CarStatus that still carry the press
 
-    def car_status(self):
+    def hears(self, decision, now):
+        self.heard_at = now
+        if decision == "DRIVER" and self.driver == DRIVER["take"]:
+            self.driver = DRIVER["none"]
+
+    def car_status(self, now):
+        if self.heard_at is not None and now - self.heard_at >= CAR_WINDOW:  # it asks for the driver by itself
+            self.driver, self.press_left = DRIVER["take"], 0
         self.car_counter = (self.car_counter + 1) & 0xFF
+        if self.press_left:
+            self.press_left -= 1
+            if not self.press_left:
+                self.driver = DRIVER["none"]
         flags = (1 if self.laser is not None else 0) | (2 if self.ultra is not None else 0)
         return struct.pack("<HHBBB", self.laser or 0, self.ultra or 0, flags, self.driver, self.car_counter)
 
@@ -56,10 +74,11 @@ class Car:
             setattr(self, word, None if arg == "off" else int(arg))
         elif word == "conf" and arg.isdigit() and int(arg) <= 100:
             self.conf = int(arg)
-        elif word in ("pilot", "car", "gateway") and arg in ("on", "off"):
+        elif word in ("pilot", "car", "gateway", "qnx") and arg in ("on", "off"):
             setattr(self, word, arg == "on")
         elif word == "driver" and arg in DRIVER:
             self.driver = DRIVER[arg]
+            self.press_left = GIVE_BACK_FRAMES + 1 if arg == "give" else 0
         else:
             return False
         return True
@@ -105,6 +124,12 @@ def main():
                 return False
             from_bus(can_id, data)
             return True
+        if words == ["laser", "blink"]:
+            laser, car.laser = car.laser, None
+            from_bus(ID_CAR, car.car_status(now))
+            car.laser = laser
+            from_bus(ID_CAR, car.car_status(now))
+            return True
         return car.command(words)
 
     print(f"fake_car: udp {a.bind}:{a.port}, waiting for QNX")
@@ -144,13 +169,15 @@ def main():
                 print(f"bus: {can_id:03X}#{data.hex().upper()}")  # any other frame QNX wrote
             elif dlc == 3 and data[0] in BOX and data[1] in REASONS:
                 decision, last_decision = (data[0], data[1]), now
+                if car.qnx:
+                    car.hears(BOX[data[0]], now)
             else:
                 print(f"fake_car: BAD decision [{dlc}] {data.hex(' ')}")
 
         if now - last_car >= 0.1:
             last_car = now
             if car.car:
-                from_bus(ID_CAR, car.car_status())
+                from_bus(ID_CAR, car.car_status(now))
                 if car.pilot:
                     from_bus(ID_PILOT, car.pilot_status())
         if now - last_status >= 1.0:

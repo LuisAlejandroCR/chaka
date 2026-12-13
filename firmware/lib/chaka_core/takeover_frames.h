@@ -18,8 +18,8 @@ constexpr uint8_t kLaserValid = 0x01;
 constexpr uint8_t kUltrasonicValid = 0x02;
 constexpr uint8_t kFromSensors = 0x04;  // real sensors; clear means the test knobs or typed distances
 
-// What the driver last asked for. It repeats in every frame, so a lost frame loses nothing; None after a reset
-// changes nothing, so a car that restarts never hands the control back by accident.
+// What the driver last asked for. It repeats in several frames, so a lost one loses nothing (DriverRequests in
+// car_inputs.h); None after a reset changes nothing, so a car that restarts never hands the control back by accident.
 enum class DriverRequest : uint8_t { None = 0, Take = 1, GiveBack = 2 };
 
 struct CarStatus {
@@ -64,6 +64,10 @@ CanFrame pack(const TakeoverDecision& s);
 bool unpack(const CanFrame& f, CarStatus& out);
 bool unpack(const CanFrame& f, PilotStatus& out);
 bool unpack(const CanFrame& f, TakeoverDecision& out);
+
+// Whether the box may show a decision that could not go out on the bus. AUTO only counts if the car can hear it;
+// DRIVER and STOP are true either way, because a car that hears nothing stops.
+bool shows_undelivered(const TakeoverDecision& d);
 
 const char* takeover_name(Takeover d);
 const char* takeover_reason_name(TakeoverReason r);

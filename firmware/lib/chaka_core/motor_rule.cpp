@@ -20,14 +20,23 @@ const char* motor_state_name(MotorState s) {
   return "?";
 }
 
+void MotorRule::notice_loss(uint32_t now_ms) {
+  if (!heard_ || fresh_.alive(now_ms)) return;
+  auto_ = handed_over_ = false;  // for good: an old AUTO never comes back when the clock wraps around
+  lost_ = true;
+}
+
 void MotorRule::decision(const TakeoverDecision& d, uint32_t now_ms) {
+  notice_loss(now_ms);  // this one may be the first after a silence that update() did not see
+  if (d.decision == Takeover::Driver) lost_ = false;
   const bool repeated = heard_ && d.counter == counter_;
   heard_ = true;
   counter_ = d.counter;
   stop_test();
-  // A repeated counter is a stuck sender: it may still stop the car, but it does not keep it moving.
+  // A repeated counter is a stuck sender: it may still stop the car, but it does not keep it moving. And after a loss
+  // an AUTO only says that QNX does not know yet.
   const bool is_auto = d.decision == Takeover::Auto;
-  if (is_auto && repeated) return;
+  if (is_auto && (repeated || lost_)) return;
   auto_ = is_auto;
   fresh_.seen(now_ms);
 }
@@ -53,8 +62,8 @@ bool MotorRule::start_test(Wheels w, uint32_t now_ms) {
 
 Wheels MotorRule::update(uint32_t now_ms) {
   if (now_ms - test_since_ >= kWheelTestMs) stop_test();
+  notice_loss(now_ms);
   const bool fresh = fresh_.alive(now_ms);
-  if (!fresh) auto_ = false;  // forgotten for good: an old AUTO never comes back when the clock wraps around
 
   if (silenced_) state_ = MotorState::Silenced;
   else if (test_ != Wheels::None) state_ = MotorState::WheelTest;

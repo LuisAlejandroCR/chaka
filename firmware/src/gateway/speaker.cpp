@@ -5,30 +5,37 @@
 
 #include <Arduino.h>
 #include <driver/i2s.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
 #include <math.h>
 
+#include <atomic>
+
 #include "pins.h"
+#include "screen_task.h"
 #include "voice_clips.h"
 
 namespace speaker {
 namespace {
 
+static_assert(sizeof(kVoiceClips) / sizeof(kVoiceClips[0]) == chaka::kAnnounceCount, "one phrase per announcement");
+
 constexpr i2s_port_t kPort = I2S_NUM_1;
 constexpr uint32_t kRate = kVoiceRate;  // tones use the same rate as the clips
 constexpr int16_t kToneAmp = 6000;
 constexpr size_t kBlock = 256;  // frames per write
+constexpr int kFrameWaitMs = 150;  // a frame of the screen takes up to 70 ms
 
 struct Step {
   uint16_t hz;  // 0 = silence
   uint16_t ms;
 };
 
-// Rising = charge allowed or AUTO, low = blocked or STOP, two equal = DRIVER, single mid = unsure, falling triple = lost.
-const Step kCueCharge[] = {{660, 80}, {0, 25}, {990, 120}};
-const Step kCueBlock[] = {{330, 260}};
+// Rising = AUTO, low = STOP, two equal = DRIVER, single mid = unsure, falling triple = lost.
+const Step kCueAuto[] = {{660, 80}, {0, 25}, {990, 120}};
+const Step kCueStop[] = {{330, 260}};
 const Step kCueDriver[] = {{770, 110}, {0, 60}, {770, 110}};
 const Step kCueUnsure[] = {{550, 140}};
 const Step kCueLost[] = {{880, 90}, {0, 25}, {660, 90}, {0, 25}, {440, 160}};
@@ -40,6 +47,10 @@ struct Request {
 
 QueueHandle_t queue = nullptr;
 volatile bool muted_ = false;
+std::atomic<bool> busy_{false};  // written by the task alone
+volatile int tail_ms_ = 128;  // silence after each sound; under 96 the DMA ring would cut its end
+int64_t last_write_us = 0;
+uint32_t worst_gap_us = 0;  // between two writes: over 96 ms the DMA ran dry and the sound broke
 int16_t buf[kBlock * 2];  // stereo frames, only touched by the task
 
 bool open_i2s() {
@@ -69,11 +80,15 @@ bool open_i2s() {
 void write_frames(size_t frames) {
   size_t written = 0;
   i2s_write(kPort, buf, frames * 2 * sizeof(int16_t), &written, portMAX_DELAY);
+  const int64_t now = esp_timer_get_time();
+  if (last_write_us != 0 && now - last_write_us > worst_gap_us) worst_gap_us = static_cast<uint32_t>(now - last_write_us);
+  last_write_us = now;
 }
 
 void close_i2s() {
   memset(buf, 0, sizeof(buf));
-  for (int i = 0; i < 8; ++i) write_frames(kBlock);  // ~130 ms of silence pushes the last sound out of the DMA
+  // The silence pushes the last sound out of the DMA.
+  for (int left = static_cast<int>(kRate) * tail_ms_ / 1000; left > 0; left -= static_cast<int>(kBlock)) write_frames(kBlock);
   i2s_driver_uninstall(kPort);
   pins_low();
 }
@@ -110,6 +125,9 @@ void play_clip(const VoiceClip& c) {
 }
 
 void play(const Request& r) {
+  last_write_us = 0;
+  worst_gap_us = 0;
+  const int64_t start = esp_timer_get_time();
   if (!open_i2s()) {
     pins_low();
     Serial.println("speaker: i2s FAILED");
@@ -120,16 +138,16 @@ void play(const Request& r) {
     play_clip(kVoiceClips[i < chaka::kAnnounceCount ? i : 0]);
   } else {
     switch (r.state) {
-      case chaka::Announce::Auto:
-      case chaka::Announce::Charge: play_steps(kCueCharge, sizeof(kCueCharge) / sizeof(kCueCharge[0])); break;
-      case chaka::Announce::Stop:
-      case chaka::Announce::Block: play_steps(kCueBlock, sizeof(kCueBlock) / sizeof(kCueBlock[0])); break;
+      case chaka::Announce::Auto: play_steps(kCueAuto, sizeof(kCueAuto) / sizeof(kCueAuto[0])); break;
+      case chaka::Announce::Stop: play_steps(kCueStop, sizeof(kCueStop) / sizeof(kCueStop[0])); break;
       case chaka::Announce::Driver: play_steps(kCueDriver, sizeof(kCueDriver) / sizeof(kCueDriver[0])); break;
       case chaka::Announce::Lost: play_steps(kCueLost, sizeof(kCueLost) / sizeof(kCueLost[0])); break;
       default: play_steps(kCueUnsure, sizeof(kCueUnsure) / sizeof(kCueUnsure[0])); break;
     }
   }
   close_i2s();
+  Serial.printf("sound %s %s ms %u gap %.1f\n", r.voice ? "voice" : "tone", chaka::announce_name(r.state),
+                (unsigned)((esp_timer_get_time() - start) / 1000), worst_gap_us / 1000.0f);
 }
 
 volatile bool voice_pending = false;  // a phrase is queued or playing: more presses do not stack up
@@ -138,8 +156,11 @@ void task(void*) {
   Request r;
   for (;;) {
     if (xQueueReceive(queue, &r, portMAX_DELAY) == pdTRUE) {
+      busy_ = true;
+      for (int ms = 0; ms < kFrameWaitMs && screen_task::sending(); ++ms) vTaskDelay(pdMS_TO_TICKS(1));
       play(r);
       if (r.voice) voice_pending = false;
+      if (uxQueueMessagesWaiting(queue) == 0) busy_ = false;
     }
   }
 }
@@ -168,8 +189,8 @@ bool begin() {
   pins_low();
   queue = xQueueCreate(3, sizeof(Request));
   if (!queue) return false;
-  // Core 0, low priority: the Arduino loop (CAN, UDP, screen) stays alone on core 1.
-  return xTaskCreatePinnedToCore(task, "speaker", 4096, nullptr, 1, nullptr, 0) == pdPASS;
+  // Core 0, above the screen task: the Arduino loop (CAN, UDP, serial) stays alone on core 1.
+  return xTaskCreatePinnedToCore(task, "speaker", 4096, nullptr, 2, nullptr, 0) == pdPASS;
 }
 
 void tone(chaka::Announce a, bool even_muted) {
@@ -187,6 +208,9 @@ void set_muted(bool on) {
   }
 }
 
+void set_tail(int ms) { tail_ms_ = ms; }
+
 bool muted() { return muted_; }
+bool busy() { return busy_; }
 
 }  // namespace speaker

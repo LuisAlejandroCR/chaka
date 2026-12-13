@@ -4,6 +4,7 @@
 CORE := ../../firmware/lib/chaka_core
 PURE := takeover_policy.c takeover_frames.c ../bridge/can_text.c
 HDRS := takeover_policy.h takeover_frames.h takeover_limits.h ../bridge/can_text.h
+FIRMWARE := $(CORE)/takeover_frames.cpp $(CORE)/car_inputs.cpp $(CORE)/motor_rule.cpp
 WARN := -Wall -Wextra
 
 all: build/takeover_guard
@@ -15,11 +16,11 @@ build/takeover_guard: main.c $(PURE) $(HDRS)
 test: build/test_takeover
 	./build/test_takeover
 
-build/test_takeover: test/test_takeover.cpp $(PURE) $(HDRS) $(CORE)/takeover_frames.cpp
+build/test_takeover: test/test_takeover.cpp $(PURE) $(HDRS) $(FIRMWARE)
 	@mkdir -p build
 	for f in $(PURE); do $(CC) -std=c11 $(WARN) -Werror -g -fsanitize=address,undefined -c $$f -o build/$$(basename $$f .c).host.o || exit 1; done
 	$(CXX) -std=c++17 $(WARN) -g -fsanitize=address,undefined -I$(CORE) -o $@ test/test_takeover.cpp \
-	  $(patsubst %.c,build/%.host.o,$(notdir $(PURE))) $(CORE)/takeover_frames.cpp
+	  $(patsubst %.c,build/%.host.o,$(notdir $(PURE))) $(FIRMWARE)
 
 clean:
 	rm -rf build

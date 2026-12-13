@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/QNX-8.0-1f6feb" alt="QNX 8.0">
   <img src="https://img.shields.io/badge/target-QEMU%20x86__64-5b3a8c" alt="Target: QEMU x86_64">
   <img src="https://img.shields.io/badge/boards-2x%20ESP32--S3-e7352c" alt="Boards: two ESP32-S3">
-  <img src="https://img.shields.io/badge/tests-58%20host%20%C2%B7%2056%20checks%20in%20QNX-2ea44f" alt="Tests: 58 on the host, 56 checks in QNX">
+  <img src="https://img.shields.io/badge/tests-106%20host%20%C2%B7%20101%20checks%20in%20QNX-2ea44f" alt="Tests: 106 on the host, 101 checks in QNX">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0f766e" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/video-pending-lightgrey" alt="Video: pending">
 </p>
@@ -53,7 +53,8 @@ flowchart LR
   GW <-->|"Wi-Fi, UDP<br/>chaka-udp v1"| B
 ```
 
-The box never guesses. When it has no fresh decision from QNX it shows `UNSURE`, not the last known answer.
+The box never guesses. When it has no fresh decision from QNX it shows `DRIVER` and the cause, such as `No Wi-Fi` or `QNX lost`, not the
+last known answer.
 
 ## Status
 
@@ -64,12 +65,12 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | QNX 8.0 guest in QEMU, inside WSL2 | Runs | `tools/qemu/boot_qnx.sh` |
 | Network link out of the QNX guest | Runs: 5 of 5 lines echoed by the WSL2 host | `qnx/echo_client/`, `tools/qemu/run_echo_test.sh` |
 | Bridge: the CAN bus as `/dev/chaka/can`, for any QNX program to read and write | Runs against a **simulated** gateway: 11 checks | `qnx/bridge/`, `tools/qemu/run_takeover_test.sh` (P1) |
-| Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER` | Runs against a **simulated** car: 20 checks | `qnx/takeover_guard/`, same script (P2) |
-| One process dies and the other lives; the box falls back to `UNSURE` | Runs against a **simulated** box: 9 checks | Same script (P3) |
-| The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 48 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
+| Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER`, and the button that gives the car back | Runs against a **simulated** car: 60 checks | `qnx/takeover_guard/`, same script (P2) |
+| One process dies and the other lives; the box falls back to `DRIVER` | Runs against a **simulated** box: 14 checks | Same script (P3) |
+| The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 82 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
-| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 31 of 31 host tests | `firmware/`, `pio run`, `pio test -e native` |
-| The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | Runs on the real boards with **typed distances**, no sensors yet: the same 48 checks | `tools/host/rehearse.py` |
+| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 63 of 63 host tests | `firmware/`, `pio run`, `pio test -e native` |
+| The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | Runs on the real boards with **typed distances**, no sensors: 82 of 82 checks, with the rule of the button and the car screen | `tools/host/rehearse.py` |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
 | Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
 | Web page served by the PC: what the car sees, who is in charge, and a driver button for the phone | **Pending**: not started | — |
@@ -91,7 +92,7 @@ guard is an ordinary client of it and knows nothing about UDP or the boards.
 | None, on purpose | [`takeover_policy.c`](qnx/takeover_guard/takeover_policy.c): `takeover_decide()` | The rule itself, in plain C, so it can also be tested on a PC |
 
 **Why an RTOS.** "The other side went silent" is a deadline, not a message. One QNX process owns that deadline. Bridge
-and guard are separate processes: if the guard dies, the bridge keeps carrying frames and the box shows `UNSURE`; if
+and guard are separate processes: if the guard dies, the bridge keeps carrying frames and the box shows `DRIVER`; if
 the bridge dies, the guard keeps running and says `DRIVER`.
 
 **The rule.** The thresholds are in [`takeover_limits.h`](qnx/takeover_guard/takeover_limits.h): bench values, still to
@@ -99,15 +100,25 @@ be adjusted with measurements.
 
 | Answer | When |
 |---|---|
-| `AUTO` | Car and autopilot talk, both sensors answer and agree, the autopilot is confident, the way is clear, and all of it held for a while |
-| `STOP` | Both sensors see an obstacle close, whatever the autopilot says |
-| `DRIVER` | The driver took the control, the sensors disagree, one is missing, the autopilot is unsure, or someone went silent |
+| `AUTO` | Car and autopilot talk, both sensors answer and agree, the autopilot is confident, the way is clear, all of it held for a while, and the driver handed the car over |
+| `STOP` | Nothing has failed, and both sensors see an obstacle close; or they disagree, at any distance, for half a second in all at most |
+| `DRIVER` | The driver took the control, the sensors disagree for longer, one is missing, the autopilot is unsure, or someone went silent; also while an obstacle has the car stopped |
 
-`DRIVER` by button stays until the driver gives the control back, even if the car's board restarts.
+**A person gives the car back.** Once the answer is `DRIVER`, for any reason, it stays `DRIVER` until the driver presses
+the button of the car: a fault that fixes itself never brings `AUTO` back. It is the same when the guard starts, and a
+restart of the car's board changes nothing. One press is enough, and it counts only once everything is fine: pressed
+during the fault it does nothing, not even later, and the next press counts as the first. A press that gave the car back
+is undone by another within a second; the button needs half a second of rest between two. `STOP` needs no button: the
+obstacle goes away and `AUTO` returns.
+
+**A link can fail in one direction only.** If the car hears nothing from QNX for 0.6 s, it stops its wheels and asks for
+`DRIVER` by itself, because QNX may still hear the car and go on saying `AUTO`. From then on no `AUTO` moves the car
+until QNX has said `DRIVER` and the driver presses the button.
 
 ### The second example: a battery charge guard
 
-`qnx/charge_guard/` was the first guard of this project. It is one process that talks to the gateway directly.
+`qnx/charge_guard/` was the first guard of this project. It is one process that talks to the gateway directly. It runs
+against simulated boards (`tools/qemu/run_guard_test.sh`); the box carries its frames, but no longer shows its state.
 
 | QNX API | File and function | What it does |
 |---|---|---|
@@ -198,6 +209,10 @@ pio run -e gateway -t upload -t monitor --upload-port <PORT_A>
 pio test -e native                                       # host tests; needs g++ (Linux, macOS or WSL2)
 ```
 
+The box plays rendered clips from its own flash partition, `clips` (`firmware/partitions_gateway.csv`). Without them it
+shows the same state and its cause on black, so everything above works as it is. A frame that cannot be read is covered the same
+way and the clip goes on; after three in a row the words stay until the next reset.
+
 `CHAKA_CAN_MODE` in `platformio.ini` picks the bus, and **both boards must use the same value**:
 
 | Value | Bus |
@@ -218,9 +233,11 @@ python tools/host/rehearse.py        # from Windows or Linux; --stay leaves QNX 
 ```
 
 By hand, the commands are the ones of step 2, with the IP the box shows instead of `10.0.2.2` and without `fake_car.py`.
+`slay takeover_guard` inside QNX should turn the box to `DRIVER`.
 
 For the battery example, flash `bms_sim` instead of `test_bench` and run only `qnx/charge_guard/build/charge_guard`,
-with the same IP: it takes the place of both processes and answers on `/dev/chaka`.
+with the same IP: it takes the place of both processes and answers on `/dev/chaka`. Read it there: the box does not show
+this example.
 
 ## Hardware
 
@@ -233,7 +250,7 @@ Two ESP32-S3 DevKitC-1 N16R8 and one SN65HVD230 CAN transceiver module (3.3 V) p
 | CAN TX → transceiver CTX | both | 18 |
 | CAN RX ← transceiver CRX | both | 8 |
 | Silence the simulated device: each press toggles it | `test_bench`, `bms_sim` | 0 (BOOT) |
-| Driver takes the control or gives it back, button to GND | `test_bench` | 7, **not tested** |
+| Driver takes the control or gives it back, button to GND | `test_bench` | 7 |
 | Test knobs, 10 kΩ from 3V3 to GND: laser, ultrasonic, confidence | `test_bench` | 1 / 2 / 4, **not tested** |
 | VL53L0X laser SDA / SCL, powered from 3V3 | `test_bench` | 9 / 10, **not tested** |
 | US-100 ultrasonic TRIG / ECHO, powered from 3V3, back jumper removed | `test_bench` | 11 / 12, **not tested** |
@@ -251,21 +268,31 @@ modules already have: with the power off, CANH to CANL should read about 60 Ω.
 | Screen | Tone | Meaning |
 |---|---|---|
 | Green `AUTO` | rising | The autopilot may drive |
-| Red `STOP` | low | Both sensors see an obstacle |
+| Red `STOP` | low | There is an obstacle, or the sensors disagree and may be about to see one |
 | Blue `DRIVER` | two equal | The human drives; the reason is below the word |
-| Green `CHARGE` (battery example) | rising | The battery is fresh, has no faults and accepted the last request |
-| Red `BLOCK` (battery example) | low | The battery is silent, has a fault, rejected the request, did not answer it, or is full |
-| Yellow `UNSURE` | single mid | No fresh decision |
-| Yellow `UNSURE`, QNX link crossed out | falling | The link to the guard was up and dropped |
+| Blue `DRIVER` with `No Wi-Fi`, `QNX lost` or `The guard is not answering` | two equal, if somebody else was driving | No fresh decision, so the person drives |
 
 A tone plays once the new state holds for 300 ms; power-on is silent. The box button says the current state aloud.
+On the serial port, and in the rehearsal, the last row has two other names: `UNSURE`, and `QNX LOST` when the link to QNX
+was up and dropped.
+
+### Why an ESP32-S3 and not a Raspberry Pi
+
+The documented way to give QNX real pins is a Raspberry Pi 4 or 5. chaka opens another door: QNX 8.0 runs in QEMU on a
+laptop, and two ESP32-S3 boards, small and low-cost, bring it a physical CAN bus, a screen, a speaker and a button. It is
+a way to explore QNX with real hardware before buying a bigger board.
+
+Low-cost does not mean careless. The ESP32-S3 does not run QNX, it is the hardware QNX talks to: every decision is made by
+a QNX process, the car stops when no fresh answer arrives, and one command rehearses every case with the two real boards.
+
+Only the ESP32-S3 has been tested here. The original ESP32 also has a CAN controller, but nobody has tried chaka on it.
 
 ### Parts
 
 | Part | Quantity | For | State |
 |---|---|---|---|
 | ESP32-S3 DevKitC-1 N16R8 | 2 | The two nodes | In use |
-| SN65HVD230 CAN module, 3.3 V | 2 | One per board | On hand; the bus between the boards is not tested yet |
+| SN65HVD230 CAN module, 3.3 V | 2 | One per board | In use |
 | 2.8" ILI9341 SPI screen, MAX98357A amplifier, speaker, push button | 1 each | The box | In use |
 | Four-wheel-drive chassis with 4 motors | 1 | The car | **Pending**, COP 78,900 |
 | 4x AA battery holder | 1 | The motors | **Pending**, COP 3,200 |
@@ -286,7 +313,7 @@ or the USB battery that powers both boards. The pins of the motors will be liste
 | `qnx/echo_client/` | QNX client for the link test |
 | `firmware/src/gateway/`, `firmware/src/test_bench/`, `firmware/src/bms_sim/` | The box, the simulated car and the simulated battery |
 | `firmware/include/pins.h` | Every GPIO and panel constant |
-| `firmware/lib/chaka_core/` | UDP wire format (`chaka_wire.h`), CAN frames of the two demos (`takeover_frames.h`, `demo_frames.h`), bench inputs (`car_inputs.h`) and announced state (`announce.h`); no Arduino |
+| `firmware/lib/chaka_core/` | UDP wire format (`chaka_wire.h`), CAN frames of the two demos (`takeover_frames.h`, `demo_frames.h`), bench inputs (`car_inputs.h`), announced state (`announce.h`) and the clips of the box screen (`clip_pack.h`, `clip_player.h`); no Arduino |
 | `firmware/host/` | The few Arduino calls that let the real firmware of both boards run on the PC; pins and timing are not covered |
 | `firmware/echo_server/` | ESP32-S3 echo server for the link test against a board |
 | `tools/qemu/` | Boot QNX in QEMU and run the tests there |
@@ -299,8 +326,8 @@ or the USB battery that powers both boards. The pins of the motors will be liste
 
 | Board | Commands |
 |---|---|
-| `gateway` | `dump`, `ip`, `demo 0-8`, `say`, `cue 0-6`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1` |
-| `test_bench` | `source knobs\|sensors\|sim` (`sim` is forgotten at every reset), `laser on\|off\|<mm>`, `ultra on\|off\|<mm>` (mm only with `sim`), `pilot on\|off`, `car on\|off`, `driver`, `conf <0-100>`, `speed <0-80> [right]`, `wheels left\|right\|both\|stop` |
+| `gateway` | `dump`, `ip`, `wifi on\|off`, `demo 0\|5-8`, `say`, `cue 0-4`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1`, `spi 5-80`, `drive 0-3`, `hold 0\|1`, `tail 96-3000`, `intro` |
+| `test_bench` | `source knobs\|sensors\|sim` (`sim` is forgotten at every reset), `laser on\|off\|<mm>`, `ultra on\|off\|<mm>` (mm only with `sim`), `pilot on\|off`, `qnx on\|off` (its decisions reach the car or not), `car on\|off`, `driver`, `conf <0-100>`, `speed <0-80> [right]`, `wheels left\|right\|both\|stop` |
 | `bms_sim` | `mute`, `talk`, `fault ot\|ov\|cell`, `clear`, `soc <0-100>`, `led <gpio>` |
 
 </details>

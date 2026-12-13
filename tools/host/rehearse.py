@@ -206,7 +206,7 @@ class Rehearsal:
         ok = self.wait(boards) and (not ask_qnx or self.wait(in_qnx))
         self.result(ok, name, f"{who} ({reason}); box {box or who}; motors {motors}")
         if not ok:
-            for line in self.car.lines[-2:] + self.box.lines[-1:] + [self.qnx("cat /dev/chaka/decision")[1]]:
+            for line in self.car.lines[-2:] + self.box.lines[-2:] + [self.qnx("cat /dev/chaka/decision")[1]]:
                 print("      " + line.replace("\n", "\n      "))
 
     def type(self, *lines):
@@ -216,9 +216,19 @@ class Rehearsal:
     def clear(self, name):
         self.expect(name, "AUTO", "path clear", RUNNING)
 
-    def hand_over(self, name):
-        self.type("driver")
-        self.expect("driver", "DRIVER", "driver took over", NOT_AUTO)
+    def waits(self, name):
+        """Nothing is wrong any more, and AUTO still waits for a person."""
+        self.expect(name, "DRIVER", "driver took over", NOT_AUTO)
+
+    def stays(self, name, what):
+        """Still DRIVER long after the autopilot would have come back by itself, in every line of the car."""
+        mark = len(self.car.lines)
+        time.sleep(3)
+        said = [(m[5], m[6]) for m in map(CAR_STAT.search, self.car.lines[mark:]) if m]
+        self.result(len(said) > 1 and set(said) == {("DRIVER", "driver took over")}, name, what)
+
+    def press(self, name):
+        """One press of the driver's button is enough."""
         self.type("driver")
         self.clear(name)
 
@@ -278,8 +288,16 @@ class Rehearsal:
 
         print("== who drives")
         self.qnx.start("takeover_guard")
-        self.expect("healthy", "AUTO", "path clear", WAITS)
-        self.hand_over("given back")
+        self.waits("starts")
+        self.stays("starts", "nobody handed the car over: no AUTO")
+        self.press("healthy")
+        self.type("driver")
+        self.waits("driver")
+        self.type("driver")
+        time.sleep(0.6)
+        self.type("driver")
+        self.stays("undone", "given back, and taken again by a second press within a second")
+        self.press("given back")
         self.type("laser 200", "ultra 210")
         self.expect("obstacle", "STOP", "obstacle ahead", NOT_AUTO)
         self.type("laser 900", "ultra 900")
@@ -293,38 +311,89 @@ class Rehearsal:
                 ("car silent", "car off", "car on", "car silent")):
             self.type(fault)
             self.expect(name, "DRIVER", reason, SILENT if fault == "car off" else NOT_AUTO)
+            if name == "disagree":
+                self.type("driver")
+                time.sleep(1)
+                self.expect("pressed early", "DRIVER", reason, NOT_AUTO)
             self.type(fixed)
-            self.clear("and back")
+            self.waits("fixed")
+            if name == "disagree":
+                self.stays("fixed", "a press during the fault is not kept for later")
+            self.press("and back")
+        self.type("laser off")
+        self.expect("no laser", "DRIVER", "sensor missing", NOT_AUTO)
+        self.type("driver", "laser 900")
+        time.sleep(0.8)  # QNX needs half a second with all fine; a second press within one second could mean "undo"
+        self.press("pressed early and again")
+
+        print("== an obstacle is not a fault, but a fault during it is")
+        self.type("laser 900", "ultra 600")
+        time.sleep(0.2)
+        self.type("laser 250", "ultra 250")
+        self.expect("it comes", "STOP", "obstacle ahead", NOT_AUTO)
+        self.type("laser 900", "ultra 400")
+        time.sleep(0.2)
+        self.type("ultra 900")
+        self.clear("it goes")
+        for name, fault, fixed, reason in (
+                ("unsure pilot", "conf 40", "conf 90", "low confidence"),
+                ("pilot silent", "pilot off", "pilot on", "pilot silent")):
+            self.type("laser 200", "ultra 210")
+            self.expect("obstacle", "STOP", "obstacle ahead", NOT_AUTO)
+            self.type(fault)
+            self.expect(name, "DRIVER", reason, NOT_AUTO)
+            self.type(fixed)
+            self.waits("fixed")
+            self.type("laser 900", "ultra 900")
+            self.stays("gone", "the obstacle left, and the fault still needs a person")
+            self.press("and back")
+
+        print("== the car hears nothing, and QNX still hears the car")
+        self.type("qnx off")
+        self.expect("one way", "UNSURE", "no fresh decision", NO_DECISION, box="DRIVER", ask_qnx=False)
+        text = self.qnx("cat /dev/chaka/decision")[1].split("\n")
+        self.result("decision: DRIVER" in text and "car: fresh, laser 900 mm, ultrasonic 900 mm" in text, "one way",
+                    "/dev/chaka/decision: DRIVER, because the car asked for it")
+        self.type("qnx on")
+        self.waits("heard again")
+        self.press("and back")
+        self.type("qnx off")
+        time.sleep(1)
+        self.type("qnx on")
+        self.waits("one second")
+        self.stays("one second", "the decisions came back by themselves, AUTO did not")
+        self.press("and back")
 
         print("== the car restarts")
         self.reset_car("reset in AUTO")
         self.simulate()
-        self.expect("it waits", "AUTO", "path clear", WAITS)
-        self.hand_over("given back")
+        self.waits("it waits")
+        self.press("given back")
         self.type("driver")
-        self.expect("driver", "DRIVER", "driver took over", NOT_AUTO)
+        self.waits("driver")
         self.reset_car("reset in DRIVER")
         self.simulate()
-        self.expect("QNX remembers", "DRIVER", "driver took over", NOT_AUTO)
-        self.type("driver")
-        self.clear("given back")
+        self.waits("QNX remembers")
+        self.press("given back")
         self.type("source sim")
         self.expect("new source", "AUTO", "path clear", WAITS)
-        self.hand_over("given back")
+        self.press("given back")
 
         print("== one dies, the others live")
         self.qnx("slay -f takeover_guard")
         self.expect("guard killed", "UNSURE", "no fresh decision", NO_DECISION, ask_qnx=False)
         self.result(self.status("link: up"), "bridge alive", "/dev/chaka/status: link up")
         self.qnx.start("takeover_guard")
-        self.clear("guard back")
+        self.waits("guard back")
+        self.press("given back")
         self.qnx("slay -f chaka_bridge")
         self.expect("bridge killed", "UNSURE", "no fresh decision", NO_DECISION, box="QNX LOST", ask_qnx=False)
         text = self.qnx("cat /dev/chaka/decision")[1].split("\n")
         self.result("bridge: missing" in text and "decision: DRIVER" in text, "guard alive",
                     "/dev/chaka/decision: DRIVER, bridge missing")
         self.qnx.start(f"chaka_bridge {self.ip}")
-        self.clear("bridge back")
+        self.waits("bridge back")
+        self.press("given back")
         mark = len(self.car.lines)
         self.box.link.power(False)
         ok = self.wait(lambda: self.status("link: down") and (m := self.car.last(r"^motors (.+), speed", mark)) and
@@ -333,7 +402,9 @@ class Rehearsal:
                     f"/dev/chaka/status: link down; QNX says DRIVER; motors {NO_DECISION}")
         self.box.link.power(True)
         self.wait(lambda: self.status("link: up"), 60)
-        self.clear("box back")
+        self.waits("box back")
+        self.stays("box back", "the link came back by itself, AUTO did not")
+        self.press("given back")
 
         print("== the rule of the motors, in every second of the rehearsal")
         pairs = [(CAR_STAT.search(a), b) for a, b in zip(self.car.lines, self.car.lines[1:]) if b.startswith("motors ")]

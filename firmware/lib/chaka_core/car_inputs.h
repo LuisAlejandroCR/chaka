@@ -42,9 +42,30 @@ inline bool source_is_remembered(Source s) { return s != Source::Simulated; }
 // The flags of CarStatus: which sensors answer, and whether they are real ones.
 uint8_t car_flags(const Distance& laser, const Distance& ultrasonic, Source s);
 
-// What a press of the driver's button asks for: the opposite of the last request. After a reset the bench does not
-// remember one, so it asks the guard's last decision who has the control.
-DriverRequest next_request(DriverRequest last, bool guard_says_driver_has_control);
+// What CarStatus says the driver asks for. QNX keeps the control with the driver, not the car, so the car never insists:
+//   Take is repeated until QNX says DRIVER, and then it is done. The car asks for it by itself when it stops hearing
+//   QNX: if QNX still hears the car, nobody else can tell it that its AUTO no longer arrives.
+//   GiveBack is repeated for kGiveBackMs, so a lost frame does not lose the press, and then it is over, obeyed or not.
+//   A GiveBack that stayed would look like a driver who hands the car over again after every fault.
+// QNX takes a moment to obey a GiveBack, and says DRIVER meanwhile. A second press within kUndoMs is a driver who thought
+// better of it, so it is a Take, and no Take ends before that time: the DRIVER it hears may be the one from before.
+// Only a press that could be obeyed is undone. One made during a fault did nothing, so the next one is a GiveBack again.
+constexpr uint32_t kGiveBackMs = 300;
+constexpr uint32_t kUndoMs = 1000;
+
+class DriverRequests {
+ public:
+  // A press asks for the opposite of who has the car now, so one press is always enough; or it undoes a GiveBack.
+  // qnx_can_obey: nothing is wrong right now, so a GiveBack made at this moment counts.
+  DriverRequest press(bool driver_has_it, bool qnx_can_obey, uint32_t now_ms);
+  // For every frame. decisions_lost comes from MotorRule, and it ends when QNX says DRIVER.
+  DriverRequest now(bool qnx_says_driver, bool decisions_lost, uint32_t now_ms);
+
+ private:
+  DriverRequest asked_ = DriverRequest::None;
+  bool can_undo_ = false;  // the last press, at since_, gave the car back
+  uint32_t since_ = 0;
+};
 
 // A push button whose wire runs next to motors: a press counts once it held for 30 ms, so a spike never hands the
 // car over. The next press counts only after the button was up for half a second: with a loose contact, one press

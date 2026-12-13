@@ -14,7 +14,7 @@
 #include "WiFiUdp.h"
 #include "can_bus.h"
 #ifdef HOST_GATEWAY
-#include "screen.h"
+#include "screen_task.h"
 #include "speaker.h"
 #else
 #include "motors.h"
@@ -60,6 +60,12 @@ uint32_t millis() {
   clock_gettime(CLOCK_MONOTONIC, &t);
   if (start.tv_sec == 0) start = t;
   return static_cast<uint32_t>((t.tv_sec - start.tv_sec) * 1000 + (t.tv_nsec - start.tv_nsec) / 1000000);
+}
+
+uint32_t micros() {
+  timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return static_cast<uint32_t>(t.tv_sec) * 1000000u + static_cast<uint32_t>(t.tv_nsec / 1000);
 }
 
 void delay(uint32_t ms) { usleep(ms * 1000); }
@@ -173,12 +179,18 @@ const char* mode_name(Mode) { return "host"; }
 }  // namespace canbus
 
 #ifdef HOST_GATEWAY
-bool Screen::begin() { return true; }
-void Screen::boot_animation() {}
-void Screen::draw(const ScreenModel&) {}
-void Screen::set_rotation(int) {}
-void Screen::set_invert(bool) {}
-void Screen::set_swap_rb(bool) {}
+namespace screen_task {
+bool begin() { return true; }
+void show(const ScreenModel&) {}
+void set_rotation(int) {}
+void set_invert(bool) {}
+void set_swap_rb(bool) {}
+void set_spi_mhz(int) {}
+void set_drive(int) {}
+void set_hold(bool) {}
+void replay_intro() {}
+Stats take_stats() { return {}; }
+}  // namespace screen_task
 
 namespace speaker {
 void pins_low() {}
@@ -186,6 +198,7 @@ bool begin() { return true; }
 void tone(chaka::Announce, bool) {}
 void say(chaka::Announce) {}
 void set_muted(bool) {}
+void set_tail(int) {}
 }  // namespace speaker
 #else
 namespace sensors {
