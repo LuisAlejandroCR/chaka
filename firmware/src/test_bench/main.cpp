@@ -50,10 +50,12 @@ chaka::MotorRule motor_rule;
 chaka::ManualDrive manual;      // has the last word on the wheels
 chaka::Phones phones;
 constexpr int kTypedPhone = 1000;  // the one of the serial command "phone": no real one has this number
+bool given_by_phone = false;    // a phone gave the car to the autopilot, which has not set off yet
 chaka::DriverRequests driver_requests;
 uint32_t last_frame = 0, last_log = 0, last_watch = 0;
 uint32_t tx_ok = 0, tx_fail = 0;
 uint32_t last_drive_us = 0, longest_gap_us = 0, worst_gap_us = 0;  // between two orders to the motors
+uint32_t oldest_order_ms = 0;  // that the car still followed, of the phone, since the last line of the log
 
 void send(const chaka::CanFrame& f) {
   if (muted) return;
@@ -123,7 +125,7 @@ void watch_the_road(uint32_t now) {
   if (motor_rule.sees(laser, ultrasonic)) send_car(now);
 }
 
-void press_driver_button(uint32_t now) {
+void press_driver_button(uint32_t now, bool by_phone = false) {
   // The wheels may wait for the driver while QNX says AUTO: after a reset it did not notice, or with a new source.
   const bool wheels_wait =
       motor_rule.state() == chaka::MotorState::WaitsForDriver && decision.decision == chaka::Takeover::Auto;
@@ -133,15 +135,16 @@ void press_driver_button(uint32_t now) {
   const chaka::DriverRequest asked =
       driver_requests.press((qnx_says_driver(now) && !rolling) || wheels_wait, qnx_can_obey, now);
   motor_rule.driver(asked);
+  given_by_phone = by_phone && asked == chaka::DriverRequest::GiveBack;
   send_car(now);  // at once: a driver does not wait for the next period
   Serial.printf("driver: %s\n", asked == chaka::DriverRequest::Take ? "takes the control" : "asks QNX to give it back");
 }
 
 // The button of the phone is the button of the car.
-void phone_says(int who, const char* text, uint32_t at, uint32_t now) {
+void phone_says(int who, const char* text, uint32_t now) {
   const int before = phones.driver();
-  const chaka::PhoneAsks asks = phones.message(who, text, at, manual);
-  if (asks == chaka::PhoneAsks::Press) press_driver_button(now);
+  const chaka::PhoneAsks asks = phones.message(who, text, now, manual);
+  if (asks == chaka::PhoneAsks::Press) press_driver_button(now, true);
   if (asks == chaka::PhoneAsks::Refused)
     Serial.printf("at %lu gear %c stays\n", (unsigned long)now, chaka::gear_letter(manual.gear()));
   if (phones.driver() != before)
@@ -151,11 +154,20 @@ void phone_says(int who, const char* text, uint32_t at, uint32_t now) {
 void poll_phones(uint32_t now) {
   remote::Message m;
   for (int i = 0; i < 16 && remote::receive(m); ++i) {
-    const bool later = static_cast<int32_t>(m.at_ms - now) > 0;  // it arrived after this loop read the clock
-    if (!m.closed) phone_says(m.who, m.text, later ? now : m.at_ms, now);
-    else if (m.who == phones.driver()) phone_says(m.who, "x", now, now);
+    if (!m.closed) phone_says(m.who, m.text, now);
+    else if (m.who == phones.driver()) phone_says(m.who, "x", now);
+  }
+  // The autopilot sets off some time after the press. If the phone is gone by then, nobody is there who wants it to.
+  if (motor_rule.state() == chaka::MotorState::Running) given_by_phone = false;
+  if (given_by_phone && !manual.here(now)) {
+    given_by_phone = false;
+    motor_rule.driver(chaka::DriverRequest::Take);
+    driver_requests.withdraw(now);
+    send_car(now);
+    Serial.println("driver: the phone that gave the car back is gone before it started");
   }
   if (!manual.takes_the_car(motor_rule, decision, now)) return;
+  given_by_phone = false;
   motor_rule.driver(chaka::DriverRequest::Take);
   if (!driver_requests.take(now)) return;
   send_car(now);
@@ -279,7 +291,9 @@ void handle_serial(uint32_t now) {
     else if (strcmp(line, "driver") == 0) press_driver_button(now);
     else if (strcmp(line, "wifi") == 0) remote::print_address();
     else if (strncmp(line, "phone ", 6) == 0) {  // as if a phone had sent it; 20 per second, so without an answer
-      phone_says(kTypedPhone, line + 6, now, now);
+      char text[sizeof(line) + 12];  // with the moment in which it arrives: this phone has no delay
+      snprintf(text, sizeof(text), strcmp(line, "phone x") == 0 ? "x" : "%s %lu", line + 6, (unsigned long)now);
+      phone_says(kTypedPhone, text, now);
       continue;
     }
     else if (sscanf(line, "conf %d", &v) == 1 && v >= 0 && v <= 100) confidence = static_cast<uint8_t>(v);
@@ -338,9 +352,12 @@ void loop() {
     last_watch = now;
     watch_the_road(now);
   }
-  poll_phones(now);
-  const chaka::Turning turning = manual.update(motor_rule, now);
+  // The clock again: if something above took its time, an order that was fresh may not be, and the wheels may have stopped.
+  const uint32_t then = millis();
+  poll_phones(then);
+  const chaka::Turning turning = manual.update(motor_rule, then);
   motors::drive(turning);
+  if (manual.age_ms(then) > oldest_order_ms) oldest_order_ms = manual.age_ms(then);
   const uint32_t now_us = micros();
   if (last_drive_us != 0 && now_us - last_drive_us > longest_gap_us) longest_gap_us = now_us - last_drive_us;
   last_drive_us = now_us;
@@ -366,7 +383,7 @@ void loop() {
     send_pilot();
     led(now);
     char view[chaka::kViewSize];
-    chaka::write_view(view, sizeof(view), chaka::car_view(decision, decision_fresh(now), motor_rule.heard_qnx(), manual));
+    chaka::write_view(view, sizeof(view), chaka::car_view(decision, decision_fresh(now), motor_rule.heard_qnx(), manual, now));
     remote::publish(view, phones.driver());
   }
   if (now - last_log >= 1000) {
@@ -387,10 +404,11 @@ void loop() {
                   turning.left, turning.right, motor_rule.hazard() ? ", hazard lights" : "");
     if (longest_gap_us > worst_gap_us) worst_gap_us = longest_gap_us;
     Serial.printf("remote %d connected, gear %c, free heap %lu, longest gap between two orders to the motors %lu us, "
-                  "%lu since the start\n",
+                  "%lu since the start, oldest order of the phone %lu ms of %lu\n",
                   remote::phones(), chaka::gear_letter(manual.gear()), (unsigned long)ESP.getFreeHeap(),
-                  (unsigned long)longest_gap_us, (unsigned long)worst_gap_us);
-    longest_gap_us = 0;
+                  (unsigned long)longest_gap_us, (unsigned long)worst_gap_us, (unsigned long)oldest_order_ms,
+                  (unsigned long)chaka::kRemoteLostMs);
+    longest_gap_us = oldest_order_ms = 0;
   }
   delay(1);
 }

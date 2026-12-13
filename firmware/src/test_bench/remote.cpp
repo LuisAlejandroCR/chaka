@@ -1,6 +1,7 @@
 // remote.cpp: the Wi-Fi access point of the car, its page (join_remote_page.py) on port 80 and its WebSocket on port 81.
 // Two servers, so a phone that loads the page never delays the messages of the one that drives. Everything runs on core 0,
-// and loop(), on core 1, only touches two queues without waiting.
+// and loop(), on core 1, only touches two queues without waiting. One task reads every socket, in turns: so there are few
+// of them, each turn is short, and an order that waited for too long counts for nothing in the car (manual_drive.h).
 #include "remote.h"
 
 #include <Arduino.h>
@@ -18,7 +19,9 @@ namespace {
 
 constexpr char kNetwork[] = "chaka-remote";
 constexpr int kChannel = 6;
-constexpr int kPhonesMax = 4;
+constexpr int kJoinedMax = 4;        // on the Wi-Fi: one that left without a word keeps its place for minutes
+constexpr int kPhonesMax = 2;        // with a socket: the one that drives and one that watches
+constexpr suseconds_t kTurnUs = 30000;  // what a phone that stops halfway can make the others wait, at each read
 constexpr int kCore = 0;
 
 struct View {
@@ -33,6 +36,11 @@ httpd_handle_t page_server = nullptr, socket_server = nullptr;
 View sent;                       // written only while sending is false
 volatile bool sending = false;
 volatile int connected = 0;
+struct Guest {
+  int fd = -1;
+  chaka::Talk talk;
+};
+Guest guests[kPhonesMax];        // only in the task of the socket server
 
 // Made once, in this board, with its radio on, which is what makes esp_random() truly random. It is never in the code.
 void load_password() {
@@ -52,9 +60,23 @@ esp_err_t on_page(httpd_req_t* req) {
   return httpd_resp_send(req, reinterpret_cast<const char*>(kPageStart), kPageEnd - kPageStart);
 }
 
+// Any page in that phone can try to open a socket here, and its browser says which one it is.
+bool from_own_page(httpd_req_t* req) {
+  char origin[40];
+  return httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) == ESP_OK &&
+         chaka::is_own_page(origin, WiFi.softAPIP().toString().c_str());
+}
+
+bool talks_too_much(int fd) {
+  for (Guest& g : guests)
+    if (g.fd == fd) return !g.talk.takes_one(millis());
+  return true;
+}
+
 // Any failure closes that phone, and a closed phone stops the car.
 esp_err_t on_socket(httpd_req_t* req) {
-  if (req->method == HTTP_GET) return ESP_OK;  // it has just connected
+  if (req->method == HTTP_GET) return from_own_page(req) ? ESP_OK : ESP_FAIL;  // it has just connected
+  if (talks_too_much(httpd_req_to_sockfd(req))) return ESP_FAIL;
   httpd_ws_frame_t frame = {};
   Message m;
   if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK) return ESP_FAIL;
@@ -63,7 +85,6 @@ esp_err_t on_socket(httpd_req_t* req) {
   if (frame.len != 0 && httpd_ws_recv_frame(req, &frame, chaka::kPhoneTextMax) != ESP_OK) return ESP_FAIL;
   m.text[frame.len] = 0;
   m.who = httpd_req_to_sockfd(req);
-  m.at_ms = millis();
   xQueueSend(inbox, &m, 0);
   return ESP_OK;
 }
@@ -75,6 +96,15 @@ esp_err_t on_open(httpd_handle_t, int fd) {
   setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &quiet_s, sizeof(quiet_s));
   setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &every_s, sizeof(every_s));
   setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &times, sizeof(times));
+  const timeval turn = {0, kTurnUs};
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &turn, sizeof(turn));
+  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &turn, sizeof(turn));
+  for (Guest& g : guests)
+    if (g.fd < 0) {
+      g = Guest();
+      g.fd = fd;
+      break;
+    }
   connected = connected + 1;
   return ESP_OK;
 }
@@ -84,6 +114,8 @@ void on_close(httpd_handle_t, int fd) {
   m.who = fd;
   m.closed = true;
   xQueueSend(inbox, &m, pdMS_TO_TICKS(10));
+  for (Guest& g : guests)
+    if (g.fd == fd) g.fd = -1;
   connected = connected - 1;
   close(fd);
 }
@@ -169,7 +201,7 @@ bool begin() {
   WiFi.persistent(false);  // the password lives in one place only
   if (!WiFi.mode(WIFI_AP)) return false;
   load_password();
-  if (!WiFi.softAP(kNetwork, password, kChannel, 0, kPhonesMax) || !start_servers()) return false;
+  if (!WiFi.softAP(kNetwork, password, kChannel, 0, kJoinedMax) || !start_servers()) return false;
   return xTaskCreatePinnedToCore(courier, "remote", 3072, nullptr, 2, nullptr, kCore) == pdPASS;
 }
 

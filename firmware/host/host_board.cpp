@@ -235,7 +235,6 @@ bool receive(Message& out) {
   if (n <= 0) return false;
   in[n] = 0;
   out = Message{};
-  out.at_ms = millis();
   if (sscanf(in, "%d %31[^\n]", &out.who, out.text) != 2) out.text[0] = 0;
   out.closed = strcmp(out.text, "closed") == 0;
   return true;
