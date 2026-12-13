@@ -1,9 +1,11 @@
 // film.js: the film of the car that drives, over the still picture of the table. It is a render, and each page says so. The poster
 // is the first frame of the loop and comes first; the loop comes when the page is ready, and after it the clip that brakes the
 // car. With reduced motion, data saving or a missing file the poster stays. Which state drives is in state.js, who asks in scene.js.
+// The landing plays another film in its place: the story of the states, which says at each moment where it is.
 
 // The first format that the browser plays is the only one that it loads.
 const LOOP = [["assets/hero-loop.webm", 'video/webm; codecs="vp9"'], ["assets/hero-loop.mp4", 'video/mp4; codecs="avc1.640028"']];
+export const STORY = [["assets/story.webm", 'video/webm; codecs="vp9"'], ["assets/story.mp4", 'video/mp4; codecs="avc1.640028"']];
 const BRAKE = [["assets/hero-brake.mp4", 'video/mp4; codecs="avc1.640028"']];
 const STOPPED = 1.5;  // seconds of the brake clip: from here the car stands still
 
@@ -23,12 +25,15 @@ function file(formats) {
 }
 
 /** Fills the box, which can carry the poster already. data-film says what it shows: drive, brake, or off, when the picture below shows.
- *  @param below a promise: the picture below is there, so the film can go. */
-export function createFilm(box, { poster, brakes = false, below = Promise.resolve(), changed } = {}) {
+ *  @param below a promise: the picture below is there, so the film can go.
+ *  @param from seconds: where the first round starts, so that a film that comes out of the dark does not hide the poster.
+ *  @param told called with the second that shows, several times each second. */
+export function createFilm(box, { poster, film = LOOP, from = 0, brakes = false, below = Promise.resolve(), changed, told } = {}) {
   if (!box.firstElementChild) box.append(Object.assign(new Image(), { src: poster, alt: "" }));
   const clip = (className) => Object.assign(document.createElement("video"), { className, muted: true, playsInline: true, preload: "auto" });
   const loop = clip("loop"), brake = brakes ? clip("brake") : null;
   loop.loop = true;
+  if (told) loop.addEventListener("timeupdate", () => told(loop.currentTime));
   box.append(...[loop, brake].filter(Boolean));
   let mode = "drive", seen = false, held = false, begun = false;
   box.dataset.film = mode;
@@ -45,8 +50,9 @@ export function createFilm(box, { poster, brakes = false, below = Promise.resolv
     begun = true;
     await ready;
     try {
-      loop.src = await file(LOOP);
-      loop.addEventListener("loadeddata", () => changed?.(), { once: true });
+      loop.src = await file(film);
+      if (from) loop.currentTime = from;
+      for (const event of ["loadeddata", "playing"]) loop.addEventListener(event, () => changed?.());  // at the first one Firefox is still looking for "from"
       run();
       if (brake) brake.src = await file(BRAKE);
     } catch {}  // the poster, or a stop without the brake clip

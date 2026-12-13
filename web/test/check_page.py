@@ -315,7 +315,7 @@ def picture(browser):
         page.context.close()
 
 
-FILMS = "() => performance.getEntriesByType('resource').filter((e) => /hero-(loop|brake)/.test(e.name)).map((e) => [e.name.split('/').pop(), e.startTime >= performance.getEntriesByType('navigation')[0].loadEventStart])"
+FILMS = "() => performance.getEntriesByType('resource').filter((e) => /(story|hero-loop|hero-brake)\\./.test(e.name)).map((e) => [e.name.split('/').pop(), e.startTime >= performance.getEntriesByType('navigation')[0].loadEventStart])"
 FIRST = "() => { const [page] = performance.getEntriesByType('navigation'); return page.encodedBodySize + performance.getEntriesByType('resource').filter((e) => e.startTime < page.loadEventStart).reduce((sum, e) => sum + e.encodedBodySize, 0); }"
 HOLDS = "() => [document.querySelector('#film video').paused, document.querySelector('#hold').getAttribute('aria-label'), document.querySelector('#hold').hidden]"
 
@@ -328,8 +328,15 @@ def hero(browser):
     page.wait_for_function("() => document.querySelector('#film video').currentTime > .3")
     video = page.evaluate("(({ muted, loop, playsInline, videoWidth }) => [muted, loop, playsInline, videoWidth])(document.querySelector('#film video'))")
     check(video == [True, True, True, 1920] and page.inner_text(".about .tag") == "Illustration", "hero: the film plays without sound, again and again, and says what it is", video)
-    check(page.evaluate(FILMS) == [["hero-loop.webm", True]], "hero: it comes after the page, in one format, and only once", page.evaluate(FILMS))
+    check(page.evaluate(FILMS) == [["story.webm", True]], "hero: it comes after the page, in one format, and only once", page.evaluate(FILMS))
     check(0 < page.evaluate(FIRST) < 400_000, "hero: what comes before the page is ready is light", page.evaluate(FIRST))
+    told = []
+    for second in (1, 5, 9, 12):
+        page.evaluate("(t) => { document.querySelector('#film video').currentTime = t; }", second)
+        page.wait_for_timeout(700)
+        told.append(page.evaluate("() => [document.querySelector('#photo').dataset.tone, document.querySelector('#word').textContent, document.querySelector('#cause').textContent]"))
+    check(told == [["auto", "AUTO", "Path clear"], ["unsure", "TAKE OVER", "A sensor is missing"], ["unsure", "TAKE OVER", "Slowing down"], ["driver", "DRIVER", "You are driving"]],
+          "hero: the words tell what the film shows", told)
     while page.evaluate("document.activeElement.id") != "hold":
         page.keyboard.press("Tab")
     page.keyboard.press("Enter")
@@ -353,7 +360,7 @@ def hero(browser):
     check(not errors, "hero: no errors in the console", errors)
 
     saver = "Object.defineProperty(navigator, 'connection', { value: { saveData: true } })"
-    for name, script, motion, block, want in (("reduced motion", "", "reduce", None, 0), ("data saving", saver, "no-preference", None, 0), ("a missing file", "", "no-preference", "**/hero-loop.*", 1)):
+    for name, script, motion, block, want in (("reduced motion", "", "reduce", None, 0), ("data saving", saver, "no-preference", None, 0), ("a missing file", "", "no-preference", re.compile(r"/(hero-loop|story)\."), 1)):
         for url in (URL, VIEWER + "&step=1"):
             page, broken = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion=motion).new_page(), []
             page.on("pageerror", lambda e: broken.append(str(e)))
