@@ -156,7 +156,7 @@ void press_driver_button(uint32_t now, bool by_phone = false) {
   const chaka::DriverRequest asked = driver_requests.press(gives, qnx_can_obey(), now);
   motor_rule.driver(asked);
   given_by_phone = by_phone && asked == chaka::DriverRequest::GiveBack;
-  given_braked = with_phone && asked == chaka::DriverRequest::GiveBack;
+  given_braked = with_phone && asked == chaka::DriverRequest::GiveBack && !answers && qnx_can_obey();  // a press QNX will obey
   send_car(now);  // at once: a driver does not wait for the next period
   Serial.printf("driver: %s\n", asked == chaka::DriverRequest::Take ? "takes the control" : "asks QNX to give it back");
 }
@@ -186,7 +186,8 @@ void poll_phones(uint32_t now) {
   }
   // The autopilot sets off some time after the press. If the phone is gone by then, nobody is there who wants it to.
   if (motor_rule.state() == chaka::MotorState::Running) given_by_phone = false;
-  if (!qnx_says_driver(now)) given_braked = false;  // the page lets HOLD go when it hears AUTO
+  // The page lets HOLD go when it hears AUTO. A STOP on the way is not AUTO: the brake still has to stay until then.
+  if (decision_fresh(now) && decision.decision == chaka::Takeover::Auto) given_braked = false;
   const bool gone = given_by_phone && !manual.here(now), let_go = given_braked && manual.here(now) && !manual.braked(now);
   if (gone || let_go) {
     given_by_phone = given_braked = false;
