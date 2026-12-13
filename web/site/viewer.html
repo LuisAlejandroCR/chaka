@@ -75,7 +75,27 @@
     </div>
     <div class="cases" id="cases" role="group" aria-label="What goes wrong"></div>
     <p class="sr" id="live" role="status"></p>
-    <section id="data" hidden></section>
+    <details class="data" id="data">
+      <summary>Data</summary>
+      <div class="inside">
+        <p class="from"><b data-part="link" data-tone="">Not connected</b><span data-part="label">Simulated replay</span></p>
+        <dl class="readings">
+          <div><dt>Laser</dt><dd data-part="laser">900 mm</dd></div>
+          <div><dt>Sound</dt><dd data-part="sound">900 mm</dd></div>
+          <div><dt>Pilot confidence</dt><dd data-part="pilot">no reading</dd></div>
+        </dl>
+        <div class="files" role="group" aria-label="Download every step">
+          <button type="button" data-part="csv" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>CSV</button>
+          <button type="button" data-part="json" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>JSON</button>
+        </div>
+        <p class="empty" data-part="empty">Nothing is recorded yet.</p>
+        <div class="steps" data-part="steps" tabindex="0" role="region" aria-label="Every step" hidden>
+          <table>
+            <thead><tr><th scope="col">Step</th><th scope="col">State</th><th scope="col">Why</th><th scope="col">Laser <span>mm</span></th><th scope="col">Sound <span>mm</span></th><th scope="col">Pilot <span>%</span></th></tr></thead>
+          </table>
+        </div>
+      </div>
+    </details>
     <noscript><p class="nojs">The replay needs JavaScript. <a href="/#rules">The rule it shows</a> can be read without it.</p></noscript>
     <p class="last">The picture is an illustration. <a href="/#honesty">What is real, and what is not</a></p>
   </section>

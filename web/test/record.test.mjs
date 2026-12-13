@@ -58,7 +58,7 @@ test("the colours are in one place", () => {
   const base = read("base.css"), root = base.match(/:root \{[^}]*\}/)[0];
   for (const css of [base.replace(root, ""), read("viewer.css"), read("landing.css")])
     assert.doesNotMatch(css, /:[^;{}]*(#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|white|black)\b)/i);
-  for (const js of ["scene", "screen", "road", "player", "state", "data", "viewer", "landing"])
+  for (const js of ["scene", "screen", "road", "player", "state", "data", "viewer", "panel", "landing"])
     assert.doesNotMatch(read(`js/${js}.js`), /["'`](#(?!000["'`])[0-9a-f]{3,8}\b|rgba?\(|hsla?\()/i, js);
   const night = root.match(/--night: (#\w+)/)[1];
   for (const page of [landing, viewer]) assert.ok(page.includes(`name="theme-color" content="${night}"`));
@@ -91,7 +91,7 @@ test("the button is ready only where the record has a press", () => {
 test("nothing published carries a time", () => {
   for (const s of run.cases.flatMap((c) => c.steps))
     assert.deepEqual(Object.keys(s).filter((k) => !["what", "press", "scene", "decision", "reason", "laser", "sound", "lost"].includes(k)), []);
-  const files = ["index.html", "viewer.html", "404.html", "js/state.js", "js/scene.js", "js/viewer.js", "js/landing.js", "js/player.js", "data/hardware.json"];
+  const files = ["index.html", "viewer.html", "404.html", "js/state.js", "js/scene.js", "js/viewer.js", "js/landing.js", "js/player.js", "js/panel.js", "data/hardware.json"];
   for (const page of [text, ...files.map(read)]) assert.doesNotMatch(page, /\d\s*(ms|milliseconds?|seconds?|s)\b|\d\d:\d\d|latency/i);
 });
 

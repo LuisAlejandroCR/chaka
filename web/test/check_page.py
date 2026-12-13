@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """check_page.py: the pages in a real browser: the landing and every step of the viewer at every width, keyboard, reduced
-motion, the wait for the button, a changed line of the record, and the live view with a made-up QNX. Starts and stops its own
+motion, the wait for the button, a changed line of the record, the two files of the data, and the live view with a made-up QNX. Starts and stops its own
 server.
 Run: python web/test/check_page.py [folder for screenshots]   Needs Playwright with Chromium, Firefox and WebKit.
 """
+import csv
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -231,6 +233,86 @@ def picture(browser):
         page.context.close()
 
 
+TIME = re.compile(r"\d\s*(ms|milliseconds?|seconds?|s)\b|\d\d:\d\d|\b20\d\d-|latency|timestamp", re.I)
+
+
+def download(page, part):
+    with page.expect_download() as d:
+        page.click(f"[data-part={part}]")
+    return d.value.suggested_filename, open(d.value.path(), encoding="utf-8", newline="").read()
+
+
+def rows(page):
+    return page.eval_on_selector_all(".steps tbody tr:not(.case)", "(all) => all.map((r) => [...r.cells].map((c) => c.textContent))")
+
+
+def data(browser, name):
+    """The panel of the demo: the same table, the same two files, at three widths."""
+    errors = []
+    page = open_page(browser, (1440, 900), errors, f"{VIEWER}&step={FAULT}", reduced_motion="reduce")
+    page.wait_for_selector("#cases button")
+    check(not page.is_visible(".steps"), f"{name} data: closed until somebody asks")
+    page.focus(".data summary")
+    page.keyboard.press("Enter")
+    here = page.locator(".steps [aria-current=step]")
+    got = here.locator("td").all_inner_texts()
+    check(got[:4] == ["DRIVER", "The sensors disagree", "900", "200"] and len(rows(page)) == TOTAL, f"{name} data: a row for every step, and the one of now", got)
+    said = [page.inner_text(f"[data-part={p}]") for p in ("link", "label", "laser", "sound", "pilot")]
+    check(said == ["Not connected", "Simulated replay", "900 mm", "200 mm", "no reading"], f"{name} data: the demo says that it is not connected", said)
+    page.click("#next")
+    check(here.locator("td").nth(1).inner_text() == page.inner_text("#cause"), f"{name} data: the row follows the step")
+    for size in ((375, 812), (800, 691), (1440, 900)):
+        page.set_viewport_size(dict(zip(("width", "height"), size)))
+        bad = page.evaluate(MEASURE)
+        cut = page.evaluate("(() => { const s = document.querySelector('.steps'); return s.scrollWidth > s.clientWidth + 1; })()")
+        check(not bad and not cut, f"{name} data: open, it fits {size[0]}", (bad, cut))
+    (as_csv, table), (as_json, text) = download(page, "csv"), download(page, "json")
+    table, run = list(csv.DictReader(table.splitlines())), json.loads(text)
+    check((as_csv, as_json) == ("chaka-simulated.csv", "chaka-simulated.json") and run["cases"] == RUN["cases"] and run["source"] == RUN["source"], f"{name} data: the JSON is the record", run["source"])
+    check([(r["decision"], r["laser_mm"], r["source"]) for r in table] == [(s["decision"] or "", "" if s["laser"] is None else str(s["laser"]), "Simulated replay") for s in STEPS],
+          f"{name} data: the CSV has a line for every step, and each one says that it is simulated", table[:2])
+    check(not TIME.search(str(table) + text + page.inner_text("main")), f"{name} data: no times, in the page or in the files")
+    page.context.close()
+    check(not errors, f"{name} data: no errors in the console", errors)
+
+
+def recording(browser):
+    """The panel in live, with the made-up QNX of the server."""
+    p, errors, sent = serve("--simulate"), [], []
+    try:
+        page = open_page(browser, (1440, 900), errors, LIVE)
+        page.on("request", lambda r: sent.append(r.method))
+        page.wait_for_function("() => document.querySelectorAll('.steps tbody tr:not(.case)').length >= 5", timeout=30000)
+        agree = page.evaluate("() => [document.querySelector('.steps [aria-current] b').textContent, document.querySelector('.device').dataset.word, document.querySelector('#word').textContent]")
+        check(len(set(agree)) == 1, "live data: the last row, the small screen and the card say the same", agree)
+        labels = [page.inner_text(s) for s in ("#source", "[data-part=label]")]
+        check(labels == ["Simulated source"] * 2, "live data: it says that the source is simulated", labels)
+        p.kill()
+        page.wait_for_function("() => document.querySelector('[data-part=link]').textContent === 'Not connected'")
+        seen, (as_csv, table), (as_json, text) = rows(page), download(page, "csv"), download(page, "json")
+        table, run = list(csv.DictReader(table.splitlines())), json.loads(text)
+        check(len(seen) == len(table) == sum(len(c["steps"]) for c in run["cases"]) >= 5 and [r[0] for r in seen] == [r["step"] for r in table],
+              "live data: without the server the steps stay, and both files have them", (len(seen), len(table)))
+        check(as_csv == "chaka-simulated.csv" and {r["source"] for r in table} == {"Simulated source"} == {run["source"]["label"]}, "live data: both files say that it is simulated", run["source"])
+        check(not TIME.search(str(table) + text + page.inner_text("main")), "live data: no times, in the page or in the files")
+        check(set(sent) == {"GET"}, "live data: the page only reads", set(sent))
+        page.context.close()
+        errors = [e for e in errors if "ERR_CONNECTION" not in e]
+        check(not errors, "live data: no errors in the console", errors)
+        page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+        waiting = {"state": "live", "label": "Live from QNX", "note": "Waiting.", "source": None, "last": 0, "events": [], "step": STEPS[0]}
+        page.route("**/live.json*", lambda r: r.fulfill(json=waiting))
+        page.route("**/viewer?mode=live", lambda r: r.fulfill(path=os.path.join(HERE, "..", "site", "viewer.html")))
+        page.route(re.compile(r"/(js|data|assets)/|\.css"), lambda r: r.fulfill(path=os.path.join(HERE, "..", "site", r.request.url.removeprefix(URL))))
+        page.goto(LIVE)
+        expect(page.locator("[data-part=link]")).to_have_text("Connected")
+        check(page.is_visible(".empty") and page.is_disabled("[data-part=csv]") and not page.is_visible(".steps"), "live data: before the first frame of the car there is nothing to download")
+        page.context.close()
+    finally:
+        p.kill()
+        p.wait()
+
+
 def behavior(browser):
     errors = []
     page = open_page(browser, (1280, 800), errors)
@@ -265,7 +347,7 @@ def behavior(browser):
     for _ in range(40):
         page.keyboard.press("Tab")
         seen.append(page.evaluate("document.activeElement.id || document.activeElement.textContent.slice(0, 20)"))
-    want = ["demo-link", "live-link", "press", "back", "play", "next", "Obstacle", "Driver steps in", "What is real, and wha"[:20]]
+    want = ["demo-link", "live-link", "press", "back", "play", "next", "Obstacle", "Driver steps in", "Data", "What is real, and wha"[:20]]
     check(all(w in seen for w in want), "keyboard: Tab reaches every control", seen)
     page.set_viewport_size({"width": 375, "height": 812})
     page.click("#cases button:nth-child(2)")
@@ -378,6 +460,7 @@ def main():
                     continue
                 landing(browser, name, shots if name == "chromium" else None)
                 every_step(browser, name, shots if name == "chromium" else None)
+                data(browser, name)
                 if name != "webkit":  # the one of Playwright has no depth here: there the picture stays whole
                     picture(browser)
                 if name == "chromium":
@@ -392,6 +475,7 @@ def main():
             server.wait()
         browser = p.chromium.launch()
         live(browser)
+        recording(browser)
         browser.close()
     print(f"{len(failed)} failed" if failed else "all passed")
     return 1 if failed else 0
