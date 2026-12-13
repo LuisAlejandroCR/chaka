@@ -3,7 +3,7 @@
 fingers at once. The car is the real firmware on this computer (fake_remote.py). One PASS or FAIL per check.
 Differs from rehearse.py, which types what a phone would send: here the page itself is what is tested.
 
-Usage:  python tools/host/check_remote_page.py [--shots FOLDER] [--only chromium|webkit]
+Usage:  python tools/host/check_remote_page.py [--shots FOLDER] [--only chromium|webkit] [--port 8391]
 Needs Playwright with Chromium and WebKit. In Chromium the fingers are real touches; Playwright cannot do two touches in
 WebKit, so there they are pointer events. Neither is an iPhone: it has to be tried by hand too. Exit code 0 only if all passed.
 """
@@ -22,7 +22,7 @@ from playwright.sync_api import sync_playwright
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 LINUX = ["wsl", "-d", "Ubuntu-24.04", "--cd", ROOT, "-e"] if os.name == "nt" else []
-PORT, SIZE, SMALL = 8091, {"width": 844, "height": 390}, {"width": 667, "height": 331}
+PORT, SIZE, SMALL = 8391, {"width": 844, "height": 390}, {"width": 667, "height": 331}
 MOTORS = re.compile(r"^motors (.+), speed .*, now (-?\d+)/(-?\d+)")
 FINGERS = """
 window.fingers = {};
@@ -286,10 +286,13 @@ def drive(browser, name, shots):
 
 
 def main():
+    global PORT
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--shots")
     ap.add_argument("--only", choices=("chromium", "webkit"))
+    ap.add_argument("--port", type=int, default=PORT)
     a = ap.parse_args()
+    PORT = a.port
     size = os.path.getsize(os.path.join(ROOT, "firmware", "src", "test_bench", "remote.html"))
     print(f"{'PASS' if size < 40000 else 'FAIL'}  the page   {size} bytes, in one file")
     failed = size >= 40000
