@@ -410,6 +410,93 @@ static void a_loop_that_was_held_up_starts_nothing() {
   }
 }
 
+// What was sent to QNX since then: one GiveBack at least.
+static bool gave_since(size_t before) {
+  for (size_t i = before; i < sent.size(); ++i)
+    if (sent[i].car.driver == chaka::DriverRequest::GiveBack) return true;
+  return false;
+}
+
+// The finger on the brake at the press lifts, and its last message and the lift arrive in the same loop: it is still that finger.
+static void a_finger_that_lifts_in_a_burst_still_gives() {
+  for (const bool burst : {false, true}) {
+    in_gear('D');
+    phone_talks("c 0 0 1 1 1", 700);  // HOLD and a finger
+    says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+    turn();
+    const size_t before = sent.size();
+    phone("b", heard());
+    phone_talks("c 0 0 1 1 1", 300);
+    CHECK(manual.giving());
+    if (burst) {
+      phone("c 0 0 1 1 1", heard());
+      phone("c 0 0 1 0 1", heard());
+      turn();
+    }
+    bool set_off = false;
+    for (int ms = 0; ms < 3000; ++ms) {
+      if (ms % 200 == 0 && ms < 1500) says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+      if (ms % 200 == 0 && ms >= 1500) says(chaka::Takeover::Auto, chaka::TakeoverReason::PathClear);
+      if (clock_ms % 50 == 0) phone(ms < 1600 ? "c 0 0 1 0 1" : "c 0 0 0 0 1", heard());
+      turn();
+      set_off = set_off || turning;
+    }
+    CHECK(gave_since(before) && set_off);
+    typed = "laser 900\nultra 900\ndriver\n";
+    turn(1600);
+    phone_leaves();
+  }
+}
+
+// Given with HOLD, a STOP comes before AUTO, the brake is let go during the STOP and then QNX says AUTO by itself: the car is taken
+// back, because the brake has to stay until AUTO, and a STOP is not AUTO.
+static void a_stop_before_auto_still_needs_the_brake() {
+  in_gear('D');
+  phone_talks("c 0 0 1 0 1", 700);  // HOLD only
+  says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+  turn();
+  const size_t before = sent.size();
+  phone("b", heard());
+  turn();
+  CHECK(gave_since(before));
+  bool set_off = false, taken = false;
+  const char* talks = "c 0 0 1 0 1";
+  for (int ms = 0; ms < 3000; ++ms) {
+    if (ms == 250) typed = "laser 100\nultra 100\n";
+    if (ms == 800) typed = "laser 900\nultra 900\n";
+    if (ms % 100 == 0 && ms < 300) says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+    if (ms % 100 == 0 && ms >= 300 && ms < 1400) says(chaka::Takeover::Stop, chaka::TakeoverReason::Obstacle);
+    if (ms == 500) talks = "c 0 0 0 0 1";  // the window loses the focus: HOLD goes
+    if (ms % 100 == 0 && ms >= 1400) says(chaka::Takeover::Auto, chaka::TakeoverReason::PathClear);
+    if (clock_ms % 50 == 0) phone(talks, heard());
+    turn();
+    set_off = set_off || turning;
+    taken = taken || sent.back().car.driver == chaka::DriverRequest::Take;
+  }
+  CHECK(taken && !set_off);
+  typed = "driver\n";
+  turn(1600);
+  phone_leaves();
+}
+
+// After nobody took over, the button of the phone only answers, with no brake: nothing takes that answer back at once.
+static void the_answer_to_nobody_took_is_not_withdrawn() {
+  in_gear('D');
+  phone_talks("c 0 0 0 0 1", 700);
+  says(chaka::Takeover::Driver, chaka::TakeoverReason::NobodyTook);
+  turn();
+  const size_t before = sent.size();
+  phone("b", heard());
+  phone_talks("c 0 0 0 0 1", 300);
+  bool withdrawn = false;
+  for (size_t i = before; i < sent.size(); ++i)
+    withdrawn = withdrawn || sent[i].car.driver == chaka::DriverRequest::Take;
+  CHECK(gave_since(before) && !withdrawn);
+  typed = "driver\n";
+  turn(1600);
+  phone_leaves();
+}
+
 int main() {
   if (freopen("/dev/null", "w", stdout) == nullptr) return 2;  // what the car prints; the results go to stderr
   setup();
@@ -419,6 +506,9 @@ int main() {
   a_gear_with_the_throttle_pressed_is_refused();
   a_phone_that_left_gives_nothing();
   the_autopilot_gets_only_a_braked_car();
+  a_finger_that_lifts_in_a_burst_still_gives();
+  a_stop_before_auto_still_needs_the_brake();
+  the_answer_to_nobody_took_is_not_withdrawn();
   the_lever_goes_to_d_before_the_car_is_given();
   an_order_that_waited_is_an_old_one();
   a_loop_that_was_held_up_starts_nothing();
