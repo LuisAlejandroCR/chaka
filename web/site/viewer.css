@@ -1,0 +1,141 @@
+/* viewer.css: the layout of the viewer: the bar, the stage with the card, and the controls. Phone first: picture, what happens,
+   card, controls. From 760 px the stage is the whole 16:9 picture with the card on it, sized in --u (1 % of its width) so that
+   it looks the same on any screen. Colours, pills, the chain and the picture are in base.css. */
+.top { display: flex; align-items: center; justify-content: space-between; height: 57px; padding: 0 16px; border-bottom: 1px solid var(--rule); }
+.home { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; font-size: 1.125rem; letter-spacing: -.01em; text-decoration: none; }
+.home svg { width: 20px; height: 20px; fill: none; stroke: var(--soft); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.home:hover svg { stroke: var(--ink); }
+.modes, .modes a { position: relative; isolation: isolate; display: flex; align-items: center; justify-content: center; }
+.modes::before, .modes [aria-current]::before { content: ""; position: absolute; z-index: -1; inset: 3px 0; border: 1px solid var(--edge); border-radius: 99px; background: var(--panel); }
+.modes a { min-width: 72px; min-height: 44px; padding: 0 16px; color: var(--soft); font-size: .9375rem; text-decoration: none; }
+.modes a:hover { color: var(--ink); }
+.modes [aria-current] { color: var(--night); font-weight: 700; }
+.modes [aria-current]::before { inset: 6px 3px; border: 0; background: var(--ink); }
+.modes [aria-current]:hover { color: var(--night); }
+
+/* ---- the replay, on a phone ---- */
+.show { --limit: 25%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 0 16px 8px; max-width: 640px; margin: auto; }
+.stage { display: contents; }
+.scene { order: 1; }
+.badge { order: 2; }
+.now { order: 3; }
+.card { order: 4; }
+.transport { order: 5; }
+.cases { order: 6; }
+#data { order: 7; }
+.chain { order: 8; }
+.last { order: 9; }
+.nojs { order: 3; }
+
+.badge { justify-self: start; padding: 5px 12px; border: 1px solid var(--line); border-radius: 99px; background: color-mix(in srgb, var(--night) 80%, transparent); font-size: .875rem; }
+.scene { position: relative; height: min(60vw, 34svh, 420px); margin: 0 -16px; overflow: hidden; }
+.frame { position: absolute; left: -9%; bottom: 0; width: 165%; aspect-ratio: 16/9; transform: translateY(9%); }
+.light { background: radial-gradient(ellipse 34% 46% at 22% 66%, var(--tone), transparent 72%); mix-blend-mode: soft-light; opacity: .9; }
+.leader, .frame .lost { display: none; }  /* the chain says it */
+
+/* On a phone the button goes before the readings: it must be in sight when the replay waits for it. */
+.card { display: flex; flex-direction: column; padding: 18px 20px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
+.word { color: var(--tone); font-weight: 800; font-size: clamp(2.8rem, 20vw, 6.5rem); line-height: .95; letter-spacing: -.035em; }
+[data-tone="unsure"] .word { font-size: min((100vw - 76px) / 4.3, 5.5rem); line-height: calc(.95 * clamp(2.8rem, 20vw, 6.5rem)); }  /* as tall as the others */
+.cause { font-size: 1.25rem; margin-top: 4px; }
+.meters { order: 1; display: grid; gap: 12px; margin: 12px 0 4px; }
+.meter { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; }
+.meter dt { text-transform: uppercase; letter-spacing: .04em; color: var(--soft); }
+.meter dd { margin: 0; font-feature-settings: "tnum"; }
+.bar { grid-column: 1 / -1; position: relative; height: 10px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.bar i { position: absolute; inset: 0 auto 0 0; width: 75%; border-radius: 99px; background: var(--tone); }
+.bar::after { content: ""; position: absolute; inset: 0 auto; left: var(--limit); width: 2px; background: var(--light); }
+.missing .value { color: var(--unsure); }
+.missing .bar { background: repeating-linear-gradient(135deg, var(--line) 0 5px, transparent 5px 11px); }
+.press { margin-top: 14px; width: 100%; min-height: 52px; border: 1px solid var(--line); border-radius: 12px; background: var(--wash); font-weight: 700; font-size: 1.125rem; }
+.press[aria-disabled="true"] { color: var(--soft); font-weight: 500; cursor: default; }
+.your-turn .press { background: var(--driver-fill); border-color: var(--driver); color: var(--light); }
+.hint { margin-top: 8px; color: var(--soft); font-size: .875rem; min-height: 2.6em; line-height: 1.3; }
+.your-turn .hint { color: var(--ink); }
+
+.chain .lost span { color: var(--soft); text-decoration: line-through; text-decoration-thickness: 2px; }
+.chain em { margin-left: 6px; padding: 1px 8px; border: 1px dashed var(--unsure); border-radius: 7px; color: var(--unsure); font-style: normal; }
+
+.now { min-height: calc(21px + 3 * 1.575rem); }  /* three lines, so that the button does not jump from step to step */
+.segments { display: flex; gap: 5px; height: 3px; margin: 6px 0 12px; }
+.segments i { width: 22px; height: 3px; border-radius: 2px; background: var(--dim); }
+.segments .past { background: var(--mute); }
+.segments .here { background: var(--tone); }
+.what { font-size: 1.125rem; line-height: 1.4; }
+.transport { display: flex; gap: 10px; }
+.transport button, .cases button { min-height: 46px; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel); padding: 0 14px; }
+.transport button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 52px; }
+.transport #play { flex: 1; background: var(--ink); color: var(--night); font-weight: 700; white-space: nowrap; }
+.transport button:disabled { opacity: .4; cursor: default; }
+.transport svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+#play .i-play { fill: currentColor; }
+#play .i-pause, #play.on .i-play { display: none; }
+#play.on .i-pause { display: inline; }
+.cases { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cases button { display: flex; align-items: center; gap: 10px; text-align: left; line-height: 1.2; color: var(--bright); }
+.cases button:hover { border-color: var(--dim); }
+.cases svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--mute); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.cases button[aria-pressed="true"] { border-color: var(--bright); color: var(--light); }
+.cases [aria-pressed="true"] svg { stroke: var(--tone); }
+@media (max-width: 300px) { .cases { grid-template-columns: 1fr; } .transport { gap: 6px; } .transport #play { padding: 0 8px; } }
+.live .transport, .live .cases { display: none; }
+
+.notice svg { width: 44px; height: 44px; fill: none; stroke: var(--mute); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.last { color: var(--soft); font-size: .875rem; }
+.last a { display: inline-block; padding: 12px 0; }
+.last a:hover { color: var(--ink); }
+
+/* ---- the stage, from 760 px: the whole picture with the card on it ---- */
+@media (min-width: 760px) {
+  .show { --w: min(100vw, max(760px, (100svh - 250px) * 16 / 9)); --row: min(100vw, max(var(--w), 930px)); max-width: none; padding: 0; gap: 12px 24px; grid-template-columns: minmax(0, 1fr) auto; justify-content: center; }
+  .stage { grid-column: 1 / -1; display: block; position: relative; justify-self: center; width: var(--w); aspect-ratio: 16/9; overflow: hidden; container: stage / inline-size; --u: calc(var(--w) / 100); }
+  .scene { position: absolute; inset: 0; height: auto; margin: 0; max-height: none; }
+  .leader { display: inline; }
+  .show:has(.chain .lost) .leader polyline { stroke: var(--unsure); stroke-dasharray: 12 12; }
+  .frame { inset: 0; width: 100%; transform: none; }
+  .scene::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--night) 0, transparent 5%, transparent 92%, var(--night)), linear-gradient(0deg, var(--night) 0, transparent 12%); }
+  .badge { position: absolute; right: 2.6%; top: 4%; font-size: max(.875rem, 1 * var(--u)); }
+  .card { position: absolute; left: 62.5%; right: 2.6%; bottom: 8%; padding: calc(1.5 * var(--u)) calc(1.6 * var(--u)) calc(1 * var(--u)); border-radius: calc(1.3 * var(--u)); background: color-mix(in srgb, var(--panel) 92%, transparent); }
+  .word { font-size: calc(8.7 * var(--u)); line-height: .9; }
+  [data-tone="unsure"] .word { font-size: calc(7.5 * var(--u)); line-height: calc(7.83 * var(--u)); }
+  .cause { font-size: max(1.125rem, 1.75 * var(--u)); margin-top: .25em; }
+  .meters { order: 0; gap: calc(.9 * var(--u)); margin: calc(1.2 * var(--u)) 0 calc(1.3 * var(--u)); }
+  .meter dt, .meter dd { font-size: max(.9375rem, 1.2 * var(--u)); line-height: 1.2; }
+  .meter .bar { height: max(8px, .95 * var(--u)); }
+  .press { margin: 0; min-height: max(44px, 3.5 * var(--u)); font-size: max(1rem, 1.5 * var(--u)); }
+  .hint { font-size: max(.875rem, .95 * var(--u)); margin-top: .5em; }
+  .chain { position: absolute; right: 39.3%; bottom: 21.3%; flex-wrap: nowrap; font-size: max(.875rem, 1.2 * var(--u)); white-space: nowrap; padding: .3em .7em; border-radius: 10px; background: color-mix(in srgb, var(--night) 70%, transparent); }
+  .chain li { position: relative; }
+  .chain em { position: absolute; right: 0; bottom: calc(100% + .6em); margin: 0; background: color-mix(in srgb, var(--night) 80%, transparent); }
+  .now, .cases, .last { margin-left: calc((100vw - var(--row)) / 2 + var(--row) * .026); }
+  .transport, .cases { margin-right: calc((100vw - var(--row)) / 2 + var(--row) * .026); }
+  .now { min-height: 3.2em; grid-column: 1; }
+  .what { font-size: 1.25rem; }
+  .transport { grid-column: 2; align-self: center; }
+  .transport #play { min-width: 138px; }
+  .cases { grid-column: 1 / -1; display: flex; flex-wrap: wrap; }
+  .last { grid-column: 1 / -1; margin-top: -12px; }
+}
+@media (min-width: 760px) and (max-height: 820px) {
+  .cases { gap: 6px; }
+  .cases button { gap: 8px; padding: 0 10px; font-size: .9375rem; }
+  .cases svg { width: 22px; height: 22px; }
+}
+
+/* On a small stage the card leaves no room beside the car: the chain goes under it, without its line. */
+@container stage (max-width: 1039px) {
+  .leader { display: none; }
+  .chain { bottom: 10%; right: 38.5%; }
+}
+
+/* Movement only when the state changes, and none for who asked for none. */
+@media (prefers-reduced-motion: no-preference) {
+  .light { transition: opacity .35s ease-out; }
+  .bar i { transition: width .35s ease-out; }
+  .word, .press { transition: color .2s, background-color .2s; }
+}
+@media (forced-colors: active) {
+  .bar i { background: Highlight; forced-color-adjust: none; }
+  .press, .transport button, .cases button { border-color: ButtonText; }
+  .modes [aria-current] { text-decoration: underline; }
+}

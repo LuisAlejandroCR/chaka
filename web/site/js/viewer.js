@@ -1,0 +1,176 @@
+// viewer.js: the viewer. It draws the state and moves the replay, event by event; it waits at every press of the driver button,
+// because that is the rule it tells. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
+// reads. What each state says is in state.js, and the picture in scene.js.
+import { buildScene, el } from "./scene.js";
+import { allSteps, buttonAt, readState } from "./state.js";
+
+const $ = (id) => document.getElementById(id);
+const STEP_PAUSE = 4200;  // reading pace of the page, nothing measured
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const params = new URLSearchParams(location.search);
+const live = params.get("mode") === "live", here = ["localhost", "127.0.0.1"].includes(location.hostname);
+
+const getJson = async (path, options) => {
+  const r = await fetch(path, { cache: "no-cache", ...options });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+};
+
+// ---- the card ----
+
+let drawScene, limits = { stop: 300, range: 1200 };
+const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+
+function drawMeter(id, mm) {
+  const m = $(id);
+  m.classList.toggle("missing", mm === null);
+  m.classList.toggle("near", mm !== null && mm < limits.stop);
+  setText(m.querySelector(".value"), mm === null ? "no reading" : `${mm} mm`);
+  m.querySelector("i").style.width = `${mm === null ? 0 : Math.min(mm / limits.range, 1) * 100}%`;
+}
+
+function draw(step) {
+  const s = readState(step);
+  $("show").dataset.tone = s.tone;
+  drawScene(s, step.scene ?? "clear");
+  setText($("word"), s.word);
+  setText($("cause"), s.cause);
+  drawMeter("laser", s.laser);
+  drawMeter("sound", s.sound);
+  for (const li of $("chain").children) {
+    const tag = s.tags[li.dataset.node];
+    li.classList.toggle("lost", Boolean(tag));
+    li.classList.toggle("decides", li.dataset.node === "qnx" && s.answered);
+    li.querySelector("em")?.remove();
+    if (tag) li.append(Object.assign(document.createElement("em"), { textContent: tag }));
+  }
+  return s;
+}
+
+// ---- the replay ----
+
+let run, all, at = 0, timer = 0, playing = false;
+const isLast = () => at === all.length - 1;
+
+function render(say = true) {
+  const { c, s: place, step } = all[at], { title, steps } = run.cases[c], s = draw(step), b = buttonAt(step, steps[place + 1]);
+  setText($("press"), b.label);
+  $("press").setAttribute("aria-disabled", String(!b.ready));
+  $("show").classList.toggle("your-turn", b.ready);
+  setText($("hint"), b.ready ? "Your turn: you are the driver of this replay." : "");
+  setText($("count"), `${title}, step ${place + 1} of ${steps.length}`);
+  $("segments").replaceChildren(...steps.map((_, i) => {
+    const e = document.createElement("i");
+    e.className = i < place ? "past" : i === place ? "here" : "";
+    return e;
+  }));
+  setText($("what"), step.what);
+  $("back").disabled = at === 0;
+  $("next").disabled = isLast();
+  [...$("cases").children].forEach((e, i) => e.setAttribute("aria-pressed", String(i === c)));
+  if (say) $("live").textContent = `${step.what} ${s.word}: ${s.cause}.`;
+}
+
+function go(to) {
+  if (!all[to]) return;
+  at = to;
+  history.replaceState(null, "", `?mode=demo&step=${at + 1}`);
+  render();
+  plan();
+}
+
+// While it plays, the next step comes by itself, unless it is a press: a person has to do that one.
+function plan() {
+  clearTimeout(timer);
+  if (isLast()) playing = false;
+  if (playing && !all[at + 1].step.press) timer = setTimeout(go, STEP_PAUSE, at + 1);
+  $("play").classList.toggle("on", playing);
+  setText($("play-label"), playing ? "Pause" : isLast() ? "Play again" : "Play");
+}
+
+function stop() { playing = false; plan(); }
+
+function startReplay() {
+  all = allSteps(run);
+  at = Math.min(Math.max(parseInt(params.get("step")) || 1, 1), all.length) - 1;
+  limits = { stop: run.stop_mm, range: run.range_mm };
+  $("show").style.setProperty("--limit", `${run.stop_mm / run.range_mm * 100}%`);
+  setText($("source"), run.source.label);
+  $("cases").append(...run.cases.map((c, i) => {
+    const b = Object.assign(document.createElement("button"), { type: "button" });
+    const icon = el("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+    icon.append(el("use", { href: `#i-${c.id}` }));
+    b.append(icon, c.title);
+    b.dataset.tone = c.steps.map((s) => readState(s).tone).find((t) => t !== "auto");
+    b.addEventListener("click", () => go(all.findIndex((e) => e.c === i)));
+    return b;
+  }));
+  const move = (by) => { stop(); go(at + by); };
+  $("back").addEventListener("click", () => move(-1));
+  $("next").addEventListener("click", () => move(1));
+  $("play").addEventListener("click", () => {
+    if (playing) return stop();
+    playing = true;
+    if (isLast()) return go(0);
+    if (all[at + 1].step.press) $("press").focus();
+    else if (all[at].s > 0) return go(at + 1);
+    plan();
+  });
+  $("press").addEventListener("click", () => {
+    const b = buttonAt(all[at].step, all[at + 1]?.step);
+    if (b.ready) return go(at + 1);
+    setText($("hint"), b.why);
+    $("live").textContent = b.why;
+  });
+  $("show").addEventListener("keydown", (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "ArrowRight") move(1);
+    else if (e.key === "ArrowLeft") move(-1);
+  });
+  playing = !calm.matches && !params.has("step");
+  calm.addEventListener("change", () => { if (calm.matches) stop(); });
+  render(false);
+  plan();
+}
+
+// ---- live, on the computer that runs QNX ----
+
+async function watch() {
+  $("show").classList.add("live");
+  $("press").setAttribute("aria-disabled", "true");
+  setText($("press"), "Use the button on the car");
+  setText($("hint"), "This page only watches. It sends nothing to the car.");
+  setText($("count"), "Live from QNX");
+  let before = "";
+  for (;;) {
+    let step = { decision: null, lost: ["qnx"] };
+    let note = "The page gets no answer from the server on this computer.";
+    try {
+      const answer = await getJson("live.json", { signal: AbortSignal.timeout(1000) });  // an old AUTO must not stay
+      step = answer.step;
+      note = answer.note;
+      setText($("source"), answer.label);
+    } catch { setText($("source"), "Live: no connection"); }
+    const s = draw(step);
+    setText($("what"), note);
+    if (before !== s.word + s.cause) $("live").textContent = `${s.word}: ${s.cause}.`;
+    before = s.word + s.cause;
+    $("show").hidden = false;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+if (live) {
+  $("show").hidden = true;  // until there is an answer: what the HTML carries is the demo
+  $("demo-link").removeAttribute("aria-current");
+  $("live-link").setAttribute("aria-current", "page");
+}
+if (live && !here) $("away").hidden = false;
+else {
+  drawScene = buildScene($("frame"), await getJson("data/scene.json"));
+  if (live) watch();
+  else {
+    run = await getJson("data/run.json");
+    startReplay();
+  }
+}
