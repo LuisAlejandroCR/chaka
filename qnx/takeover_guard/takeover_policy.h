@@ -59,6 +59,7 @@ typedef struct {
     pilot_status_t last_pilot;
     bool driver_has_control;     // from the start, and after every DRIVER, until the driver gives it back
     bool give_back_spent;        // the car repeats a request in every frame: only its first GIVE_BACK is a press
+    uint64_t given_back_ms;      // when the driver gave the car back; it counts only while driver_has_control is false
     bool settling;               // nothing is wrong, but not yet for TAKEOVER_SETTLE_MS
     uint64_t settling_since_ms;
     bool agreeing;               // the two sensors, and since when they agree or disagree

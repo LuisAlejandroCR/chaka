@@ -66,7 +66,7 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | Bridge: the CAN bus as `/dev/chaka/can`, for any QNX program to read and write | Runs against a **simulated** gateway: 11 checks | `qnx/bridge/`, `tools/qemu/run_takeover_test.sh` (P1) |
 | Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER`, and the button that gives the car back | Runs against a **simulated** car: 60 checks | `qnx/takeover_guard/`, same script (P2) |
 | One process dies and the other lives; the box falls back to `UNSURE` | Runs against a **simulated** box: 14 checks | Same script (P3) |
-| The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 81 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
+| The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 82 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
 | Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 39 of 39 host tests | `firmware/`, `pio run`, `pio test -e native` |
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | Runs on the real boards with **typed distances**, no sensors yet: 48 checks, before the rule of the button; **pending** with it | `tools/host/rehearse.py` |
@@ -107,7 +107,8 @@ be adjusted with measurements.
 the button of the car: a fault that fixes itself never brings `AUTO` back. It is the same when the guard starts, and a
 restart of the car's board changes nothing. One press is enough, and it counts only once everything is fine: pressed
 during the fault it does nothing, not even later, and the next press counts as the first. A press that gave the car back
-is undone by another within a second. `STOP` needs no button: the obstacle goes away and `AUTO` returns.
+is undone by another within a second; the button needs half a second of rest between two. `STOP` needs no button: the
+obstacle goes away and `AUTO` returns.
 
 **A link can fail in one direction only.** If the car hears nothing from QNX for 0.6 s, it stops its wheels and asks for
 `DRIVER` by itself, because QNX may still hear the car and go on saying `AUTO`. From then on no `AUTO` moves the car

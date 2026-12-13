@@ -87,17 +87,21 @@ static bool settled(const takeover_policy_t *t, uint64_t now_ms) {
 bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now_ms) {
     if (!sign_of_life(&t->car, car->counter, now_ms)) return false;
     t->last_car = *car;
+    const bool pressed = car->driver == DRIVER_GIVE_BACK && !t->give_back_spent;
+    t->give_back_spent = car->driver == DRIVER_GIVE_BACK;
+    // Two quick presses are a driver who thought better of it. The car says TAKE for the second one, unless it has not
+    // heard yet that the first one could count; only here is that known for sure.
+    const bool undo = pressed && !t->driver_has_control && now_ms - t->given_back_ms < TAKEOVER_UNDO_MS;
     // Latched here and not in the car: a car that restarts says NONE, and that must not give the control back.
-    if (car->driver == DRIVER_TAKE) {
+    if (car->driver == DRIVER_TAKE || undo) {
         t->driver_has_control = true;
         // A STOP becomes DRIVER at once. A fault stays the reason until the button works again: the car relies on that.
         if (t->refused.decision != TAKEOVER_DRIVER) t->refused = answer(TAKEOVER_DRIVER, REASON_DRIVER_TOOK);
     }
-    const bool pressed = car->driver == DRIVER_GIVE_BACK && !t->give_back_spent;
-    t->give_back_spent = car->driver == DRIVER_GIVE_BACK;
-    if (pressed && t->driver_has_control && settled(t, now_ms) && judge(t, now_ms).reason == REASON_DRIVER_TOOK) {
+    if (pressed && !undo && t->driver_has_control && settled(t, now_ms) && judge(t, now_ms).reason == REASON_DRIVER_TOOK) {
         t->driver_has_control = false;
         t->refused = answer(TAKEOVER_DRIVER, REASON_DRIVER_TOOK);
+        t->given_back_ms = now_ms;
         t->settling_since_ms = now_ms;  // the autopilot still waits for a while of its own
     }
     takeover_decide(t, now_ms);

@@ -430,6 +430,35 @@ static void the_reason_says_when_a_press_counts() {
     CHECK(b.waits_for_the_button());
 }
 
+// The car may hear late that the button works again, and then it sends the second of two quick presses as one more
+// GIVE_BACK. QNX knows that the first one counted, so for QNX the second one undoes it.
+static void a_second_give_back_undoes_the_first() {
+    Bench b;
+    b.step(20);
+    b.press();                                          // 600 ms, and the next press begins
+    b.press();
+    CHECK(b.waits_for_the_button());
+    b.step(20);
+    CHECK(b.waits_for_the_button());
+    b.press();                                          // a third one gives the car back, however soon
+    CHECK(b.drives());
+    b.step(10);
+    b.press();                                          // not quick any more: nothing to undo, the autopilot has it
+    CHECK(b.drives());
+
+    b = Bench();
+    b.step(20);
+    b.car.driver = DRIVER_GIVE_BACK;
+    b.step(2);
+    b.pilot.confidence_pct = 40;                        // a fault undid it already, so the next press is a first one
+    b.step();
+    b.car.driver = DRIVER_NONE;
+    b.pilot.confidence_pct = 90;
+    b.step(6);
+    b.press();
+    CHECK(b.drives());
+}
+
 static void a_repeated_give_back_is_one_press() {
     Bench b;
     b.car.driver = DRIVER_GIVE_BACK;                    // the guard starts next to a car that already says it
@@ -754,6 +783,7 @@ int main() {
     a_press_during_the_fault_is_not_kept();
     a_press_in_the_same_frame_as_a_fault_does_not_count();
     the_reason_says_when_a_press_counts();
+    a_second_give_back_undoes_the_first();
     a_repeated_give_back_is_one_press();
     the_button_of_the_firmware_needs_one_press();
     decisions_that_do_not_arrive_need_the_button();
