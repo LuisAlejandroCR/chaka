@@ -292,7 +292,7 @@ static void test_sources() {
 
 static void test_one_press_is_always_enough() {
   DriverRequests r;
-  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, 0));                // a car that starts asks for nothing
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 0));                // a car that starts asks for nothing
   TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 1000));       // it starts with the driver in QNX
   TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, 3000));          // QNX says AUTO: the driver takes it
   TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 5000));
@@ -307,9 +307,9 @@ static void test_give_back_does_not_stay() {
     DriverRequests r;
     r.press(true, 1000);
     for (uint32_t t = 1000; t < 1000 + kGiveBackMs; t += 100)
-      TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.now(qnx_says_driver, t));
-    TEST_ASSERT_EQUAL(DriverRequest::None, r.now(qnx_says_driver, 1000 + kGiveBackMs));
-    TEST_ASSERT_EQUAL(DriverRequest::None, r.now(qnx_says_driver, 900));  // not even when the clock wraps around
+      TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.now(qnx_says_driver, false, t));
+    TEST_ASSERT_EQUAL(DriverRequest::None, r.now(qnx_says_driver, false, 1000 + kGiveBackMs));
+    TEST_ASSERT_EQUAL(DriverRequest::None, r.now(qnx_says_driver, false, 900));  // not even when the clock wraps around
   }
   TEST_ASSERT_GREATER_OR_EQUAL(300, kGiveBackMs);                        // three frames, for the ones that get lost
   TEST_ASSERT_LESS_OR_EQUAL(kButtonRestMs, kGiveBackMs + 200);           // and two without it before the next press
@@ -318,9 +318,20 @@ static void test_give_back_does_not_stay() {
 static void test_take_stays_until_qnx_says_driver() {
   DriverRequests r;
   r.press(false, 1000);
-  for (uint32_t t = 1000; t < 60000; t += 100) TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, t));
-  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, 60000));
-  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(false, 60100));           // done: it does not come back later
+  for (uint32_t t = 1000; t < 60000; t += 100) TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, false, t));
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 60000));
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(false, false, 60100));           // done: it does not come back later
+}
+
+// The car stopped hearing QNX, and QNX may not know: the car says it, until QNX answers DRIVER.
+static void test_lost_decisions_ask_for_the_driver() {
+  DriverRequests r;
+  for (uint32_t t = 0; t < 5000; t += 100) TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, true, t));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, false, 5000));     // even if the loss itself is over
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 5100));
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 7000));       // one press
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.now(true, false, 7000));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, true, 7100));      // lost in the middle of giving it back
 }
 
 static void test_press_needs_to_hold() {
@@ -412,6 +423,45 @@ static void test_motors_stop_on_silence() {
   TEST_ASSERT_EQUAL(Wheels::None, r.update(1000 + kMotorDecisionMs));
   TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());
   TEST_ASSERT_EQUAL(Wheels::None, r.update(1000));  // the clock wrapped around: the old AUTO does not come back
+}
+
+// The decisions stop and come back while QNX goes on saying AUTO, because it still hears the car.
+static void test_lost_decisions_need_the_driver() {
+  for (const bool noticed : {true, false}) {  // false: the late decision comes before anybody looked at the clock
+    MotorRule r = moving_car();
+    TEST_ASSERT_FALSE(r.decisions_lost());
+    if (noticed) {
+      TEST_ASSERT_EQUAL(Wheels::None, r.update(1000 + kMotorDecisionMs));
+      TEST_ASSERT_TRUE(r.decisions_lost());
+    }
+    for (uint32_t t = 1000 + kMotorDecisionMs; t < 5000; t += 200) {
+      r.decision(says(Takeover::Auto), t);
+      TEST_ASSERT_EQUAL(Wheels::None, r.update(t));
+      TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());  // an AUTO from before QNX knew: not believed
+      TEST_ASSERT_TRUE(r.decisions_lost());
+    }
+    r.decision(says(Takeover::Stop), 5000);
+    TEST_ASSERT_EQUAL(Wheels::None, r.update(5000));
+    TEST_ASSERT_TRUE(r.decisions_lost());
+    r.decision(says(Takeover::Driver), 5200);  // now it knows
+    TEST_ASSERT_FALSE(r.decisions_lost());
+    r.decision(says(Takeover::Auto), 5400);
+    TEST_ASSERT_EQUAL(Wheels::None, r.update(5400));
+    TEST_ASSERT_EQUAL(MotorState::WaitsForDriver, r.state());
+    r.driver(DriverRequest::GiveBack);
+    r.decision(says(Takeover::Auto), 5600);
+    TEST_ASSERT_EQUAL(Wheels::Both, r.update(5600));
+  }
+}
+
+static void test_one_press_at_power_on() {
+  MotorRule r;
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(60000));  // QNX takes its time to start: that is not a loss
+  TEST_ASSERT_FALSE(r.decisions_lost());
+  r.driver(DriverRequest::GiveBack);
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(90000));
+  r.decision(says(Takeover::Auto), 90000);
+  TEST_ASSERT_EQUAL(Wheels::Both, r.update(90000));
 }
 
 static void test_motors_need_a_living_sender() {
@@ -543,12 +593,15 @@ int main(int, char**) {
   RUN_TEST(test_one_press_is_always_enough);
   RUN_TEST(test_give_back_does_not_stay);
   RUN_TEST(test_take_stays_until_qnx_says_driver);
+  RUN_TEST(test_lost_decisions_ask_for_the_driver);
   RUN_TEST(test_press_needs_to_hold);
   RUN_TEST(test_loose_button_counts_once);
   RUN_TEST(test_motors_start_stopped);
   RUN_TEST(test_motors_wait_for_the_driver_after_a_reset);
   RUN_TEST(test_motors_stop_when_qnx_says_so);
   RUN_TEST(test_motors_stop_on_silence);
+  RUN_TEST(test_lost_decisions_need_the_driver);
+  RUN_TEST(test_one_press_at_power_on);
   RUN_TEST(test_motors_need_a_living_sender);
   RUN_TEST(test_driver_stops_the_motors_at_once);
   RUN_TEST(test_silenced_car_does_not_move);

@@ -34,6 +34,9 @@ const char* motor_state_name(MotorState s);
 // silenced, and the driver handed the car over since the board started. So a reset always stops the car, and it
 // stays stopped until a person presses the button: without that, the next AUTO would move it again by itself.
 //
+// It is the same when the decisions stop arriving after the first one, even if QNX noticed nothing and goes on saying
+// AUTO: the hand-over is forgotten, and no AUTO counts until QNX said DRIVER, which the car asks for (decisions_lost).
+//
 // The one exception is the wheel test: one side at a time with the wheels in the air, for kWheelTestMs. It exists
 // only until the first decision heard from QNX; from then on, and until the next reset, only the rule above counts.
 class MotorRule {
@@ -47,12 +50,16 @@ class MotorRule {
 
   Wheels update(uint32_t now_ms);  // call it all the time: what may turn right now
   MotorState state() const { return state_; }
+  bool decisions_lost() const { return lost_; }  // QNX has to hear it: see DriverRequests in car_inputs.h
 
  private:
+  void notice_loss(uint32_t now_ms);
+
   Freshness fresh_{kMotorDecisionMs};
   bool heard_ = false;  // any decision since the board started
   bool auto_ = false;
   bool handed_over_ = false;
+  bool lost_ = false;  // since the decisions stopped arriving, until QNX says DRIVER
   bool silenced_ = false;
   uint8_t counter_ = 0;
   Wheels test_ = Wheels::None;

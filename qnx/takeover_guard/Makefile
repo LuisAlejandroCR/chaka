@@ -4,7 +4,7 @@
 CORE := ../../firmware/lib/chaka_core
 PURE := takeover_policy.c takeover_frames.c ../bridge/can_text.c
 HDRS := takeover_policy.h takeover_frames.h takeover_limits.h ../bridge/can_text.h
-FIRMWARE := $(CORE)/takeover_frames.cpp $(CORE)/car_inputs.cpp
+FIRMWARE := $(CORE)/takeover_frames.cpp $(CORE)/car_inputs.cpp $(CORE)/motor_rule.cpp
 WARN := -Wall -Wextra
 
 all: build/takeover_guard

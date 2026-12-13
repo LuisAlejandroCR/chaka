@@ -65,7 +65,8 @@ DriverRequest DriverRequests::press(bool driver_has_it, uint32_t now_ms) {
   return asked_;
 }
 
-DriverRequest DriverRequests::now(bool qnx_says_driver, uint32_t now_ms) {
+DriverRequest DriverRequests::now(bool qnx_says_driver, bool decisions_lost, uint32_t now_ms) {
+  if (decisions_lost) asked_ = DriverRequest::Take;
   const bool done = asked_ == DriverRequest::Take ? qnx_says_driver : now_ms - since_ >= kGiveBackMs;
   if (done) asked_ = DriverRequest::None;
   return asked_;

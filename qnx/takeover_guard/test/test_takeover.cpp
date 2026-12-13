@@ -8,6 +8,7 @@
 #include "../takeover_frames.h"
 #include "../takeover_limits.h"
 #include "car_inputs.h"
+#include "motor_rule.h"
 #include "takeover_frames.h"
 
 static int failures = 0, checks = 0;
@@ -411,7 +412,8 @@ static void the_button_of_the_firmware_needs_one_press() {
         const auto run = [&](int steps, int losing = 0) {
             for (int i = 0; i < steps; i++) {
                 const bool qnx_says_driver = takeover_decide(&b.t, b.now).decision == TAKEOVER_DRIVER;
-                b.car.driver = static_cast<driver_request_t>(button.now(qnx_says_driver, static_cast<uint32_t>(b.now)));
+                b.car.driver =
+                    static_cast<driver_request_t>(button.now(qnx_says_driver, false, static_cast<uint32_t>(b.now)));
                 b.car_talks = i >= losing;
                 b.step();
             }
@@ -437,6 +439,57 @@ static void the_button_of_the_firmware_needs_one_press() {
         CHECK(b.waits_for_the_button());
         run(20);
         CHECK(b.waits_for_the_button());
+    }
+}
+
+// QNX hears the car, but the car does not hear QNX: the rule and the car together, as in firmware/src/test_bench.
+static void decisions_that_do_not_arrive_need_the_button() {
+    for (int deaf : {4, 5, 6, 8, 10, 15, 40}) {         // steps of 100 ms without a decision
+        Bench b = healthy();
+        chaka::DriverRequests button;
+        chaka::MotorRule wheels;
+        chaka::TakeoverDecision heard;
+        chaka::Freshness seen(chaka::kMotorDecisionMs);
+        chaka::Wheels turning = chaka::Wheels::None;
+        bool turned = false;
+        const auto run = [&](int steps, bool hears) {
+            for (int i = 0; i < steps; i++) {
+                b.step();
+                const uint32_t now = static_cast<uint32_t>(b.now);
+                if (hears) {
+                    heard.decision = static_cast<chaka::Takeover>(takeover_decide(&b.t, b.now).decision);
+                    heard.counter++;
+                    seen.seen(now);
+                    wheels.decision(heard, now);
+                }
+                turning = wheels.update(now);
+                turned |= turning != chaka::Wheels::None;
+                const bool driver = seen.alive(now) && heard.decision == chaka::Takeover::Driver;
+                b.car.driver = static_cast<driver_request_t>(button.now(driver, wheels.decisions_lost(), now));
+            }
+        };
+        const auto press = [&](bool qnx_says_driver) {
+            wheels.driver(button.press(qnx_says_driver, static_cast<uint32_t>(b.now)));
+        };
+        wheels.driver(chaka::DriverRequest::GiveBack);
+        run(5, true);
+        CHECK(b.drives() && turning == chaka::Wheels::Both);
+        run(deaf, false);
+        if (deaf < 5) {                                 // the next one comes in time: not a loss
+            run(5, true);
+            CHECK(b.drives() && turning == chaka::Wheels::Both);
+            continue;
+        }
+        if (deaf > 5) CHECK(turning == chaka::Wheels::None);
+        if (deaf == 10) press(false);                   // a press in the middle of the fault does not count
+        turned = false;
+        run(30, true);
+        CHECK(!turned);                                 // not even for the AUTO that was on its way
+        CHECK(b.waits_for_the_button());
+        CHECK(b.car.driver == DRIVER_NONE);             // the car asked, QNX heard it, and that is over
+        press(true);
+        run(10, true);
+        CHECK(b.drives() && turning == chaka::Wheels::Both);
     }
 }
 
@@ -636,6 +689,7 @@ int main() {
     a_press_during_the_fault_is_not_kept();
     a_repeated_give_back_is_one_press();
     the_button_of_the_firmware_needs_one_press();
+    decisions_that_do_not_arrive_need_the_button();
     a_fault_counts_when_the_next_frame_hides_it();
     an_obstacle_does_not_need_the_button();
     a_fault_during_a_stop_waits_for_the_button();

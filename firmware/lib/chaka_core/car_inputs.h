@@ -43,7 +43,8 @@ inline bool source_is_remembered(Source s) { return s != Source::Simulated; }
 uint8_t car_flags(const Distance& laser, const Distance& ultrasonic, Source s);
 
 // What CarStatus says the driver asks for. QNX keeps the control with the driver, not the car, so the car never insists:
-//   Take is repeated until QNX says DRIVER, and then it is done.
+//   Take is repeated until QNX says DRIVER, and then it is done. The car asks for it by itself when it stops hearing
+//   QNX: if QNX still hears the car, nobody else can tell it that its AUTO no longer arrives.
 //   GiveBack is repeated for kGiveBackMs, so a lost frame does not lose the press, and then it is over, obeyed or not.
 //   A GiveBack that stayed would look like a driver who hands the car over again after every fault.
 constexpr uint32_t kGiveBackMs = 300;
@@ -52,7 +53,8 @@ class DriverRequests {
  public:
   // A press asks for the opposite of who has the car now, whatever was asked before: one press is always enough.
   DriverRequest press(bool driver_has_it, uint32_t now_ms);
-  DriverRequest now(bool qnx_says_driver, uint32_t now_ms);  // for every frame
+  // For every frame. decisions_lost comes from MotorRule, and it ends when QNX says DRIVER.
+  DriverRequest now(bool qnx_says_driver, bool decisions_lost, uint32_t now_ms);
 
  private:
   DriverRequest asked_ = DriverRequest::None;
