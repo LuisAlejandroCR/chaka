@@ -27,6 +27,10 @@ Distance laser_distance(uint16_t raw_mm);
 // nobody is there; a pulse cut off by the wait (ended = false) means there was no echo in range.
 Distance ultrasonic_distance(bool started, bool ended, uint32_t pulse_us);
 
+// What is left of a reading taken at at_ms: after this long, a missing sensor. A stuck one must not look alive.
+constexpr uint32_t kReadingMaxAgeMs = 300;
+Distance still_valid(const Distance& d, uint32_t at_ms, uint32_t now_ms);
+
 // A distance typed on the serial port, for a rehearsal with no sensors and no knobs. It looks like a reading of a real
 // sensor: never farther than kFarMm. A negative number is not a distance.
 Distance typed_distance(int mm);
@@ -60,9 +64,11 @@ class DriverRequests {
   DriverRequest press(bool driver_has_it, bool qnx_can_obey, uint32_t now_ms);
   // For every frame. decisions_lost comes from MotorRule, and it ends when QNX says DRIVER.
   DriverRequest now(bool qnx_says_driver, bool decisions_lost, uint32_t now_ms);
+  bool by_itself() const { return by_itself_; }  // what now() said last is not a press: see kAsksByItself
 
  private:
   DriverRequest asked_ = DriverRequest::None;
+  bool by_itself_ = false;
   bool can_undo_ = false;  // the last press, at since_, gave the car back
   uint32_t since_ = 0;
 };

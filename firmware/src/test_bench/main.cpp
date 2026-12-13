@@ -82,11 +82,13 @@ void read_distances(uint32_t now) {
 }
 
 void send_car(uint32_t now) {
+  ++car.counter;
   car.laser_mm = laser.mm;
   car.ultrasonic_mm = ultrasonic.mm;
   car.flags = chaka::car_flags(laser, ultrasonic, source);
+  if (motor_rule.tells_obstacle(car.counter)) car.flags |= chaka::kObstacleCut;
   car.driver = driver_requests.now(qnx_says_driver(now), motor_rule.decisions_lost(), now);
-  ++car.counter;
+  if (driver_requests.by_itself()) car.flags |= chaka::kAsksByItself;
   send(chaka::pack(car));
 }
 
@@ -117,7 +119,7 @@ void press_driver_button(uint32_t now) {
   const bool wheels_wait =
       motor_rule.state() == chaka::MotorState::WaitsForDriver && decision.decision == chaka::Takeover::Auto;
   // A car that still rolls is never given back: that press is the late answer to the warning, or to whatever stopped it.
-  const bool rolling = motor_rule.state() == chaka::MotorState::SlowingDown;
+  const bool rolling = motor_rule.moving();
   const bool qnx_can_obey = wheels_wait || chaka::button_gives_back(decision);
   const chaka::DriverRequest asked =
       driver_requests.press((qnx_says_driver(now) && !rolling) || wheels_wait, qnx_can_obey, now);

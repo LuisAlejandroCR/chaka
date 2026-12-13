@@ -12,7 +12,6 @@
 namespace sensors {
 namespace {
 
-constexpr uint32_t kMaxAgeMs = 300;
 constexpr uint32_t kRetryMs = 1000;        // an absent laser is looked for again once per second
 constexpr uint32_t kEchoStartUs = 10000;   // the echo line must rise this soon after the trigger
 constexpr uint32_t kEchoMaxUs = 12000;     // about 2 m there and back
@@ -39,9 +38,7 @@ chaka::Distance load(const Latest& from, uint32_t now_ms) {
   portENTER_CRITICAL(&lock);
   const Latest l = from;
   portEXIT_CRITICAL(&lock);
-  // Signed: the task may have stored a reading a moment after now_ms was taken.
-  const int32_t age = static_cast<int32_t>(now_ms - l.at_ms);
-  return age < static_cast<int32_t>(kMaxAgeMs) ? l.distance : chaka::Distance{};
+  return chaka::still_valid(l.distance, l.at_ms, now_ms);
 }
 
 void read_laser() {

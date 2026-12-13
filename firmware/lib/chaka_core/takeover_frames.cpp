@@ -39,13 +39,13 @@ CanFrame pack(const PilotStatus& s) {
 }
 
 CanFrame pack(const TakeoverDecision& s) {
-  CanFrame f = make(kIdTakeoverDecision, 3);
+  CanFrame f = make(kIdTakeoverDecision, 5);
   f.data[0] = static_cast<uint8_t>(s.decision);
   f.data[1] = static_cast<uint8_t>(s.reason);
   f.data[2] = s.counter;
   if (s.decision == Takeover::TakeOver) f.data[3] = static_cast<uint8_t>((s.seconds_left & 0x7F) | (s.raised ? kRaised : 0));
   else if (s.decision == Takeover::Driver) f.data[3] = static_cast<uint8_t>(s.still_wrong);
-  if (f.data[3] != 0) f.dlc = 4;
+  f.data[4] = s.heard;
   return f;
 }
 
@@ -67,17 +67,17 @@ bool unpack(const CanFrame& f, PilotStatus& out) {
 }
 
 bool unpack(const CanFrame& f, TakeoverDecision& out) {
-  const bool longer = is(f, kIdTakeoverDecision, 4);
-  if ((!longer && !is(f, kIdTakeoverDecision, 3)) || f.data[0] > 3 || f.data[1] > 9) return false;
+  if (!is(f, kIdTakeoverDecision, 5) || f.data[0] > 3 || f.data[1] > 9) return false;
   TakeoverDecision d;
   d.decision = static_cast<Takeover>(f.data[0]);
   d.reason = static_cast<TakeoverReason>(f.data[1]);
   d.counter = f.data[2];
+  d.heard = f.data[4];
   if (d.decision == Takeover::TakeOver) {
-    d.seconds_left = longer ? f.data[3] & 0x7F : 0;
-    d.raised = longer && (f.data[3] & kRaised);
+    d.seconds_left = f.data[3] & 0x7F;
+    d.raised = (f.data[3] & kRaised) != 0;
     if (d.seconds_left == 0 || !is_fault(f.data[1])) return false;  // a warning with no end, or about nothing
-  } else if (longer) {
+  } else if (f.data[3] != 0) {
     if (d.decision != Takeover::Driver || !is_fault(f.data[3])) return false;
     d.still_wrong = static_cast<TakeoverReason>(f.data[3]);
   }
