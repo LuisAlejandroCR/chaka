@@ -416,6 +416,32 @@ static void an_obstacle_does_not_need_the_button() {
     CHECK(b.drives());
 }
 
+// The car had only braked, and then something broke: the obstacle going away does not make up for it.
+static void a_fault_during_a_stop_waits_for_the_button() {
+    const Fault faults[] = {
+        {REASON_SENSOR_MISSING, [](Bench &b, bool broken) { b.car.laser_valid = !broken; }},
+        {REASON_SENSOR_MISSING, [](Bench &b, bool broken) { b.car.ultrasonic_valid = !broken; }},
+        {REASON_CAR_SILENT, [](Bench &b, bool broken) { b.car_talks = !broken; }},
+    };
+    for (const Fault &f : faults) {
+        Bench b = healthy();
+        b.car.laser_mm = b.car.ultrasonic_mm = kNear;
+        b.step(10);
+        CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+        f.set(b, true);
+        b.step(5);
+        CHECK(b.says(TAKEOVER_DRIVER, f.reason));
+        f.set(b, false);                                // fixed with the obstacle still there
+        b.step(20);
+        CHECK(b.waits_for_the_button());
+        b.car.laser_mm = b.car.ultrasonic_mm = kFar;
+        b.step(20);
+        CHECK(b.waits_for_the_button());
+        b.press();
+        CHECK(b.drives());
+    }
+}
+
 static void autopilot_returns_only_when_things_settle() {
     Bench b = healthy();
     for (int i = 0; i < 10; i++) {                      // a reading that flickers never gives the car back
@@ -511,6 +537,7 @@ int main() {
     a_repeated_give_back_is_one_press();
     the_button_of_the_firmware_needs_one_press();
     an_obstacle_does_not_need_the_button();
+    a_fault_during_a_stop_waits_for_the_button();
     autopilot_returns_only_when_things_settle();
     reads_the_frames_of_the_firmware();
     firmware_reads_the_decision();
