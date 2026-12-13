@@ -64,9 +64,9 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | QNX 8.0 guest in QEMU, inside WSL2 | Runs | `tools/qemu/boot_qnx.sh` |
 | Network link out of the QNX guest | Runs: 5 of 5 lines echoed by the WSL2 host | `qnx/echo_client/`, `tools/qemu/run_echo_test.sh` |
 | Bridge: the CAN bus as `/dev/chaka/can`, for any QNX program to read and write | Runs against a **simulated** gateway: 11 checks | `qnx/bridge/`, `tools/qemu/run_takeover_test.sh` (P1) |
-| Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER` | Runs against a **simulated** car: 20 checks | `qnx/takeover_guard/`, same script (P2) |
-| One process dies and the other lives; the box falls back to `UNSURE` | Runs against a **simulated** box: 9 checks | Same script (P3) |
-| The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 48 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
+| Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER`, and the button that gives the car back | Runs against a **simulated** car: 36 checks | `qnx/takeover_guard/`, same script (P2) |
+| One process dies and the other lives; the box falls back to `UNSURE` | Runs against a **simulated** box: 14 checks | Same script (P3) |
+| The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 60 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
 | Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 31 of 31 host tests | `firmware/`, `pio run`, `pio test -e native` |
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | Runs on the real boards with **typed distances**, no sensors yet: the same 48 checks | `tools/host/rehearse.py` |
@@ -99,11 +99,14 @@ be adjusted with measurements.
 
 | Answer | When |
 |---|---|
-| `AUTO` | Car and autopilot talk, both sensors answer and agree, the autopilot is confident, the way is clear, and all of it held for a while |
-| `STOP` | Both sensors see an obstacle close, whatever the autopilot says |
+| `AUTO` | Car and autopilot talk, both sensors answer and agree, the autopilot is confident, the way is clear, all of it held for a while, and the driver handed the car over |
+| `STOP` | Both sensors see an obstacle close, whatever the autopilot says; or only one of them does, for half a second at most |
 | `DRIVER` | The driver took the control, the sensors disagree, one is missing, the autopilot is unsure, or someone went silent |
 
-`DRIVER` by button stays until the driver gives the control back, even if the car's board restarts.
+**A person gives the car back.** Once the answer is `DRIVER`, for any reason, it stays `DRIVER` until the driver presses
+the button of the car: a fault that fixes itself never brings `AUTO` back. It is the same when the guard starts, and a
+restart of the car's board changes nothing. One press is enough, and it counts only once everything is fine: pressed
+during the fault it does nothing, not even later. `STOP` needs no button: the obstacle goes away and `AUTO` returns.
 
 ### The second example: a battery charge guard
 
