@@ -189,6 +189,7 @@ void set_spi_mhz(int) {}
 void set_drive(int) {}
 void set_hold(bool) {}
 void replay_intro() {}
+int intro_frame() { return -1; }
 Stats take_stats() { return {}; }
 }  // namespace screen_task
 
@@ -196,9 +197,12 @@ namespace speaker {
 void pins_low() {}
 bool begin() { return true; }
 void tone(chaka::Announce, bool) {}
+void play(chaka::Sound, bool) {}
 void say(chaka::Announce) {}
+void speak(chaka::Phrase) {}
 void set_muted(bool) {}
 void set_tail(int) {}
+void set_volume(int) {}
 }  // namespace speaker
 #else
 namespace sensors {
