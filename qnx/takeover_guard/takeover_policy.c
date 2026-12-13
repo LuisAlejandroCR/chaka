@@ -81,7 +81,7 @@ static road_t look(takeover_policy_t *t, uint64_t now_ms) {
     const unsigned nearest = laser < ultrasonic ? laser : ultrasonic;
     const unsigned farthest = laser < ultrasonic ? ultrasonic : laser;
     // As close as the nearest one says: 290 and 310 mm is an obstacle, not a clear path.
-    road_t r = {.near = nearest < TAKEOVER_STOP_MM};
+    road_t r = {.near = nearest < TAKEOVER_STOP_MM || car->obstacle_cut};
     if (!car->laser_valid || !car->ultrasonic_valid) {
         r.fault = REASON_SENSOR_MISSING;
         return r;
@@ -145,8 +145,9 @@ bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now
     const road_t r = look(t, now_ms);
     // Latched here and not in the car: a car that restarts says NONE, and that must not give the control back.
     if (takes) {
-        const bool answered = t->warning || t->ended != REASON_NONE;
-        driver_takes(t, answered ? REASON_DRIVER_TOOK : REASON_NONE);
+        const bool warned = t->warning || t->ended != REASON_NONE;
+        const bool answered = !car->asks_by_itself || t->ended == REASON_DRIVER_TOOK;
+        driver_takes(t, !warned ? REASON_NONE : answered ? REASON_DRIVER_TOOK : REASON_NOBODY_TOOK);
         // A STOP becomes DRIVER at once. A fault stays the reason until the button works again: the car relies on that.
         if (t->refused.decision != TAKEOVER_DRIVER) t->refused = answer(TAKEOVER_DRIVER, REASON_DRIVER_TOOK);
     } else if (pressed && t->driver_has_control) {
@@ -179,7 +180,7 @@ static takeover_verdict_t driver_answer(takeover_policy_t *t, const road_t *r, u
     return told;
 }
 
-takeover_verdict_t takeover_decide(takeover_policy_t *t, uint64_t now_ms) {
+static takeover_verdict_t decide(takeover_policy_t *t, uint64_t now_ms) {
     const road_t r = look(t, now_ms);
     if (r.near) t->driving = false;
     if (!t->driver_has_control && (r.fault != REASON_NONE || t->warning)) warn_or_take(t, &r, now_ms);
@@ -201,6 +202,12 @@ takeover_verdict_t takeover_decide(takeover_policy_t *t, uint64_t now_ms) {
     if (!settled(t, now_ms)) return t->refused;
     t->driving = true;
     return answer(TAKEOVER_AUTO, REASON_PATH_CLEAR);
+}
+
+takeover_verdict_t takeover_decide(takeover_policy_t *t, uint64_t now_ms) {
+    takeover_verdict_t v = decide(t, now_ms);
+    v.heard = t->car.counter;
+    return v;
 }
 
 const char *takeover_decision_name(takeover_decision_t d) {
