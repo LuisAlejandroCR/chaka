@@ -42,8 +42,8 @@ class AnnounceDebounce {
 };
 
 // The tone that repeats. Warn: TAKE OVER. Harder: the same, after a few seconds without an answer; QNX says when. Insist:
-// the autopilot no longer has the car and nobody has answered.
-enum class Alarm : uint8_t { Quiet = 0, Warn = 1, Harder = 2, Insist = 3 };
+// the autopilot no longer has the car and nobody has answered. Lost: the same, because a link is gone: QNX, the Wi-Fi or the CAN.
+enum class Alarm : uint8_t { Quiet = 0, Warn = 1, Harder = 2, Insist = 3, Lost = 4 };
 
 const char* alarm_name(Alarm a);
 
@@ -79,9 +79,11 @@ constexpr uint32_t kAlarmApartMs = 600;  // a new alarm does not wait for its tu
 class AlarmBeat {
  public:
   bool due(Alarm a, uint32_t now_ms);  // true: play it now
+  bool first() const { return first_; }  // the last one that was due is the first of its alarm: the phrase follows it
 
  private:
   Alarm sounded_ = Alarm::Quiet;
+  bool first_ = false;
   uint32_t at_ms_ = 0;
 };
 
