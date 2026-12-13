@@ -65,6 +65,10 @@ bool unpack(const CanFrame& f, CarStatus& out);
 bool unpack(const CanFrame& f, PilotStatus& out);
 bool unpack(const CanFrame& f, TakeoverDecision& out);
 
+// Whether the box may show a decision that could not go out on the bus. AUTO only counts if the car can hear it;
+// DRIVER and STOP are true either way, because a car that hears nothing stops.
+bool shows_undelivered(const TakeoverDecision& d);
+
 const char* takeover_name(Takeover d);
 const char* takeover_reason_name(TakeoverReason r);
 

@@ -228,6 +228,17 @@ static void test_car_status_layout() {
   TEST_ASSERT_EQUAL(DriverRequest::Take, o.driver);
 }
 
+// With the CAN cable out, the box said UNSURE while QNX was saying DRIVER.
+static void test_undelivered_auto_is_not_shown() {
+  TakeoverDecision d;
+  d.decision = Takeover::Driver;
+  TEST_ASSERT_TRUE(shows_undelivered(d));
+  d.decision = Takeover::Stop;
+  TEST_ASSERT_TRUE(shows_undelivered(d));
+  d.decision = Takeover::Auto;
+  TEST_ASSERT_FALSE(shows_undelivered(d));
+}
+
 static void test_takeover_frames_refuse_bad_input() {
   TakeoverDecision d;
   d.decision = Takeover::Auto;
@@ -823,6 +834,7 @@ int main(int, char**) {
   RUN_TEST(test_announce_state);
   RUN_TEST(test_car_status_layout);
   RUN_TEST(test_takeover_frames_refuse_bad_input);
+  RUN_TEST(test_undelivered_auto_is_not_shown);
   RUN_TEST(test_knobs);
   RUN_TEST(test_sensor_readings);
   RUN_TEST(test_driver_button);

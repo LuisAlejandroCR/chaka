@@ -27,7 +27,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.8.5";
+constexpr char kFirmware[] = "chaka-gateway/0.8.6";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
@@ -38,6 +38,7 @@ constexpr uint32_t kAnnounceHoldMs = 300;     // a state must hold this long bef
 ScreenModel model;
 WiFiUDP udp;
 bool udp_open = false;
+bool wifi_off = false;  // "wifi off" on the serial port: out of the network until "wifi on" or a reset
 
 IPAddress peer_ip;
 uint16_t peer_port = 0;
@@ -142,13 +143,16 @@ void poll_udp(uint32_t now) {
     }
     qnx.seen(now);
     if (msg.type == chaka::MsgType::CanTx) {
-      if (canbus::send(msg.frame, 5)) {
+      const bool sent = canbus::send(msg.frame, 5);
+      if (sent) {
         ++tx_frames;
         if (echo_frames) print_frame("tx", msg.frame);
-        note_frame(msg.frame, now);  // our own frames do not come back from the bus in normal mode
       } else {
         ++dropped;
       }
+      chaka::TakeoverDecision w;
+      if (sent || (chaka::unpack(msg.frame, w) && chaka::shows_undelivered(w)))
+        note_frame(msg.frame, now);  // our own frames do not come back from the bus in normal mode
     }
   }
 }
@@ -198,7 +202,7 @@ void service_wifi(uint32_t now) {
     udp_open = false;
     Serial.println("wifi: lost");
   }
-  if (!up && now - last_wifi_try_ms > 10000) {
+  if (!up && !wifi_off && now - last_wifi_try_ms > 10000) {
     last_wifi_try_ms = now;
     WiFi.disconnect();
     WiFi.begin(WIFI_SSID, WIFI_PASS);
@@ -291,10 +295,17 @@ void handle_serial() {
     } else if (sscanf(line, "mute %d", &v) == 1) {
       speaker::set_muted(v != 0);
       Serial.printf("mute %d (tones only; the button still speaks)\n", v != 0);
+    } else if (strcmp(line, "wifi off") == 0) {
+      wifi_off = true;
+      WiFi.disconnect();
+      Serial.println("ok wifi off");
+    } else if (strcmp(line, "wifi on") == 0) {
+      wifi_off = false;  // service_wifi() connects again, as after any other loss
+      Serial.println("ok wifi on");
     } else if (strcmp(line, "ip") == 0) {
       Serial.printf("ip %s port %u wifi %s\n", model.ip, kUdpPort, model.wifi_up ? "up" : "down");
     } else {
-      Serial.println("commands: dump | ip | demo <0-8> | say | cue <0-6> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1> | spi <5-80> | drive <0-3> | hold <0|1> | tail <96-3000> | intro");
+      Serial.println("commands: dump | ip | wifi <on|off> | demo <0-8> | say | cue <0-6> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1> | spi <5-80> | drive <0-3> | hold <0|1> | tail <96-3000> | intro");
     }
   }
 }
