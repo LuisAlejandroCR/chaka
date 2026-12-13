@@ -70,11 +70,14 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
   if (near_) release_first_ = true;
   else if (heard_ && c_.throttle == 0 && c_.cuts_seen == cuts_) release_first_ = false;
   const bool closed = gear_ == Gear::D && !autopilot_has_it_ && release_first_;
-  const bool pressed = c_.throttle != 0 && (gear_ == Gear::D || gear_ == Gear::R) && !autopilot_has_it_;
+  const bool pressed =
+      c_.throttle != 0 && (gear_ == Gear::D || gear_ == Gear::R) && !autopilot_has_it_ && !autopilot.silenced();
 
   Turning out;
-  if (c_.brake || autopilot.silenced()) {
+  if (c_.brake || (autopilot.silenced() && !own.any())) {
     autopilot.yield();
+    autopilot.update(now_ms);  // what it says of itself after the cut
+    state_ = autopilot.state();
     power_ = 0;
   } else if (closed) {
     autopilot.yield();

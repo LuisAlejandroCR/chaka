@@ -228,7 +228,10 @@ void test_row_5_a_hand_on_the_controls_takes_the_car() {
       TEST_ASSERT_EQUAL_INT(0, c.takes);
       TEST_ASSERT_EQUAL(Gear::D, c.manual.gear());  // the lever went to D by itself
       c.phone = hand;
-      c.run(50);
+      for (int ms = 0; ms < 50; ++ms) {
+        c.step();
+        if (hand.brake) TEST_ASSERT_NOT_EQUAL(MotorState::SlowingDown, c.manual.state());  // at once, and it says so
+      }
       TEST_ASSERT_EQUAL_INT(1, c.takes);
       if (hand.brake) TEST_ASSERT_TRUE(c.still());
       c.run(250);  // QNX heard it
@@ -467,6 +470,16 @@ void test_a_silenced_car_does_not_move_by_hand() {
   TEST_ASSERT_TRUE(c.still() && c.wheels.held);
   c.run(1000);
   TEST_ASSERT_TRUE(c.still());
+
+  HandCar own;  // the autopilot stops gently when the car goes silent, also with a phone connected
+  own.drive_alone();
+  own.autopilot.silence(true);
+  own.run(700);
+  TEST_ASSERT_EQUAL(MotorState::SlowingDown, own.manual.state());
+  TEST_ASSERT_INT_WITHIN(3, kSpeedStartPct / 2, own.wheels.left);
+  own.phone.throttle = 100;  // and a throttle does not bring it back
+  own.run(1000);
+  TEST_ASSERT_TRUE(own.still());
 }
 
 void test_phone_messages() {
