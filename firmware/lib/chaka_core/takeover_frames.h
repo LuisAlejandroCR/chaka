@@ -20,6 +20,9 @@ constexpr uint8_t kFromSensors = 0x04;  // real sensors; clear means the test kn
 // The car cut its wheels for an obstacle and no decision has shown yet that QNX heard of it. It repeats in every frame
 // until then, so an obstacle that came and went between two frames, or in a lost one, is not missed (see MotorRule).
 constexpr uint8_t kObstacleCut = 0x08;
+// The car asks for the driver by itself, because it lost the decisions: it is not the answer of a person to a warning.
+// A guard that does not know this bit takes it for a press, and a car that does not send it is always a person.
+constexpr uint8_t kAsksByItself = 0x10;
 
 // What the driver last asked for. It repeats in several frames, so a lost one loses nothing (DriverRequests in
 // car_inputs.h); None after a reset changes nothing, so a car that restarts never hands the control back by accident.

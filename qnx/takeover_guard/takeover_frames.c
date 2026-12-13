@@ -5,6 +5,7 @@
 #define LASER_VALID 0x01u
 #define ULTRASONIC_VALID 0x02u
 #define OBSTACLE_CUT 0x08u
+#define ASKS_BY_ITSELF 0x10u
 #define RAISED 0x80u
 
 static bool is(const can_frame_t *f, uint32_t id, uint8_t dlc) {
@@ -20,6 +21,7 @@ bool takeover_read_car(const can_frame_t *f, car_status_t *out) {
     out->driver = (driver_request_t)f->data[5];
     out->counter = f->data[6];
     out->obstacle_cut = (f->data[4] & OBSTACLE_CUT) != 0;
+    out->asks_by_itself = (f->data[4] & ASKS_BY_ITSELF) != 0;
     return true;
 }
 

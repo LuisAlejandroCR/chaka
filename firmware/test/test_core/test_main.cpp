@@ -431,6 +431,28 @@ static void test_lost_decisions_ask_for_the_driver() {
   TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, true, 7100));      // lost in the middle of giving it back
 }
 
+// QNX has to know whether a person asked: the car alone never answers a warning.
+static void test_a_press_is_told_from_a_loss() {
+  DriverRequests r;
+  r.now(false, false, 0);
+  TEST_ASSERT_FALSE(r.by_itself());
+  r.now(false, true, 100);
+  TEST_ASSERT_TRUE(r.by_itself());
+  r.now(false, false, 200);                   // the loss is over, and QNX has not said DRIVER yet
+  TEST_ASSERT_TRUE(r.by_itself());
+  r.press(false, false, 300);                 // and now somebody is there
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, true, 300));
+  TEST_ASSERT_FALSE(r.by_itself());
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 5000));
+  r.now(false, true, 6000);                   // a later loss is not that person any more
+  TEST_ASSERT_TRUE(r.by_itself());
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 7000));
+  TEST_ASSERT_FALSE(r.by_itself());
+  r.press(false, false, 8000);                // a press, and the loss in the middle of it
+  r.now(false, true, 8100);
+  TEST_ASSERT_FALSE(r.by_itself());
+}
+
 static void test_press_needs_to_hold() {
   PressDetector b;
   TEST_ASSERT_FALSE(b.pressed(false, 0));
@@ -1480,6 +1502,7 @@ int main(int, char**) {
   RUN_TEST(test_second_press_takes_the_car_again);
   RUN_TEST(test_a_press_qnx_could_not_obey_is_not_undone);
   RUN_TEST(test_lost_decisions_ask_for_the_driver);
+  RUN_TEST(test_a_press_is_told_from_a_loss);
   RUN_TEST(test_press_needs_to_hold);
   RUN_TEST(test_loose_button_counts_once);
   RUN_TEST(test_motors_start_stopped);

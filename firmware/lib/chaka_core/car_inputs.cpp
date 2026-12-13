@@ -62,16 +62,17 @@ uint8_t car_flags(const Distance& laser, const Distance& ultrasonic, Source s) {
 DriverRequest DriverRequests::press(bool driver_has_it, bool qnx_can_obey, uint32_t now_ms) {
   const bool undo = can_undo_ && now_ms - since_ < kUndoMs;
   asked_ = driver_has_it && !undo ? DriverRequest::GiveBack : DriverRequest::Take;
+  by_itself_ = false;
   can_undo_ = asked_ == DriverRequest::GiveBack && qnx_can_obey;
   since_ = now_ms;
   return asked_;
 }
 
 DriverRequest DriverRequests::now(bool qnx_says_driver, bool decisions_lost, uint32_t now_ms) {
-  if (decisions_lost) asked_ = DriverRequest::Take;
+  if (decisions_lost && asked_ != DriverRequest::Take) asked_ = DriverRequest::Take, by_itself_ = true;
   const uint32_t asked_ms = now_ms - since_;
   const bool done = asked_ == DriverRequest::Take ? qnx_says_driver && asked_ms >= kUndoMs : asked_ms >= kGiveBackMs;
-  if (done) asked_ = DriverRequest::None;
+  if (done) asked_ = DriverRequest::None, by_itself_ = false;
   return asked_;
 }
 

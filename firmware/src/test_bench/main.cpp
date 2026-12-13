@@ -88,6 +88,7 @@ void send_car(uint32_t now) {
   car.flags = chaka::car_flags(laser, ultrasonic, source);
   if (motor_rule.tells_obstacle(car.counter)) car.flags |= chaka::kObstacleCut;
   car.driver = driver_requests.now(qnx_says_driver(now), motor_rule.decisions_lost(), now);
+  if (driver_requests.by_itself()) car.flags |= chaka::kAsksByItself;
   send(chaka::pack(car));
 }
 

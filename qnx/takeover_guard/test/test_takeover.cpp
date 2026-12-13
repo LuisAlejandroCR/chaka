@@ -29,7 +29,7 @@ constexpr uint16_t kFar = 900, kNear = TAKEOVER_STOP_MM - 100;
 struct Bench {
     takeover_policy_t t;
     uint64_t now = 100000;
-    car_status_t car{kFar, kFar, true, true, DRIVER_NONE, 0, false};
+    car_status_t car{kFar, kFar, true, true, DRIVER_NONE, 0, false, false};
     pilot_status_t pilot{90, 0};
     bool car_talks = true, pilot_talks = true;
 
@@ -832,6 +832,39 @@ static void a_late_press_still_answers() {
     CHECK(b.waits_for_the_button());
 }
 
+// The car asks for the driver when it loses the decisions. It gets the car, but nobody answered: the box goes on calling.
+static void a_lost_link_is_not_an_answer() {
+    for (const bool during : {true, false}) {
+        Bench b = healthy();
+        b.pilot.confidence_pct = 40;
+        b.step(during ? 20 : 1 + kWarnSteps);
+        CHECK(during ? b.warns(REASON_LOW_CONFIDENCE) : b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK));
+        b.car.asks_by_itself = true;
+        b.take();
+        b.car.asks_by_itself = false;
+        for (int i = 0; i < 2 * kWarnSteps; i++) {
+            CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK) && b.now_says().still_wrong == REASON_LOW_CONFIDENCE);
+            b.step();
+        }
+        b.take();                                       // now somebody is there
+        CHECK(b.says(TAKEOVER_DRIVER, REASON_DRIVER_TOOK));
+        b.car.asks_by_itself = true;                    // and a link lost after that does not call again
+        b.take();
+        b.car.asks_by_itself = false;
+        CHECK(b.says(TAKEOVER_DRIVER, REASON_DRIVER_TOOK));
+        b.pilot.confidence_pct = 90;
+        b.step(6);
+        CHECK(b.waits_for_the_button());
+        b.press();
+        CHECK(b.drives());
+    }
+    Bench b = healthy();                                // with no warning it is as a press: DRIVER, and the button
+    b.car.asks_by_itself = true;
+    b.take();
+    b.step(20);
+    CHECK(b.waits_for_the_button());
+}
+
 static void a_fixed_fault_does_not_cancel_the_warning() {
     for (const Fault &f : kFaults) {
         if (!warned_about(f)) continue;
@@ -1051,11 +1084,13 @@ static void reads_the_frames_of_the_firmware() {
     CHECK(takeover_read_car(&f, &car));
     CHECK(car.laser_mm == 0x1234 && car.ultrasonic_mm == 0xABCD && car.laser_valid && !car.ultrasonic_valid);
     CHECK(car.driver == DRIVER_GIVE_BACK && car.counter == 77);
-    CHECK(!car.obstacle_cut);
+    CHECK(!car.obstacle_cut && !car.asks_by_itself);
     f.data[4] = chaka::kUltrasonicValid | chaka::kFromSensors;
     CHECK(takeover_read_car(&f, &car) && !car.laser_valid && car.ultrasonic_valid && !car.obstacle_cut);
     f.data[4] = chaka::kObstacleCut;
-    CHECK(takeover_read_car(&f, &car) && !car.laser_valid && !car.ultrasonic_valid && car.obstacle_cut);
+    CHECK(takeover_read_car(&f, &car) && !car.laser_valid && !car.ultrasonic_valid && car.obstacle_cut && !car.asks_by_itself);
+    f.data[4] = chaka::kAsksByItself;
+    CHECK(takeover_read_car(&f, &car) && !car.obstacle_cut && car.asks_by_itself);
     f.data[5] = 3;
     CHECK(!takeover_read_car(&f, &car));
     f.data[5] = 0;
@@ -1127,6 +1162,7 @@ int main() {
     the_warning_lasts_ten_seconds();
     a_press_answers_the_warning();
     a_late_press_still_answers();
+    a_lost_link_is_not_an_answer();
     a_fixed_fault_does_not_cancel_the_warning();
     an_obstacle_ends_the_warning();
     only_sensors_that_answer_see_the_obstacle();

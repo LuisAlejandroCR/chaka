@@ -39,6 +39,7 @@ typedef struct {
     driver_request_t driver;
     uint8_t counter;
     bool obstacle_cut;  // it cut its wheels for an obstacle that may not be in these distances any more
+    bool asks_by_itself;  // its TAKE is not a press: the car lost the decisions
 } car_status_t;
 
 typedef struct {
@@ -88,6 +89,7 @@ void takeover_init(takeover_policy_t *t);
 // Each frame is judged as it arrives: a fault counts even if the next frame, in the same read, is fine again.
 // A GIVE_BACK counts once, and only while the answer is DRIVER with nothing wrong: with a fault still there, or just gone,
 // it gives nothing back, now or later. During a warning any press takes the car.
+// A TAKE that the car asks by itself takes the car too, but it answers nothing: the warning ends in NOBODY_TOOK.
 bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now_ms);
 bool takeover_on_pilot(takeover_policy_t *t, const pilot_status_t *pilot, uint64_t now_ms);
 

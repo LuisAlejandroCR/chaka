@@ -60,9 +60,11 @@ class DriverRequests {
   DriverRequest press(bool driver_has_it, bool qnx_can_obey, uint32_t now_ms);
   // For every frame. decisions_lost comes from MotorRule, and it ends when QNX says DRIVER.
   DriverRequest now(bool qnx_says_driver, bool decisions_lost, uint32_t now_ms);
+  bool by_itself() const { return by_itself_; }  // what now() said last is not a press: see kAsksByItself
 
  private:
   DriverRequest asked_ = DriverRequest::None;
+  bool by_itself_ = false;
   bool can_undo_ = false;  // the last press, at since_, gave the car back
   uint32_t since_ = 0;
 };
