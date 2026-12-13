@@ -582,8 +582,8 @@ static void decisions_that_do_not_arrive_need_the_button() {
         chaka::MotorRule wheels;
         chaka::TakeoverDecision heard;
         chaka::Freshness seen(chaka::kMotorDecisionMs);
-        chaka::Wheels turning = chaka::Wheels::None;
-        bool turned = false;
+        chaka::Speeds turning;
+        bool turned = false, rolled = false;
         const auto run = [&](int steps, bool hears) {
             for (int i = 0; i < steps; i++) {
                 b.step();
@@ -595,7 +595,8 @@ static void decisions_that_do_not_arrive_need_the_button() {
                     wheels.decision(heard, now);
                 }
                 turning = wheels.update(now);
-                turned |= turning != chaka::Wheels::None;
+                turned |= wheels.state() == chaka::MotorState::Running;
+                rolled = wheels.state() == chaka::MotorState::SlowingDown;
                 const bool driver = seen.alive(now) && heard.decision == chaka::Takeover::Driver;
                 b.car.driver = static_cast<driver_request_t>(button.now(driver, wheels.decisions_lost(), now));
             }
@@ -603,16 +604,17 @@ static void decisions_that_do_not_arrive_need_the_button() {
         const auto press = [&](bool qnx_says_driver) {
             wheels.driver(button.press(qnx_says_driver, qnx_says_driver, static_cast<uint32_t>(b.now)));
         };
+        wheels.sees({kFar, true}, {kFar, true});
         wheels.driver(chaka::DriverRequest::GiveBack);
         run(5, true);
-        CHECK(b.drives() && turning == chaka::Wheels::Both);
+        CHECK(b.drives() && turning.any());
         run(deaf, false);
         if (deaf < 5) {                                 // the next one comes in time: not a loss
             run(5, true);
-            CHECK(b.drives() && turning == chaka::Wheels::Both);
+            CHECK(b.drives() && turning.any());
             continue;
         }
-        if (deaf > 5) CHECK(turning == chaka::Wheels::None);
+        if (deaf > 5) CHECK(turning.any() == rolled);   // the gentle stop, and nothing after it
         if (deaf == 10) press(false);                   // a press in the middle of the fault does not count
         turned = false;
         run(30, true);
@@ -621,7 +623,7 @@ static void decisions_that_do_not_arrive_need_the_button() {
         CHECK(b.car.driver == DRIVER_NONE);             // the car asked, QNX heard it, and that is over
         press(true);
         run(10, true);
-        CHECK(b.drives() && turning == chaka::Wheels::Both);
+        CHECK(b.drives() && turning.any());
     }
 }
 
@@ -941,6 +943,7 @@ static can_frame_t from_firmware(const chaka::CanFrame &in) {
 }
 
 static void reads_the_frames_of_the_firmware() {
+    CHECK(chaka::kObstacleMm == TAKEOVER_STOP_MM);      // the car cuts by itself where this rule says STOP
     chaka::CarStatus in;
     in.laser_mm = 0x1234;
     in.ultrasonic_mm = 0xABCD;

@@ -1,9 +1,10 @@
-// motor_rule.h: when the wheels of the car may turn, and how fast. Pure logic (no Arduino), tested on the host.
+// motor_rule.h: when the wheels of the car may turn, and how fast each side. Pure logic (no Arduino), tested on the host.
 // The pins and the PWM are in src/test_bench/motors.cpp, which only obeys. Who drives is decided in QNX, not here.
 #pragma once
 
 #include <stdint.h>
 
+#include "car_inputs.h"
 #include "demo_frames.h"
 #include "takeover_frames.h"
 
@@ -11,12 +12,20 @@ namespace chaka {
 
 constexpr uint32_t kMotorDecisionMs = 600;  // decision every 200 ms: two lost in a row and the AUTO is no longer one
 constexpr uint32_t kWheelTestMs = 3000;     // a wheel test ends by itself after this
+constexpr uint32_t kSlowDownMs = 1500;      // from any speed to standing still, in a straight line. Adjust it on the floor
+constexpr uint16_t kObstacleMm = 300;       // TAKEOVER_STOP_MM of the guard in QNX; its test checks that they are equal
 constexpr uint8_t kSpeedStartPct = 40;      // of the PWM. Bench guesses, to be adjusted with the car on the floor
 constexpr uint8_t kSpeedMaxPct = 80;
 
 uint8_t limit_speed(int pct);  // into 0..kSpeedMaxPct, wherever the number came from
 
-// The two wheels of each side share one channel of the driver. The values are bits: Both is Left and Right.
+// What each side turns at, forward, in % of the PWM. The two wheels of a side share one channel of the driver.
+struct Speeds {
+  uint8_t left = 0, right = 0;
+  bool any() const { return left != 0 || right != 0; }
+};
+
+// The sides of a wheel test. The values are bits: Both is Left and Right.
 enum class Wheels : uint8_t { None = 0, Left = 1, Right = 2, Both = 3 };
 
 enum class MotorState : uint8_t {
@@ -26,13 +35,19 @@ enum class MotorState : uint8_t {
   Silenced = 3,         // the BOOT button silenced the whole car
   WheelTest = 4,
   Running = 5,
+  SlowingDown = 6,      // on the way to one of the others
+  Obstacle = 7,         // the sensors of the car saw it, whatever QNX says
 };
 
 const char* motor_state_name(MotorState s);
 
-// The wheels turn only while all of this holds: the last decision heard is AUTO, it is fresh, the car is not
-// silenced, and the driver handed the car over since the board started. So a reset always stops the car, and it
-// stays stopped until a person presses the button: without that, the next AUTO would move it again by itself.
+// The wheels turn only while all of this holds: the last decision heard is AUTO or TAKEOVER, it is fresh, the car is not
+// silenced, its own sensors answer and see nothing in the way, and the driver handed the car over since the board started.
+// So a reset always stops the car, and it stays stopped until a person presses the button: without that, the next AUTO
+// would move it again by itself.
+//
+// When that ends, the car slows down to a stop in kSlowDownMs, watching its own sensors. STOP, or an obstacle that those
+// sensors see, cuts at once, also in the middle of slowing down.
 //
 // It is the same when the decisions stop arriving after the first one, even if QNX noticed nothing and goes on saying
 // AUTO: the hand-over is forgotten, and no AUTO counts until QNX said DRIVER, which the car asks for (decisions_lost).
@@ -41,26 +56,47 @@ const char* motor_state_name(MotorState s);
 // only until the first decision heard from QNX; from then on, and until the next reset, only the rule above counts.
 class MotorRule {
  public:
+  void set_speed(int left_pct, int right_pct);                // of the autopilot, limited here
+  Speeds speed() const { return speed_; }
+
   void decision(const TakeoverDecision& d, uint32_t now_ms);  // each one that arrives on the bus
-  void driver(DriverRequest r);                               // each press: Take stops at once, without asking QNX
+  void driver(DriverRequest r);                               // each press: Take counts at once, without asking QNX
   void silence(bool silenced);
+  // Each reading of the car's own sensors. True when the road has just closed: an obstacle, or no sensor left. QNX has
+  // to hear that now, not in the next period.
+  bool sees(const Distance& laser, const Distance& ultrasonic);
 
   bool start_test(Wheels w, uint32_t now_ms);  // false if it is not allowed
   void stop_test() { test_ = Wheels::None; }
 
-  Wheels update(uint32_t now_ms);  // call it all the time: what may turn right now
+  Speeds update(uint32_t now_ms);  // call it all the time: what each side turns at right now
   MotorState state() const { return state_; }
   bool decisions_lost() const { return lost_; }  // QNX has to hear it: see DriverRequests in car_inputs.h
+  // The hazard lights: while the car slows down, and from the moment something took the car from the autopilot, or is
+  // about to, until a person presses the button.
+  bool hazard() const { return state_ == MotorState::SlowingDown || unanswered_; }
 
  private:
   void notice_loss(uint32_t now_ms);
+  void cut() { turning_ = Speeds{}, slowing_ = false; }
+
+  Speeds speed_{kSpeedStartPct, kSpeedStartPct};
+  Speeds turning_;           // what the wheels turned at when they last had permission; zero once they stopped
+  bool slowing_ = false;
+  uint32_t slow_since_ = 0;
 
   Freshness fresh_{kMotorDecisionMs};
-  bool heard_ = false;  // any decision since the board started
-  bool auto_ = false;
+  bool heard_ = false;       // any decision since the board started
+  Takeover last_ = Takeover::Driver;
+  bool allowed_ = false;     // by the last decision
   bool handed_over_ = false;
-  bool lost_ = false;  // since the decisions stopped arriving, until QNX says DRIVER
+  bool lost_ = false;        // since the decisions stopped arriving, until QNX says DRIVER
   bool silenced_ = false;
+  bool near_ = false;        // the sensors of the car see an obstacle
+  bool blind_ = true;        // none of them answers, or nobody asked them yet
+  bool met_obstacle_ = false;  // since the last AUTO: no TAKEOVER moves the car after that
+  bool drove_ = false;       // the autopilot had the car since the last press
+  bool unanswered_ = false;
   uint8_t counter_ = 0;
   Wheels test_ = Wheels::None;
   uint32_t test_since_ = 0;

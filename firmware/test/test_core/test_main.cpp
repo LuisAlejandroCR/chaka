@@ -471,55 +471,211 @@ static TakeoverDecision says(Takeover t) {
   return d;
 }
 
+static Distance at(int mm) { return typed_distance(mm); }  // negative: that sensor does not answer
+constexpr int kClear = 900, kClose = kObstacleMm - 1, kMissing = -1;
+
+static void stands(MotorRule& r, uint32_t now) {
+  TEST_ASSERT_FALSE(r.update(now).any());
+}
+static void runs(MotorRule& r, uint32_t now) {
+  const Speeds s = r.update(now);
+  TEST_ASSERT_EQUAL_UINT8(kSpeedStartPct, s.left);
+  TEST_ASSERT_EQUAL_UINT8(kSpeedStartPct, s.right);
+  TEST_ASSERT_EQUAL(MotorState::Running, r.state());
+}
+// From now on the car slows down in a straight line, and stands still at the end.
+static void slows_down(MotorRule& r, uint32_t now) {
+  uint8_t before = kSpeedStartPct;
+  for (uint32_t t = 0; t < kSlowDownMs; t += 10) {
+    const Speeds s = r.update(now + t);
+    TEST_ASSERT_EQUAL(MotorState::SlowingDown, r.state());
+    TEST_ASSERT_UINT8_WITHIN(1, kSpeedStartPct - kSpeedStartPct * t / kSlowDownMs, s.left);
+    TEST_ASSERT_TRUE(s.left <= before && s.left == s.right);
+    TEST_ASSERT_TRUE(r.hazard());
+    before = s.left;
+  }
+  for (uint32_t t = 0; t < 20000; t += 50) stands(r, now + kSlowDownMs + t);
+}
+
+static MotorRule new_car() {
+  MotorRule r;
+  r.sees(at(kClear), at(kClear));
+  return r;
+}
+
 // A car that is moving at time 1000: QNX said AUTO and the driver handed it over.
 static MotorRule moving_car() {
-  MotorRule r;
+  MotorRule r = new_car();
   r.driver(DriverRequest::GiveBack);
   r.decision(says(Takeover::Auto), 1000);
-  TEST_ASSERT_EQUAL(Wheels::Both, r.update(1000));
-  TEST_ASSERT_EQUAL(MotorState::Running, r.state());
+  runs(r, 1000);
+  TEST_ASSERT_FALSE(r.hazard());
   return r;
 }
 
 static void test_motors_start_stopped() {
-  MotorRule r;
+  MotorRule r = new_car();
   TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(0));
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(5000));
+  stands(r, 0);
+  stands(r, 5000);
   r.driver(DriverRequest::GiveBack);  // the driver alone moves nothing
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(5001));
+  stands(r, 5001);
   TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());
+  MotorRule blind;  // and nothing moves a car that has not looked at its own sensors yet
+  blind.driver(DriverRequest::GiveBack);
+  blind.decision(says(Takeover::Auto), 0);
+  stands(blind, 0);
 }
 
 static void test_motors_wait_for_the_driver_after_a_reset() {
-  MotorRule r;  // a board that just started, while QNX keeps saying AUTO
-  for (uint32_t t = 0; t < 5000; t += 200) {
-    r.decision(says(Takeover::Auto), t);
-    TEST_ASSERT_EQUAL(Wheels::None, r.update(t));
-    TEST_ASSERT_EQUAL(MotorState::WaitsForDriver, r.state());
+  for (const Takeover t : {Takeover::Auto, Takeover::TakeOver}) {  // a board that just started in the middle of either
+    MotorRule r = new_car();
+    for (uint32_t now = 0; now < 5000; now += 200) {
+      r.decision(says(t), now);
+      stands(r, now);
+      TEST_ASSERT_EQUAL(MotorState::WaitsForDriver, r.state());
+      TEST_ASSERT_FALSE(r.hazard());
+    }
+    r.driver(DriverRequest::GiveBack);
+    r.decision(says(Takeover::Auto), 5000);
+    runs(r, 5000);
   }
-  r.driver(DriverRequest::GiveBack);
-  r.decision(says(Takeover::Auto), 5000);
-  TEST_ASSERT_EQUAL(Wheels::Both, r.update(5000));
 }
 
-static void test_motors_stop_when_qnx_says_so() {
-  for (const Takeover t : {Takeover::Stop, Takeover::Driver}) {
+// Row 1: STOP cuts, and the car goes on by itself.
+static void test_stop_cuts_the_motors() {
+  MotorRule r = moving_car();
+  r.decision(says(Takeover::Stop), 1200);
+  stands(r, 1200);
+  TEST_ASSERT_EQUAL(MotorState::NotAuto, r.state());
+  TEST_ASSERT_FALSE(r.hazard());
+  r.decision(says(Takeover::Auto), 1400);  // the way is clear again
+  runs(r, 1400);
+}
+
+// Rows 2, 4 and 5: the car goes on while QNX warns, however long, and slows down when it says DRIVER.
+static void test_the_car_drives_while_qnx_warns() {
+  for (const bool answered : {true, false}) {
     MotorRule r = moving_car();
-    r.decision(says(t), 1200);
-    TEST_ASSERT_EQUAL(Wheels::None, r.update(1200));
-    TEST_ASSERT_EQUAL(MotorState::NotAuto, r.state());
-    r.decision(says(Takeover::Auto), 1400);  // the way is clear again
-    TEST_ASSERT_EQUAL(Wheels::Both, r.update(1400));
+    uint32_t now = 1200;
+    for (; now < 11200; now += 10) {
+      if (now % 200 == 0) r.decision(says(Takeover::TakeOver), now);
+      r.sees(at(kClear), at(kMissing));  // one sensor is enough to go on
+      runs(r, now);
+      TEST_ASSERT_TRUE(r.hazard());
+    }
+    if (answered) r.driver(DriverRequest::Take);  // the button counts at once: that TAKEOVER is from before it
+    r.decision(says(answered ? Takeover::TakeOver : Takeover::Driver), now);
+    MotorRule waiting = r;
+    for (uint32_t t = 0; t < 20000; t += 100) {
+      if (t % 200 == 0 && t > 0) waiting.decision(says(Takeover::Driver), now + t);
+      const Speeds s = waiting.update(now + t);
+      TEST_ASSERT_EQUAL(t < kSlowDownMs, s.any());
+      TEST_ASSERT_EQUAL(t < kSlowDownMs || !answered, waiting.hazard());  // it blinks until somebody answers
+    }
+    waiting.driver(DriverRequest::Take);
+    waiting.update(now + 20000);
+    TEST_ASSERT_FALSE(waiting.hazard());
+    slows_down(r, now);
   }
+}
+
+// Row 1 and row 8: the car's own sensors cut, without waiting for QNX, whatever it says.
+static void test_an_obstacle_cuts_at_once() {
+  const int seen[][2] = {{kClose, kClear}, {kClear, kClose}, {kClose, kMissing}, {kMissing, kClose}, {0, 0}};
+  for (const auto& s : seen) {
+    MotorRule r = moving_car();
+    TEST_ASSERT_TRUE(r.sees(at(s[0]), at(s[1])));   // QNX has to hear it now
+    TEST_ASSERT_FALSE(r.sees(at(s[0]), at(s[1])));  // and once
+    stands(r, 1001);
+    TEST_ASSERT_EQUAL(MotorState::Obstacle, r.state());
+    r.decision(says(Takeover::Auto), 1100);  // sent before QNX knew
+    stands(r, 1100);
+    r.sees(at(kClear), at(kClear));
+    stands(r, 1101);
+    r.decision(says(Takeover::Auto), 1200);  // no fault: it goes on by itself
+    runs(r, 1200);
+
+    r.decision(says(Takeover::TakeOver), 1300);
+    runs(r, 1300);
+    r.sees(at(s[0]), at(s[1]));
+    stands(r, 1301);
+    r.sees(at(kClear), at(kClear));
+    for (uint32_t now = 1400; now < 12000; now += 100) {  // QNX missed it: the warning does not move the car again
+      r.decision(says(now < 11300 ? Takeover::TakeOver : Takeover::Driver), now);
+      stands(r, now);
+      TEST_ASSERT_TRUE(r.hazard());
+    }
+  }
+  MotorRule r = moving_car();
+  r.sees(at(kObstacleMm), at(kMissing));  // exactly at the limit is not closer than the limit
+  runs(r, 1001);
+  r.sees(Distance{0, false}, at(kClear));  // a sensor that does not answer sees nothing
+  runs(r, 1002);
+}
+
+// Row 7: nobody on the line, or nobody watching. The board slows down by itself, and an obstacle still cuts.
+static void test_the_board_stops_by_itself() {
+  MotorRule lost = moving_car();
+  runs(lost, 1000 + kMotorDecisionMs - 1);
+  MotorRule also = lost;
+  slows_down(lost, 1000 + kMotorDecisionMs);
+  TEST_ASSERT_TRUE(lost.hazard());
+  TEST_ASSERT_TRUE(also.update(1000 + kMotorDecisionMs + 700).any());  // late to the first look at the clock
+  TEST_ASSERT_EQUAL(MotorState::SlowingDown, also.state());
+  also.sees(at(kClear), at(kClose));
+  stands(also, 2301);
+  also.sees(at(kClear), at(kClear));  // the obstacle is gone, and the rest of the gentle stop with it
+  for (uint32_t t = 2302; t < 6000; t += 10) stands(also, t);
+
+  for (const Takeover t : {Takeover::Auto, Takeover::TakeOver}) {
+    MotorRule blind = moving_car();
+    blind.decision(says(t), 1100);
+    TEST_ASSERT_TRUE(blind.sees(at(kMissing), at(kMissing)));
+    MotorRule sees_again = blind;
+    slows_down(blind, 1101);
+    sees_again.update(1101);
+    sees_again.sees(at(kClear), at(kClear));  // QNX missed it and goes on: the car still needs a person
+    for (uint32_t now = 1200; now < 9000; now += 100) {
+      sees_again.decision(says(t), now);
+      TEST_ASSERT_EQUAL(now < 1101 + kSlowDownMs, sees_again.update(now).any());
+    }
+    TEST_ASSERT_EQUAL(MotorState::WaitsForDriver, sees_again.state());
+    TEST_ASSERT_TRUE(sees_again.hazard());
+  }
+}
+
+// A DRIVER that overtook a warning, or an AUTO: the late one does not move the car again.
+static void test_a_late_frame_moves_nothing() {
+  for (const Takeover t : {Takeover::Auto, Takeover::TakeOver}) {
+    MotorRule r = moving_car();
+    const TakeoverDecision late = says(t);
+    r.decision(says(Takeover::Driver), 1200);
+    r.update(1200);
+    r.decision(late, 1210);
+    const Speeds s = r.update(1500);
+    TEST_ASSERT_EQUAL(MotorState::SlowingDown, r.state());
+    TEST_ASSERT_TRUE(s.left < kSpeedStartPct);
+  }
+}
+
+static void test_each_side_keeps_its_speed() {
+  MotorRule r = moving_car();
+  r.set_speed(60, 100);
+  TEST_ASSERT_EQUAL_UINT8(kSpeedMaxPct, r.speed().right);
+  r.update(1001);
+  r.driver(DriverRequest::Take);
+  r.update(1100);
+  const Speeds s = r.update(1100 + kSlowDownMs / 2);
+  TEST_ASSERT_EQUAL_UINT8(30, s.left);
+  TEST_ASSERT_EQUAL_UINT8(40, s.right);
 }
 
 static void test_motors_stop_on_silence() {
   MotorRule r = moving_car();
-  TEST_ASSERT_EQUAL(Wheels::Both, r.update(1000 + kMotorDecisionMs - 1));
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(1000 + kMotorDecisionMs));
+  slows_down(r, 1000 + kMotorDecisionMs);
   TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(1000));  // the clock wrapped around: the old AUTO does not come back
+  stands(r, 1000);  // the clock wrapped around: the old AUTO does not come back
 }
 
 // The decisions stop and come back while QNX goes on saying AUTO, because it still hears the car.
@@ -528,37 +684,38 @@ static void test_lost_decisions_need_the_driver() {
     MotorRule r = moving_car();
     TEST_ASSERT_FALSE(r.decisions_lost());
     if (noticed) {
-      TEST_ASSERT_EQUAL(Wheels::None, r.update(1000 + kMotorDecisionMs));
+      r.update(1000 + kMotorDecisionMs);
       TEST_ASSERT_TRUE(r.decisions_lost());
     }
     for (uint32_t t = 1000 + kMotorDecisionMs; t < 5000; t += 200) {
-      r.decision(says(Takeover::Auto), t);
-      TEST_ASSERT_EQUAL(Wheels::None, r.update(t));
-      TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());  // an AUTO from before QNX knew: not believed
+      r.decision(says(t % 400 ? Takeover::Auto : Takeover::TakeOver), t);
+      TEST_ASSERT_EQUAL(t < 1000 + kMotorDecisionMs + kSlowDownMs, r.update(t).any());
+      TEST_ASSERT_NOT_EQUAL(MotorState::Running, r.state());  // an AUTO from before QNX knew: not believed
       TEST_ASSERT_TRUE(r.decisions_lost());
     }
+    TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());
     r.decision(says(Takeover::Stop), 5000);
-    TEST_ASSERT_EQUAL(Wheels::None, r.update(5000));
+    stands(r, 5000);
     TEST_ASSERT_TRUE(r.decisions_lost());
     r.decision(says(Takeover::Driver), 5200);  // now it knows
     TEST_ASSERT_FALSE(r.decisions_lost());
     r.decision(says(Takeover::Auto), 5400);
-    TEST_ASSERT_EQUAL(Wheels::None, r.update(5400));
+    stands(r, 5400);
     TEST_ASSERT_EQUAL(MotorState::WaitsForDriver, r.state());
     r.driver(DriverRequest::GiveBack);
     r.decision(says(Takeover::Auto), 5600);
-    TEST_ASSERT_EQUAL(Wheels::Both, r.update(5600));
+    runs(r, 5600);
   }
 }
 
 static void test_one_press_at_power_on() {
-  MotorRule r;
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(60000));  // QNX takes its time to start: that is not a loss
+  MotorRule r = new_car();
+  stands(r, 60000);  // QNX takes its time to start: that is not a loss
   TEST_ASSERT_FALSE(r.decisions_lost());
   r.driver(DriverRequest::GiveBack);
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(90000));
+  stands(r, 90000);
   r.decision(says(Takeover::Auto), 90000);
-  TEST_ASSERT_EQUAL(Wheels::Both, r.update(90000));
+  runs(r, 90000);
 }
 
 static void test_motors_need_a_living_sender() {
@@ -566,71 +723,84 @@ static void test_motors_need_a_living_sender() {
   TakeoverDecision stuck = says(Takeover::Auto);
   r.decision(stuck, 1200);
   for (uint32_t t = 1300; t < 1200 + kMotorDecisionMs; t += 100) r.decision(stuck, t);
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(1200 + kMotorDecisionMs));  // same counter: not a sign of life
+  r.update(1200 + kMotorDecisionMs);  // same counter: not a sign of life
+  TEST_ASSERT_EQUAL(MotorState::SlowingDown, r.state());
   r = moving_car();
   stuck = says(Takeover::Auto);
   r.decision(stuck, 1200);
   stuck.decision = Takeover::Stop;  // a STOP counts even with a repeated counter
   r.decision(stuck, 1250);
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(1250));
+  stands(r, 1250);
   stuck.decision = Takeover::Auto;  // and the repeated AUTO after it does not move the car again
   r.decision(stuck, 1300);
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(1300));
+  stands(r, 1300);
 }
 
-static void test_driver_stops_the_motors_at_once() {
+static void test_the_button_counts_without_qnx() {
   MotorRule r = moving_car();
   r.driver(DriverRequest::Take);
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(1001));
+  r.update(1001);
+  TEST_ASSERT_EQUAL(MotorState::SlowingDown, r.state());
   r.decision(says(Takeover::Auto), 1010);  // sent before QNX knew about the press
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(1010));
+  slows_down(r, 1001);
+  TEST_ASSERT_FALSE(r.hazard());  // the driver is there
   r = moving_car();
   r.driver(DriverRequest::Take);
   r.driver(DriverRequest::GiveBack);
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(1002));  // it takes a new AUTO
+  r.update(1002);
+  TEST_ASSERT_EQUAL(MotorState::SlowingDown, r.state());  // it takes a new AUTO
   r.decision(says(Takeover::Auto), 1200);
-  TEST_ASSERT_EQUAL(Wheels::Both, r.update(1200));
+  runs(r, 1200);
 }
 
 static void test_silenced_car_does_not_move() {
   MotorRule r = moving_car();
   r.silence(true);
   r.decision(says(Takeover::Auto), 1100);
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(1100));
+  slows_down(r, 1100);
   TEST_ASSERT_EQUAL(MotorState::Silenced, r.state());
   TEST_ASSERT_FALSE(MotorRule(r).start_test(Wheels::Both, 1100));
+  r = moving_car();
+  r.silence(true);
   r.silence(false);
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(1101));
+  r.update(1101);
+  TEST_ASSERT_EQUAL(MotorState::SlowingDown, r.state());
   r.decision(says(Takeover::Auto), 1300);
-  TEST_ASSERT_EQUAL(Wheels::Both, r.update(1300));
+  runs(r, 1300);
+}
+
+static Wheels turns(MotorRule& r, uint32_t now) {
+  const Speeds s = r.update(now);
+  return static_cast<Wheels>((s.left ? 1 : 0) | (s.right ? 2 : 0));
 }
 
 static void test_wheel_test_ends_by_itself() {
   MotorRule r;
   TEST_ASSERT_TRUE(r.start_test(Wheels::Left, 100));
-  TEST_ASSERT_EQUAL(Wheels::Left, r.update(100));
+  TEST_ASSERT_EQUAL(Wheels::Left, turns(r, 100));
   TEST_ASSERT_EQUAL(MotorState::WheelTest, r.state());
-  TEST_ASSERT_EQUAL(Wheels::Left, r.update(100 + kWheelTestMs - 1));
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(100 + kWheelTestMs));
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(101));  // the clock wrapped around: it does not start again
+  TEST_ASSERT_EQUAL(Wheels::Left, turns(r, 100 + kWheelTestMs - 1));
+  TEST_ASSERT_EQUAL(Wheels::None, turns(r, 100 + kWheelTestMs));
+  TEST_ASSERT_EQUAL(Wheels::None, turns(r, 101));  // the clock wrapped around: it does not start again
   TEST_ASSERT_TRUE(r.start_test(Wheels::Right, 9000));
-  TEST_ASSERT_EQUAL(Wheels::Right, r.update(9001));
+  TEST_ASSERT_EQUAL(Wheels::Right, turns(r, 9001));
   r.stop_test();
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(9002));
+  TEST_ASSERT_EQUAL(Wheels::None, turns(r, 9002));
   TEST_ASSERT_TRUE(r.start_test(Wheels::Both, 10000));
+  TEST_ASSERT_EQUAL(Wheels::Both, turns(r, 10000));
   r.driver(DriverRequest::Take);  // any press of the driver ends it
-  TEST_ASSERT_EQUAL(Wheels::None, r.update(10001));
+  TEST_ASSERT_EQUAL(Wheels::None, turns(r, 10001));
 }
 
 static void test_wheel_test_is_gone_once_qnx_speaks() {
-  for (const Takeover t : {Takeover::Auto, Takeover::Stop, Takeover::Driver}) {
-    MotorRule r;
+  for (const Takeover t : {Takeover::Auto, Takeover::Stop, Takeover::Driver, Takeover::TakeOver}) {
+    MotorRule r = new_car();
     TEST_ASSERT_TRUE(r.start_test(Wheels::Both, 0));
     r.decision(says(t), 10);
-    TEST_ASSERT_EQUAL(Wheels::None, r.update(10));  // ended in the middle
+    stands(r, 10);  // ended in the middle
     TEST_ASSERT_FALSE(r.start_test(Wheels::Both, 20));
     TEST_ASSERT_FALSE(r.start_test(Wheels::Both, 60000));  // nor later, when QNX is silent
-    TEST_ASSERT_EQUAL(Wheels::None, r.update(60000));
+    stands(r, 60000);
   }
 }
 
@@ -1224,12 +1394,17 @@ int main(int, char**) {
   RUN_TEST(test_loose_button_counts_once);
   RUN_TEST(test_motors_start_stopped);
   RUN_TEST(test_motors_wait_for_the_driver_after_a_reset);
-  RUN_TEST(test_motors_stop_when_qnx_says_so);
+  RUN_TEST(test_stop_cuts_the_motors);
+  RUN_TEST(test_the_car_drives_while_qnx_warns);
+  RUN_TEST(test_an_obstacle_cuts_at_once);
+  RUN_TEST(test_the_board_stops_by_itself);
+  RUN_TEST(test_a_late_frame_moves_nothing);
+  RUN_TEST(test_each_side_keeps_its_speed);
   RUN_TEST(test_motors_stop_on_silence);
   RUN_TEST(test_lost_decisions_need_the_driver);
   RUN_TEST(test_one_press_at_power_on);
   RUN_TEST(test_motors_need_a_living_sender);
-  RUN_TEST(test_driver_stops_the_motors_at_once);
+  RUN_TEST(test_the_button_counts_without_qnx);
   RUN_TEST(test_silenced_car_does_not_move);
   RUN_TEST(test_wheel_test_ends_by_itself);
   RUN_TEST(test_wheel_test_is_gone_once_qnx_speaks);
