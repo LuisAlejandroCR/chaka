@@ -1,5 +1,5 @@
 // pins.h: the single place for every GPIO number and panel constant of both chaka nodes.
-// Display pins: the box wiring confirmed in an earlier project (2026-11-12). CAN pins: chosen free on both boards.
+// Display pins: the box wiring confirmed on 2026-11-12. CAN pins: chosen free on both boards.
 // Wiring summary in the README; change both together.
 #pragma once
 
@@ -12,13 +12,36 @@ constexpr int CAN_RX = 8;  // ignored in open-drain mode: the bus is the single 
 constexpr unsigned long CAN_BITRATE = 125000;  // bench: slow edges with pull-ups, short wires
 
 // --- Gateway speaker: MAX98357A on I2S1. A tone per state change and the spoken state. Its pins must never float
-// between sounds: left floating, the amp picks up the display SPI traffic as clicks and hiss (as in lend4iu-box).
+// between sounds: left floating, the amp picks up the display SPI traffic as clicks and hiss.
 constexpr int AMP_BCLK = 15;
 constexpr int AMP_LRC = 16;
 constexpr int AMP_DIN = 17;
 
 // --- Gateway box button (to GND, internal pull-up): press = say the current state aloud.
 constexpr int BOX_BUTTON = 7;
+
+// --- Test bench of the takeover demo (bare board): the simulated car. Sensors are powered from 3V3. The knobs are
+// only for tests; GPIO 8, the usual I2C pin, belongs to the CAN bus. Its other button and LED are the ones below.
+constexpr int BENCH_KNOB_LASER = 1;       // 10k potentiometers between 3V3 and GND, wiper to the pin
+constexpr int BENCH_KNOB_ULTRASONIC = 2;
+constexpr int BENCH_KNOB_CONFIDENCE = 4;
+constexpr int BENCH_DRIVER_BUTTON = 7;    // to GND: the driver takes the control, or gives it back
+constexpr int BENCH_LASER_SDA = 9;        // VL53L0X
+constexpr int BENCH_LASER_SCL = 10;
+constexpr int BENCH_ULTRASONIC_TRIG = 11;  // US-100 with its back jumper removed (trigger/echo mode)
+constexpr int BENCH_ULTRASONIC_ECHO = 12;  // 3.3 V only: an HC-SR04 at 5 V would need a divider here
+// L298N motor driver of the car: the two left motors in parallel on IN1/IN2, the two right ones on IN3/IN4, speed
+// as PWM on ENA/ENB (its two jumpers removed). None of the six is a strapping, flash or PSRAM pin on the N16R8, and
+// none has a pull-up at reset (ESP32-S3 datasheet v2.2, table 2-1): they float until setup() drives them low, so ENA
+// and ENB carry a resistor to GND. 40 and 41 are JTAG pins: free while no external debugger is used.
+constexpr int BENCH_MOTOR_IN1 = 13;
+constexpr int BENCH_MOTOR_IN2 = 14;
+constexpr int BENCH_MOTOR_IN3 = 21;
+constexpr int BENCH_MOTOR_IN4 = 47;
+constexpr int BENCH_MOTOR_ENA = 40;
+constexpr int BENCH_MOTOR_ENB = 41;
+constexpr int BENCH_MUTE_BUTTON = 0;      // BOOT button: the whole car goes silent, or talks again
+constexpr int BENCH_RGB_LED = 48;
 
 // --- BMS simulator (bare board).
 constexpr int BMS_BUTTON = 0;        // BOOT button: press to silence / wake the BMS
@@ -32,13 +55,13 @@ constexpr int TFT_MISO = 13;
 constexpr int TFT_CS = 10;
 constexpr int TFT_DC = 9;
 constexpr int TFT_RST = 21;
-constexpr unsigned long TFT_SPI_HZ = 20000000UL;
+constexpr unsigned long TFT_SPI_HZ = 40000000UL;  // a full frame takes 31 ms; "spi 20" over serial goes back
 constexpr int TFT_WIDTH = 320;
 constexpr int TFT_HEIGHT = 240;
 
-// Panel orientation and color, as in an earlier project. They can be tried at runtime over serial (rot / inv / bgr)
+// Panel orientation and color of this unit. They can be tried at runtime over serial (rot / inv / bgr)
 // without reflashing; write the chosen values here.
-constexpr int DISPLAY_ROTATION = 1;  // portrait: the panel stands upright in the box (2026-12-02)
+constexpr int CLIP_ROTATION = 0;     // the rendered clips are landscape: upright with the box lying flat (2026-12-12)
 constexpr bool DISPLAY_INVERT = true;
 constexpr bool DISPLAY_SWAP_RB = false;  // true: red and blue are swapped by the panel (MADCTL BGR)
 

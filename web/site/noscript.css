@@ -1,0 +1,2 @@
+/* noscript.css: hides what does nothing in the viewer without the script. Only loaded then; viewer.css has the rest. */
+.transport, .cases, .press, .hint, .data { display: none !important; }

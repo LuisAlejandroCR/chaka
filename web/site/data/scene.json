@@ -1,0 +1,19 @@
+{
+  "about": "scene.json: the picture behind the card and where things are in it, in pixels of the picture. leader: the line to the card, from a dot beside the wheel. lost: the center of the mark of a lost Wi-Fi. laser and sound: from where, and for each scene the point where a reading of that many mm lands; r: half the width of the sound there; echo: it bounces on something. With the photos of the real car, change the files, these points and the credit, which both pages repeat. foot: the point where each prop stands. screen: the corners of the screen of the car, top left, top right, bottom right and bottom left; null if the photo already shows it. desk, car and road: the same picture in parts, so that the cardboard runs under the car (js/road.js); without road the table stays whole.",
+  "credit": "The picture is an illustration.",
+  "size": [2000, 1125],
+  "reach": 1000,
+  "table": "assets/table.webp",
+  "desk": "assets/desk.webp",
+  "car": { "src": "assets/car.webp", "box": [144, 501, 603, 503] },
+  "road": { "quad": [[1159.36, 137.36], [1559.36, 294.21], [-43.64, 1365.23], [-258.01, 824.25]], "size": [512, 1422], "tile": "assets/road.webp", "length": 1422, "origin": [575, 812], "fade": [76, 398], "outline": [[-40, 734], [-40, 1260], [60, 1240], [278, 1113], [500, 969], [735, 818], [892, 712], [1044, 613], [1240, 486], [1497, 322], [1531, 294], [1160, 148], [915, 270], [690, 378], [528, 457], [300, 569]] },
+  "props": {
+    "block": { "src": "assets/block.webp", "box": [671, 346, 334, 268], "foot": [805, 493] },
+    "glass": { "src": "assets/glass.webp", "box": [509, 101, 517, 649], "foot": [755, 575] }
+  },
+  "leader": [[648, 838], [682, 908], [1250, 908]],
+  "lost": [300, 415],
+  "screen": [[358, 511], [452, 571], [374, 683], [283, 619]],
+  "laser": { "from": [543, 543], "to": { "clear": { "at": [1383, 108], "mm": 900 }, "block": { "at": [700, 462], "mm": 200, "echo": true }, "glass": { "at": [1383, 108], "mm": 900 } } },
+  "sound": { "from": [597, 638], "to": { "clear": { "at": [968, 424], "mm": 900, "r": 98 }, "block": { "at": [738, 514], "mm": 210, "r": 36, "echo": true }, "glass": { "at": [780, 530], "mm": 200, "r": 60, "echo": true } } }
+}

@@ -1,11 +1,19 @@
-// test_main.cpp: host unit tests of lib/chaka_core (wire format, demo frames, freshness, announced state). Run: pio test -e native
+// test_main.cpp: host unit tests of lib/chaka_core (wire format, frames of both demos, bench inputs, motor rule, announced state, screen clips). Run: pio test -e native
 #include <string.h>
+
+#include <initializer_list>
 
 #include <unity.h>
 
 #include "announce.h"
+#include "car_inputs.h"
+#include "clip_pack.h"
+#include "clip_player.h"
 #include "demo_frames.h"
 #include "chaka_wire.h"
+#include "motor_rule.h"
+#include "strip.h"
+#include "takeover_frames.h"
 
 using namespace chaka;
 
@@ -191,32 +199,914 @@ static void test_freshness() {
   TEST_ASSERT_FALSE(f.alive(0x00000010u));
 }
 
-static void test_announce_state() {
-  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(false, false, false, Decision::Allow));
-  TEST_ASSERT_EQUAL(Announce::Lost, announce_state(false, true, true, Decision::Allow));
-  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(true, true, false, Decision::Allow));
-  TEST_ASSERT_EQUAL(Announce::Charge, announce_state(true, true, true, Decision::Allow));
-  TEST_ASSERT_EQUAL(Announce::Block, announce_state(true, true, true, Decision::Block));
-  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(true, true, true, Decision::Unknown));
+static void test_car_status_layout() {
+  CarStatus s;
+  s.laser_mm = 0x0384;
+  s.ultrasonic_mm = 0x00C8;
+  s.flags = kLaserValid | kUltrasonicValid;
+  s.driver = DriverRequest::Take;
+  s.counter = 5;
+  const CanFrame f = pack(s);
+  const uint8_t wire[7] = {0x84, 0x03, 0xC8, 0x00, 0x03, 0x01, 0x05};  // the same bytes tools/host/fake_car.py sends
+  TEST_ASSERT_EQUAL_UINT32(0x120, f.id);
+  TEST_ASSERT_EQUAL_UINT8(7, f.dlc);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(wire, f.data, 7);
+  CarStatus o;
+  TEST_ASSERT_TRUE(unpack(f, o));
+  TEST_ASSERT_EQUAL_UINT16(900, o.laser_mm);
+  TEST_ASSERT_EQUAL_UINT16(200, o.ultrasonic_mm);
+  TEST_ASSERT_EQUAL(DriverRequest::Take, o.driver);
+}
+
+// With the CAN cable out, the box said UNSURE while QNX was saying DRIVER.
+static void test_undelivered_auto_is_not_shown() {
+  TakeoverDecision d;
+  d.decision = Takeover::Driver;
+  TEST_ASSERT_TRUE(shows_undelivered(d));
+  d.decision = Takeover::Stop;
+  TEST_ASSERT_TRUE(shows_undelivered(d));
+  d.decision = Takeover::Auto;
+  TEST_ASSERT_FALSE(shows_undelivered(d));
+}
+
+static void test_takeover_frames_refuse_bad_input() {
+  TakeoverDecision d;
+  d.decision = Takeover::Auto;
+  d.reason = TakeoverReason::PathClear;
+  CanFrame f = pack(d);
+  TakeoverDecision o;
+  TEST_ASSERT_TRUE(unpack(f, o));
+  TEST_ASSERT_EQUAL(Takeover::Auto, o.decision);
+  f.data[0] = 3;
+  TEST_ASSERT_FALSE(unpack(f, o));
+  f.data[0] = 1;
+  f.data[1] = 9;
+  TEST_ASSERT_FALSE(unpack(f, o));
+  PilotStatus p;
+  p.confidence_pct = 101;
+  PilotStatus po;
+  TEST_ASSERT_FALSE(unpack(pack(p), po));
+  GuardDecision battery;
+  TEST_ASSERT_FALSE(unpack(pack(d), battery));  // the two demos never read each other's decision
+}
+
+static void test_knobs() {
+  TEST_ASSERT_EQUAL_UINT16(0, knob_distance_mm(0));
+  TEST_ASSERT_EQUAL_UINT16(750, knob_distance_mm(1550));
+  TEST_ASSERT_EQUAL_UINT16(1500, knob_distance_mm(3300));
+  TEST_ASSERT_EQUAL_UINT8(0, knob_confidence_pct(0));
+  TEST_ASSERT_EQUAL_UINT8(100, knob_confidence_pct(5000));
+}
+
+static void test_sensor_readings() {
+  TEST_ASSERT_TRUE(laser_distance(250).valid);
+  TEST_ASSERT_EQUAL_UINT16(250, laser_distance(250).mm);
+  TEST_ASSERT_EQUAL_UINT16(kFarMm, laser_distance(8190).mm);             // no target: far, and valid
+  TEST_ASSERT_FALSE(ultrasonic_distance(false, false, 0).valid);          // unplugged: no pulse at all
+  TEST_ASSERT_TRUE(ultrasonic_distance(true, false, 12000).valid);        // no echo in range: far
+  TEST_ASSERT_EQUAL_UINT16(kFarMm, ultrasonic_distance(true, false, 12000).mm);
+  TEST_ASSERT_EQUAL_UINT16(200, ultrasonic_distance(true, true, 1167).mm);  // 1.167 ms there and back is 20 cm
+}
+
+static void test_typed_distances() {
+  TEST_ASSERT_TRUE(typed_distance(0).valid);
+  TEST_ASSERT_EQUAL_UINT16(200, typed_distance(200).mm);
+  TEST_ASSERT_EQUAL_UINT16(kFarMm, typed_distance(70000).mm);  // no wrap around into a near one
+  TEST_ASSERT_FALSE(typed_distance(-1).valid);
+}
+
+static void test_sources() {
+  Source s = Source::Knobs;
+  TEST_ASSERT_TRUE(source_from_name("sim", s));
+  TEST_ASSERT_EQUAL(Source::Simulated, s);
+  TEST_ASSERT_FALSE(source_from_name("simulated", s));
+  TEST_ASSERT_FALSE(source_from_name("", s));
+  TEST_ASSERT_EQUAL(Source::Simulated, s);  // a bad name leaves it untouched
+  TEST_ASSERT_EQUAL_STRING("sensors", source_name(Source::Sensors));
+
+  // A reset goes back to a remembered source, and typed distances never pass for readings of real sensors.
+  TEST_ASSERT_TRUE(source_is_remembered(Source::Knobs));
+  TEST_ASSERT_TRUE(source_is_remembered(Source::Sensors));
+  TEST_ASSERT_FALSE(source_is_remembered(Source::Simulated));
+  const Distance near = typed_distance(200), missing;
+  TEST_ASSERT_EQUAL_UINT8(kLaserValid | kUltrasonicValid, car_flags(near, near, Source::Simulated));
+  TEST_ASSERT_EQUAL_UINT8(kUltrasonicValid, car_flags(missing, near, Source::Knobs));
+  TEST_ASSERT_EQUAL_UINT8(kLaserValid | kFromSensors, car_flags(near, missing, Source::Sensors));
+}
+
+static void test_one_press_is_always_enough() {
+  DriverRequests r;
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 0));                // a car that starts asks for nothing
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 1000));       // it starts with the driver in QNX
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, false, 3000));          // QNX says AUTO: the driver takes it
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 5000));
+  // Handed over, then a fault took the car away from the autopilot: one press again, not two.
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 9000));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, false, 12000));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, false, 14000));         // QNX did not hear the first one
+}
+
+static void test_give_back_does_not_stay() {
+  for (const bool qnx_says_driver : {true, false}) {
+    DriverRequests r;
+    r.press(true, true, 1000);
+    for (uint32_t t = 1000; t < 1000 + kGiveBackMs; t += 100)
+      TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.now(qnx_says_driver, false, t));
+    TEST_ASSERT_EQUAL(DriverRequest::None, r.now(qnx_says_driver, false, 1000 + kGiveBackMs));
+    TEST_ASSERT_EQUAL(DriverRequest::None, r.now(qnx_says_driver, false, 900));  // not even when the clock wraps around
+  }
+  TEST_ASSERT_GREATER_OR_EQUAL(300, kGiveBackMs);                        // three frames, for the ones that get lost
+  TEST_ASSERT_LESS_OR_EQUAL(kButtonRestMs, kGiveBackMs + 200);           // and two without it before the next press
+}
+
+static void test_take_stays_until_qnx_says_driver() {
+  DriverRequests r;
+  r.press(false, false, 1000);
+  for (uint32_t t = 1000; t < 60000; t += 100) TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, false, t));
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 60000));
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(false, false, 60100));           // done: it does not come back later
+}
+
+// Pressed to give the car back, and pressed again while QNX still waits for things to settle and says DRIVER.
+static void test_second_press_takes_the_car_again() {
+  DriverRequests r;
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 1000));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(true, true, 1530));           // as soon as the button allows it
+  for (uint32_t t = 1530; t < 2530; t += 100)                            // that DRIVER is the one from before
+    TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(true, false, t));
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 2530));
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 2531));       // one press still gives it back
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 3531));       // a second later it is a press of its own
+}
+
+// A press during a fault does nothing, so there is nothing to undo: the next one gives the car back, however soon.
+static void test_a_press_qnx_could_not_obey_is_not_undone() {
+  DriverRequests r;
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, false, 1000));      // the fault is still there
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, false, 1530));      // and still
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 2100));       // gone: this one counts
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(true, true, 2700));           // and this one thinks better of it
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 3300));       // a Take is never undone
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(true, false, 3900));          // a fault right after the good press
+}
+
+// The car stopped hearing QNX, and QNX may not know: the car says it, until QNX answers DRIVER.
+static void test_lost_decisions_ask_for_the_driver() {
+  DriverRequests r;
+  for (uint32_t t = 0; t < 5000; t += 100) TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, true, t));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, false, 5000));     // even if the loss itself is over
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 5100));
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 7000));       // one press
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.now(true, false, 7000));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, true, 7100));      // lost in the middle of giving it back
+}
+
+static void test_press_needs_to_hold() {
+  PressDetector b;
+  TEST_ASSERT_FALSE(b.pressed(false, 0));
+  TEST_ASSERT_FALSE(b.pressed(true, 100));    // a spike: down for 5 ms
+  TEST_ASSERT_FALSE(b.pressed(false, 105));
+  TEST_ASSERT_FALSE(b.pressed(false, 200));
+  TEST_ASSERT_FALSE(b.pressed(true, 300));
+  TEST_ASSERT_FALSE(b.pressed(true, 329));
+  TEST_ASSERT_TRUE(b.pressed(true, 330));     // held: one press
+  TEST_ASSERT_FALSE(b.pressed(true, 2000));   // and only one, however long it stays down
+  TEST_ASSERT_FALSE(b.pressed(false, 2100));
+  TEST_ASSERT_FALSE(b.pressed(false, 2600));  // up for half a second: ready for another
+  TEST_ASSERT_FALSE(b.pressed(true, 2700));
+  TEST_ASSERT_TRUE(b.pressed(true, 2730));
+}
+
+// Seen on the real board: a button not well pushed into the breadboard gave the control back and took it again.
+static void test_loose_button_counts_once() {
+  PressDetector b;
+  TEST_ASSERT_FALSE(b.pressed(true, 100));
+  TEST_ASSERT_TRUE(b.pressed(true, 130));
+  TEST_ASSERT_FALSE(b.pressed(false, 400));  // the contact opens under the finger, for less than half a second
+  TEST_ASSERT_FALSE(b.pressed(false, 890));
+  TEST_ASSERT_FALSE(b.pressed(true, 895));
+  TEST_ASSERT_FALSE(b.pressed(true, 1200));
+  TEST_ASSERT_FALSE(b.pressed(false, 1300));  // the finger is gone
+  TEST_ASSERT_FALSE(b.pressed(false, 1800));
+  TEST_ASSERT_FALSE(b.pressed(true, 1900));
+  TEST_ASSERT_TRUE(b.pressed(true, 1930));  // a press of its own
+}
+
+// What QNX would send next: each decision with a new counter.
+static TakeoverDecision says(Takeover t) {
+  static uint8_t counter = 0;
+  TakeoverDecision d;
+  d.decision = t;
+  d.counter = ++counter;
+  return d;
+}
+
+// A car that is moving at time 1000: QNX said AUTO and the driver handed it over.
+static MotorRule moving_car() {
+  MotorRule r;
+  r.driver(DriverRequest::GiveBack);
+  r.decision(says(Takeover::Auto), 1000);
+  TEST_ASSERT_EQUAL(Wheels::Both, r.update(1000));
+  TEST_ASSERT_EQUAL(MotorState::Running, r.state());
+  return r;
+}
+
+static void test_motors_start_stopped() {
+  MotorRule r;
+  TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(0));
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(5000));
+  r.driver(DriverRequest::GiveBack);  // the driver alone moves nothing
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(5001));
+  TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());
+}
+
+static void test_motors_wait_for_the_driver_after_a_reset() {
+  MotorRule r;  // a board that just started, while QNX keeps saying AUTO
+  for (uint32_t t = 0; t < 5000; t += 200) {
+    r.decision(says(Takeover::Auto), t);
+    TEST_ASSERT_EQUAL(Wheels::None, r.update(t));
+    TEST_ASSERT_EQUAL(MotorState::WaitsForDriver, r.state());
+  }
+  r.driver(DriverRequest::GiveBack);
+  r.decision(says(Takeover::Auto), 5000);
+  TEST_ASSERT_EQUAL(Wheels::Both, r.update(5000));
+}
+
+static void test_motors_stop_when_qnx_says_so() {
+  for (const Takeover t : {Takeover::Stop, Takeover::Driver}) {
+    MotorRule r = moving_car();
+    r.decision(says(t), 1200);
+    TEST_ASSERT_EQUAL(Wheels::None, r.update(1200));
+    TEST_ASSERT_EQUAL(MotorState::NotAuto, r.state());
+    r.decision(says(Takeover::Auto), 1400);  // the way is clear again
+    TEST_ASSERT_EQUAL(Wheels::Both, r.update(1400));
+  }
+}
+
+static void test_motors_stop_on_silence() {
+  MotorRule r = moving_car();
+  TEST_ASSERT_EQUAL(Wheels::Both, r.update(1000 + kMotorDecisionMs - 1));
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(1000 + kMotorDecisionMs));
+  TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(1000));  // the clock wrapped around: the old AUTO does not come back
+}
+
+// The decisions stop and come back while QNX goes on saying AUTO, because it still hears the car.
+static void test_lost_decisions_need_the_driver() {
+  for (const bool noticed : {true, false}) {  // false: the late decision comes before anybody looked at the clock
+    MotorRule r = moving_car();
+    TEST_ASSERT_FALSE(r.decisions_lost());
+    if (noticed) {
+      TEST_ASSERT_EQUAL(Wheels::None, r.update(1000 + kMotorDecisionMs));
+      TEST_ASSERT_TRUE(r.decisions_lost());
+    }
+    for (uint32_t t = 1000 + kMotorDecisionMs; t < 5000; t += 200) {
+      r.decision(says(Takeover::Auto), t);
+      TEST_ASSERT_EQUAL(Wheels::None, r.update(t));
+      TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());  // an AUTO from before QNX knew: not believed
+      TEST_ASSERT_TRUE(r.decisions_lost());
+    }
+    r.decision(says(Takeover::Stop), 5000);
+    TEST_ASSERT_EQUAL(Wheels::None, r.update(5000));
+    TEST_ASSERT_TRUE(r.decisions_lost());
+    r.decision(says(Takeover::Driver), 5200);  // now it knows
+    TEST_ASSERT_FALSE(r.decisions_lost());
+    r.decision(says(Takeover::Auto), 5400);
+    TEST_ASSERT_EQUAL(Wheels::None, r.update(5400));
+    TEST_ASSERT_EQUAL(MotorState::WaitsForDriver, r.state());
+    r.driver(DriverRequest::GiveBack);
+    r.decision(says(Takeover::Auto), 5600);
+    TEST_ASSERT_EQUAL(Wheels::Both, r.update(5600));
+  }
+}
+
+static void test_one_press_at_power_on() {
+  MotorRule r;
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(60000));  // QNX takes its time to start: that is not a loss
+  TEST_ASSERT_FALSE(r.decisions_lost());
+  r.driver(DriverRequest::GiveBack);
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(90000));
+  r.decision(says(Takeover::Auto), 90000);
+  TEST_ASSERT_EQUAL(Wheels::Both, r.update(90000));
+}
+
+static void test_motors_need_a_living_sender() {
+  MotorRule r = moving_car();
+  TakeoverDecision stuck = says(Takeover::Auto);
+  r.decision(stuck, 1200);
+  for (uint32_t t = 1300; t < 1200 + kMotorDecisionMs; t += 100) r.decision(stuck, t);
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(1200 + kMotorDecisionMs));  // same counter: not a sign of life
+  r = moving_car();
+  stuck = says(Takeover::Auto);
+  r.decision(stuck, 1200);
+  stuck.decision = Takeover::Stop;  // a STOP counts even with a repeated counter
+  r.decision(stuck, 1250);
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(1250));
+  stuck.decision = Takeover::Auto;  // and the repeated AUTO after it does not move the car again
+  r.decision(stuck, 1300);
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(1300));
+}
+
+static void test_driver_stops_the_motors_at_once() {
+  MotorRule r = moving_car();
+  r.driver(DriverRequest::Take);
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(1001));
+  r.decision(says(Takeover::Auto), 1010);  // sent before QNX knew about the press
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(1010));
+  r = moving_car();
+  r.driver(DriverRequest::Take);
+  r.driver(DriverRequest::GiveBack);
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(1002));  // it takes a new AUTO
+  r.decision(says(Takeover::Auto), 1200);
+  TEST_ASSERT_EQUAL(Wheels::Both, r.update(1200));
+}
+
+static void test_silenced_car_does_not_move() {
+  MotorRule r = moving_car();
+  r.silence(true);
+  r.decision(says(Takeover::Auto), 1100);
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(1100));
+  TEST_ASSERT_EQUAL(MotorState::Silenced, r.state());
+  TEST_ASSERT_FALSE(MotorRule(r).start_test(Wheels::Both, 1100));
+  r.silence(false);
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(1101));
+  r.decision(says(Takeover::Auto), 1300);
+  TEST_ASSERT_EQUAL(Wheels::Both, r.update(1300));
+}
+
+static void test_wheel_test_ends_by_itself() {
+  MotorRule r;
+  TEST_ASSERT_TRUE(r.start_test(Wheels::Left, 100));
+  TEST_ASSERT_EQUAL(Wheels::Left, r.update(100));
+  TEST_ASSERT_EQUAL(MotorState::WheelTest, r.state());
+  TEST_ASSERT_EQUAL(Wheels::Left, r.update(100 + kWheelTestMs - 1));
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(100 + kWheelTestMs));
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(101));  // the clock wrapped around: it does not start again
+  TEST_ASSERT_TRUE(r.start_test(Wheels::Right, 9000));
+  TEST_ASSERT_EQUAL(Wheels::Right, r.update(9001));
+  r.stop_test();
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(9002));
+  TEST_ASSERT_TRUE(r.start_test(Wheels::Both, 10000));
+  r.driver(DriverRequest::Take);  // any press of the driver ends it
+  TEST_ASSERT_EQUAL(Wheels::None, r.update(10001));
+}
+
+static void test_wheel_test_is_gone_once_qnx_speaks() {
+  for (const Takeover t : {Takeover::Auto, Takeover::Stop, Takeover::Driver}) {
+    MotorRule r;
+    TEST_ASSERT_TRUE(r.start_test(Wheels::Both, 0));
+    r.decision(says(t), 10);
+    TEST_ASSERT_EQUAL(Wheels::None, r.update(10));  // ended in the middle
+    TEST_ASSERT_FALSE(r.start_test(Wheels::Both, 20));
+    TEST_ASSERT_FALSE(r.start_test(Wheels::Both, 60000));  // nor later, when QNX is silent
+    TEST_ASSERT_EQUAL(Wheels::None, r.update(60000));
+  }
+}
+
+static void test_speed_has_a_limit() {
+  TEST_ASSERT_EQUAL_UINT8(0, limit_speed(-5));
+  TEST_ASSERT_EQUAL_UINT8(kSpeedStartPct, limit_speed(kSpeedStartPct));
+  TEST_ASSERT_EQUAL_UINT8(kSpeedMaxPct, limit_speed(100));
+  TEST_ASSERT_EQUAL_UINT8(kSpeedMaxPct, limit_speed(1000));
+}
+
+static void test_announce_takeover() {
+  TEST_ASSERT_EQUAL(Announce::Lost, announce_state(false, true, true, Takeover::Auto));
+  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(false, false, true, Takeover::Auto));
+  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(true, true, false, Takeover::Auto));
+  TEST_ASSERT_EQUAL(Announce::Auto, announce_state(true, true, true, Takeover::Auto));
+  TEST_ASSERT_EQUAL(Announce::Stop, announce_state(true, true, true, Takeover::Stop));
+  TEST_ASSERT_EQUAL(Announce::Driver, announce_state(true, true, true, Takeover::Driver));
+}
+
+// tools/host/rehearse.py reads these words on the serial port of the box.
+static void test_the_names_of_the_states() {
+  TEST_ASSERT_EQUAL_STRING("UNSURE", announce_name(Announce::Unsure));
   TEST_ASSERT_EQUAL_STRING("QNX LOST", announce_name(Announce::Lost));
+  TEST_ASSERT_EQUAL_STRING("AUTO", announce_name(Announce::Auto));
+  TEST_ASSERT_EQUAL_STRING("STOP", announce_name(Announce::Stop));
+  TEST_ASSERT_EQUAL_STRING("DRIVER", announce_name(Announce::Driver));
+}
+
+// The box says what its screen says. At power-on the person is at the wheel; once QNX has decided, losing the link and losing the
+// decision are one word, UNSURE.
+static void test_the_voice_says_what_the_screen_says() {
+  for (Announce a : {Announce::Unsure, Announce::Lost}) {
+    TEST_ASSERT_EQUAL(Announce::Driver, spoken(a, false));
+    TEST_ASSERT_EQUAL(Announce::Unsure, spoken(a, true));
+  }
+  for (Announce a : {Announce::Auto, Announce::Stop, Announce::Driver}) {
+    TEST_ASSERT_EQUAL(a, spoken(a, false));
+    TEST_ASSERT_EQUAL(a, spoken(a, true));
+  }
 }
 
 static void test_announce_debounce() {
   AnnounceDebounce d(300);
   Announce out = Announce::Unsure;
-  TEST_ASSERT_FALSE(d.update(Announce::Block, 0, out));      // power-on baseline: silent
-  TEST_ASSERT_FALSE(d.update(Announce::Charge, 100, out));   // new state starts its hold
-  TEST_ASSERT_FALSE(d.update(Announce::Charge, 399, out));
-  TEST_ASSERT_TRUE(d.update(Announce::Charge, 400, out));    // held 300 ms: announced once
-  TEST_ASSERT_EQUAL(Announce::Charge, out);
-  TEST_ASSERT_FALSE(d.update(Announce::Charge, 900, out));
+  TEST_ASSERT_FALSE(d.update(Announce::Stop, 0, out));     // power-on baseline: silent
+  TEST_ASSERT_FALSE(d.update(Announce::Auto, 100, out));   // new state starts its hold
+  TEST_ASSERT_FALSE(d.update(Announce::Auto, 399, out));
+  TEST_ASSERT_TRUE(d.update(Announce::Auto, 400, out));    // held 300 ms: announced once
+  TEST_ASSERT_EQUAL(Announce::Auto, out);
+  TEST_ASSERT_FALSE(d.update(Announce::Auto, 900, out));
   TEST_ASSERT_FALSE(d.update(Announce::Unsure, 1000, out));  // a short blip back and forth stays quiet
-  TEST_ASSERT_FALSE(d.update(Announce::Charge, 1100, out));
-  TEST_ASSERT_FALSE(d.update(Announce::Charge, 2000, out));
+  TEST_ASSERT_FALSE(d.update(Announce::Auto, 1100, out));
+  TEST_ASSERT_FALSE(d.update(Announce::Auto, 2000, out));
   TEST_ASSERT_FALSE(d.update(Announce::Lost, 3000, out));
   TEST_ASSERT_TRUE(d.update(Announce::Lost, 3300, out));
   TEST_ASSERT_EQUAL(Announce::Lost, out);
   TEST_ASSERT_EQUAL(Announce::Lost, d.current());
+}
+
+// ---- Screen clips: a small pack with the real clip lengths at 24 fps and 4-byte "JPEGs".
+
+static const uint16_t kClipLen[kClipCount] = {192, 48, 24, 48, 19, 36, 19, 72, 36, 48, 24, 24};
+
+struct TestPack {
+  uint8_t bytes[kPackHeaderLen + kPackEntryLen * (kClipCount + 600) + 4] = {};
+  size_t len = 0;
+  static void put(uint8_t* p, uint32_t v, int n) {
+    for (int i = 0; i < n; ++i) p[i] = static_cast<uint8_t>(v >> (8 * i));
+  }
+  // The CRC-32 written the plain way, so it checks the one of the library.
+  static uint32_t crc(const uint8_t* p, size_t n) {
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; ++i)
+      for (int b = 0; b < 8; ++b) c = ((c ^ (p[i] >> b)) & 1) ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+    return ~c;
+  }
+  TestPack() {
+    uint16_t total = 0;
+    for (uint16_t n : kClipLen) total += n;
+    const size_t index = kPackEntryLen * (kClipCount + total), data = kPackHeaderLen + index;
+    len = data + 4;
+    memcpy(bytes, "CHKCLIP1", 8);
+    put(bytes + 8, 320, 2), put(bytes + 10, 240, 2), bytes[12] = 24, bytes[13] = kClipCount;
+    put(bytes + 14, total, 2), put(bytes + 16, len, 4);
+    uint8_t* e = bytes + kPackHeaderLen;
+    uint16_t first = 0;
+    for (uint8_t i = 0; i < kClipCount; ++i, e += kPackEntryLen) {
+      e[0] = i, put(e + 2, first, 2), put(e + 4, kClipLen[i], 2);
+      first += kClipLen[i];
+    }
+    for (uint8_t i = 0; i < kClipCount; ++i) {
+      for (uint16_t f = 0; f < kClipLen[i]; ++f, e += kPackEntryLen) {
+        const bool leave = i == static_cast<uint8_t>(ClipId::AutoLoop) && f % 12 == 0;  // every half second
+        put(e, data, 4), put(e + 4, 4u | (leave ? 0x80000000u : 0), 4);
+      }
+    }
+    memcpy(bytes + data, "\xFF\xD8\xFF\xD9", 4);
+    seal();
+  }
+  void seal() { put(bytes + 20, crc(bytes + kPackHeaderLen, len - 4 - kPackHeaderLen), 4); }
+};
+
+static ClipInput heard(Takeover d, TakeoverReason r) {
+  ClipInput in;
+  in.can_up = in.wifi_up = in.qnx_up = true;
+  TakeoverDecision w;
+  w.decision = d;
+  w.reason = r;
+  read_decision(true, true, w, in);
+  return in;
+}
+static const ClipInput kAuto = heard(Takeover::Auto, TakeoverReason::PathClear), kStop = heard(Takeover::Stop, TakeoverReason::Obstacle),
+                       kButton = heard(Takeover::Driver, TakeoverReason::DriverTook), kFault = heard(Takeover::Driver, TakeoverReason::SensorsDisagree);
+
+static void test_clip_pack_reads_frames() {
+  static TestPack t;
+  ClipPack p;
+  TEST_ASSERT_EQUAL(PackError::None, p.open(t.bytes, sizeof(t.bytes)));
+  TEST_ASSERT_EQUAL(24, p.fps());
+  TEST_ASSERT_EQUAL(72, p.count(ClipId::Warning));
+  size_t n = 0;
+  TEST_ASSERT_NOT_NULL(p.jpeg(ClipId::StopToDriver, 23, n));
+  TEST_ASSERT_EQUAL(4, n);
+  TEST_ASSERT_NULL(p.jpeg(ClipId::StopToDriver, 24, n));
+  TEST_ASSERT_TRUE(p.exit_at(ClipId::AutoLoop, 36));
+  TEST_ASSERT_FALSE(p.exit_at(ClipId::AutoLoop, 35));
+}
+
+static void test_clip_pack_refuses_damage() {
+  static TestPack t;
+  ClipPack p;
+  static uint8_t erased[64];
+  memset(erased, 0xFF, sizeof(erased));
+  TEST_ASSERT_EQUAL(PackError::Magic, p.open(erased, sizeof(erased)));
+  TEST_ASSERT_FALSE(p.ok());
+  TEST_ASSERT_EQUAL(PackError::Short, p.open(t.bytes, 10));
+  TEST_ASSERT_EQUAL(PackError::Shape, p.open(t.bytes, t.len - 1));  // cut while flashing
+  uint8_t* frame = t.bytes + kPackHeaderLen + kPackEntryLen * (kClipCount + 5);
+  frame[0] ^= 1;
+  TEST_ASSERT_EQUAL(PackError::Crc, p.open(t.bytes, t.len));
+  TestPack::put(frame, 0x7FFFFFF0u, 4);  // outside the pack, with a good CRC
+  t.seal();
+  TEST_ASSERT_EQUAL(PackError::Frame, p.open(t.bytes, t.len));
+  TEST_ASSERT_FALSE(p.ok());
+}
+
+// Plays until the clip changes and returns how many frames that took.
+static int until(ClipPlayer& player, const ClipInput& in, ClipId c, int limit = 400) {
+  for (int i = 1; i <= limit; ++i) {
+    const Shot s = player.next(in);
+    if (s.clip == c && s.light == 255) return i;
+  }
+  return -1;
+}
+
+// The clip plays, and soon enough. until() gives -1 when it never does, and that is below any limit.
+static void plays_within(int limit, ClipPlayer& player, const ClipInput& in, ClipId c) {
+  const int frames = until(player, in, c);
+  TEST_ASSERT_GREATER_THAN(0, frames);
+  TEST_ASSERT_LESS_OR_EQUAL(limit, frames);
+}
+
+static void test_intro_never_stops() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  ClipInput in;  // nothing answers
+  const int n = p.count(ClipId::Intro);
+  Shot s;
+  for (int i = 0; i < n; ++i) {
+    in.can_up = i >= 40;
+    in.wifi_up = i >= 60;
+    in.caption = Caption::GuardSilent;
+    name_cause(in, false);
+    s = player.next(in);
+    TEST_ASSERT_TRUE(s.clip == ClipId::Intro);
+    TEST_ASSERT_EQUAL(i, s.frame);
+    TEST_ASSERT_FALSE(s.word);  // only the name of the project
+    TEST_ASSERT_EQUAL(Caption::None, s.caption);
+  }
+  s = player.next(in);  // it ends in DRIVER, without a blackout: the person is at the wheel and the box waits for QNX
+  TEST_ASSERT_TRUE(s.clip == ClipId::HomeLoop && s.frame == 0 && s.light == 255);
+  TEST_ASSERT_TRUE(s.word);
+  TEST_ASSERT_EQUAL(Caption::WaitQnx, s.caption);
+}
+
+static Caption cause_without_decision(bool can, bool wifi, bool qnx, bool qnx_ever) {
+  ClipInput in;
+  in.can_up = can, in.wifi_up = wifi, in.qnx_up = qnx;
+  name_cause(in, qnx_ever);
+  return in.caption;
+}
+
+static void test_the_cause_names_the_missing_link() {
+  TEST_ASSERT_EQUAL(Caption::WaitCan, cause_without_decision(false, false, false, false));  // just powered on
+  TEST_ASSERT_EQUAL(Caption::WaitWifi, cause_without_decision(true, false, false, false));
+  TEST_ASSERT_EQUAL(Caption::WaitQnx, cause_without_decision(true, true, false, false));
+  TEST_ASSERT_EQUAL(Caption::QnxLost, cause_without_decision(true, true, false, true));     // it was there and it is gone
+  TEST_ASSERT_EQUAL(Caption::QnxLost, cause_without_decision(false, true, false, true));    // the CAN bus does not explain it
+  TEST_ASSERT_EQUAL(Caption::NoWifi, cause_without_decision(true, false, false, true));
+  TEST_ASSERT_EQUAL(Caption::NoWifi, cause_without_decision(true, false, true, true));      // QNX still counts as up for a moment
+  TEST_ASSERT_EQUAL(Caption::GuardSilent, cause_without_decision(true, true, true, true));  // QNX answers but no decision came
+}
+
+// At power-on nobody has decided: DRIVER, waiting. Once QNX has decided, the same silence is UNSURE.
+static void test_waiting_is_driver_and_losing_is_unsure() {
+  for (int links = 0; links < 8; ++links) {
+    ClipInput in;
+    in.can_up = links & 1, in.wifi_up = links & 2, in.qnx_up = links & 4;
+    ClipInput later = in;
+    name_cause(in, false);
+    TEST_ASSERT_TRUE(in.scene == Scene::Home && !in.warning);
+    TEST_ASSERT_TRUE(in.caption == Caption::WaitCan || in.caption == Caption::WaitWifi || in.caption == Caption::WaitQnx);
+    name_cause(later, true);
+    TEST_ASSERT_TRUE(later.scene == Scene::Unsure);
+    TEST_ASSERT_TRUE(later.caption == Caption::NoWifi || later.caption == Caption::QnxLost || later.caption == Caption::GuardSilent);
+  }
+}
+
+static void test_a_fresh_decision_keeps_its_own_cause() {
+  ClipInput in = kAuto;
+  in.wifi_up = in.qnx_up = in.can_up = false;
+  name_cause(in, true);
+  TEST_ASSERT_EQUAL(Caption::PathClear, in.caption);
+  in = kFault;
+  in.can_up = false;
+  name_cause(in, false);
+  TEST_ASSERT_EQUAL(Caption::SensorsDisagree, in.caption);
+}
+
+static void test_the_words_wait_for_the_end_of_the_intro() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  ClipInput in = heard(Takeover::Driver, TakeoverReason::CarSilent);
+  in.can_up = false;  // the car is silent, and QNX says so: the intro goes on
+  Shot s;
+  for (int i = 0; i < p.count(ClipId::Intro); ++i) {
+    s = player.next(in);
+    TEST_ASSERT_TRUE(s.clip == ClipId::Intro && !s.word && s.caption == Caption::None);
+  }
+  s = player.next(in);
+  TEST_ASSERT_TRUE(s.word);
+  TEST_ASSERT_EQUAL(Caption::CarSilent, s.caption);
+}
+
+static void test_clip_routes() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  const struct { const ClipInput* from; ClipId loop; const ClipInput* to; ClipId via; } routes[] = {
+      {&kButton, ClipId::HomeLoop, &kAuto, ClipId::HomeToAuto},   {&kAuto, ClipId::AutoLoop, &kStop, ClipId::AutoToStop},
+      {&kStop, ClipId::StopLoop, &kAuto, ClipId::StopToAuto},     {&kAuto, ClipId::AutoLoop, &kFault, ClipId::Warning},
+      {&kAuto, ClipId::AutoLoop, &kButton, ClipId::AutoToDriver}, {&kStop, ClipId::StopLoop, &kButton, ClipId::StopToDriver},
+      {&kStop, ClipId::StopLoop, &kFault, ClipId::StopToDriver},
+  };
+  for (const auto& r : routes) {
+    ClipPlayer player(p);
+    player.skip_intro();
+    TEST_ASSERT_GREATER_THAN(0, until(player, *r.from, r.loop));
+    TEST_ASSERT_GREATER_THAN(0, until(player, *r.to, r.via));
+    Shot s = player.next(*r.to);
+    TEST_ASSERT_EQUAL(1, s.frame);  // the clip starts at its first frame and nothing is skipped
+    for (uint16_t i = 2; i < p.count(r.via); ++i) s = player.next(*r.to);
+    TEST_ASSERT_EQUAL(p.count(r.via) - 1, s.frame);
+    s = player.next(*r.to);
+    TEST_ASSERT_EQUAL(0, s.frame);
+    TEST_ASSERT_TRUE(s.clip == (r.to == &kAuto ? ClipId::AutoLoop : r.to == &kStop ? ClipId::StopLoop : ClipId::HomeLoop));
+  }
+}
+
+static void test_auto_is_left_within_half_a_second() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  for (int wait = 0; wait < 48; ++wait) {
+    ClipPlayer player(p);
+    player.skip_intro();
+    until(player, kAuto, ClipId::AutoLoop);
+    for (int i = 0; i < wait; ++i) player.next(kAuto);
+    Shot s = player.next(kStop);
+    TEST_ASSERT_EQUAL(Caption::ObstacleAhead, s.caption);  // the words never wait for the clip
+    if (s.clip != ClipId::AutoToStop) plays_within(11, player, kStop, ClipId::AutoToStop);
+  }
+}
+
+static void test_blackout_when_there_is_no_clip() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  player.skip_intro();
+  until(player, kButton, ClipId::HomeLoop);
+  Shot s = player.next(kStop);  // no clip goes from the driver to a stop. At once, at any frame
+  TEST_ASSERT_LESS_THAN(255, s.light);
+  TEST_ASSERT_EQUAL(Caption::ObstacleAhead, s.caption);
+  uint8_t last = s.light;
+  int steps = 1;
+  while ((s = player.next(kStop)).light < 255) {
+    TEST_ASSERT_LESS_OR_EQUAL(last, s.light);
+    last = s.light;
+    ++steps;
+  }
+  TEST_ASSERT_EQUAL(8, steps);  // a third of a second
+  TEST_ASSERT_EQUAL(0, last);
+  TEST_ASSERT_TRUE(s.clip == ClipId::StopLoop && s.frame == 0);
+}
+
+static void test_long_clip_is_cut_when_the_decision_changes() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  player.skip_intro();
+  until(player, kAuto, ClipId::AutoLoop);
+  until(player, kFault, ClipId::Warning);
+  TEST_ASSERT_LESS_THAN(255, player.next(kAuto).light);  // 3 s of warning do not outlive their cause
+  plays_within(9, player, kAuto, ClipId::AutoLoop);
+}
+
+// Nobody decides: UNSURE, with its own picture from any other state, and back to the one of QNX when it answers again.
+static void test_without_a_decision_the_box_is_unsure() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  const ClipInput lost;
+  const struct { const ClipInput* from; ClipId loop; } starts[] = {{&kAuto, ClipId::AutoLoop}, {&kStop, ClipId::StopLoop}, {&kButton, ClipId::HomeLoop}};
+  for (const auto& start : starts) {
+    ClipPlayer player(p);
+    player.skip_intro();
+    until(player, *start.from, start.loop);
+    Shot s = player.next(lost);
+    TEST_ASSERT_TRUE(s.word);
+    TEST_ASSERT_EQUAL(Caption::GuardSilent, s.caption);  // the words change at once
+    if (start.from == &kAuto && s.clip != ClipId::ToUnsure) plays_within(11, player, lost, ClipId::ToUnsure);
+    TEST_ASSERT_GREATER_THAN(0, until(player, lost, ClipId::UnsureLoop));
+    for (int i = 0; i < 200; ++i) TEST_ASSERT_TRUE(player.next(lost).clip == ClipId::UnsureLoop);  // and it stays there
+    TEST_ASSERT_GREATER_THAN(0, until(player, kFault, ClipId::HomeLoop));  // QNX is back and says DRIVER
+  }
+}
+
+static void test_stale_decision_is_never_shown() {
+  ClipInput in;
+  TakeoverDecision d;
+  d.decision = Takeover::Auto;
+  d.reason = TakeoverReason::PathClear;
+  for (int i = 0; i < 3; ++i) {
+    read_decision(i & 1, i >> 1, d, in);
+    TEST_ASSERT_TRUE(in.scene == Scene::Unsure && !in.warning && in.caption == Caption::GuardSilent);
+  }
+  // A fault that QNX does answer is DRIVER with its cause, not UNSURE.
+  d.decision = Takeover::Driver;
+  for (TakeoverReason why : {TakeoverReason::CarSilent, TakeoverReason::SensorMissing, TakeoverReason::SensorsDisagree, TakeoverReason::PilotSilent}) {
+    d.reason = why;
+    read_decision(true, true, d, in);
+    TEST_ASSERT_TRUE(in.scene == Scene::Home && in.warning);
+  }
+}
+
+// --- the strips and the pace of the car screen
+
+static void test_strip_packs_and_clips_a_block() {
+  uint16_t px[4 * 2] = {};
+  chaka::Strip s = {px, 4, 2, 16};                                 // lines 16 and 17 of a frame 4 pixels wide
+  const uint8_t rgb[2 * 2 * 3] = {1, 1, 1, 255, 0, 0, 2, 2, 2, 0, 0, 255};  // the right column: red, then blue
+  strip_block(s, rgb, -1, 16, 2, 2, 255, false);                   // the left column falls outside
+  TEST_ASSERT_EQUAL_HEX16(0x00F8, px[0]);                          // 0xF800 with the high byte first
+  TEST_ASSERT_EQUAL_HEX16(0x1F00, px[4]);
+  TEST_ASSERT_EQUAL_HEX16(0, px[1]);
+  strip_block(s, rgb, 0, 15, 2, 2, 255, true);                     // only its second line is in the strip
+  TEST_ASSERT_EQUAL_HEX16(0x00F8, px[1]);                          // blue, on a panel that swaps red and blue
+  TEST_ASSERT_EQUAL_HEX16(0x1F00, px[4]);
+  strip_block(s, rgb, 0, 16, 2, 2, 0, false);
+  TEST_ASSERT_EQUAL_HEX16(0, px[1]);                               // light 0 is black
+}
+
+static void test_strip_mask_blends_across_two_strips() {
+  uint16_t px[3 * 2] = {};
+  const uint8_t bits[3] = {0x0F, 0xF0, 0x0F};                      // 2 wide, 3 high: the left pixel, the right one, the left one
+  chaka::Strip s = {px, 3, 2, 0};
+  strip_mask(s, bits, 1, 1, 2, 3, 0xFFFFFF, 255, false);           // only its first line fits
+  TEST_ASSERT_EQUAL_HEX16(0xFFFF, px[4]);
+  TEST_ASSERT_EQUAL_HEX16(0, px[5]);
+  s.top = 2;
+  strip_fill(s, 0);
+  strip_mask(s, bits, 1, 1, 2, 3, 0xFFFFFF, 255, false);           // and here the other two
+  TEST_ASSERT_EQUAL_HEX16(0xFFFF, px[2]);
+  TEST_ASSERT_EQUAL_HEX16(0xFFFF, px[4]);
+  TEST_ASSERT_EQUAL_HEX16(0, px[1]);
+  strip_fill(s, 0);
+  strip_mask(s, bits, 1, 1, 2, 3, 0xFFFFFF, 0, false);
+  TEST_ASSERT_EQUAL_HEX16(0, px[2]);                               // opacity 0 leaves the picture alone
+}
+
+static void test_pacer_skips_late_frames() {
+  chaka::FramePacer p(25);                                         // 40 ms each
+  p.restart(1000);
+  TEST_ASSERT_EQUAL(1, p.due(1000));
+  TEST_ASSERT_EQUAL(0, p.due(40999));
+  TEST_ASSERT_EQUAL(1, p.wait_us(40999));
+  TEST_ASSERT_EQUAL(1, p.due(41000));
+  TEST_ASSERT_EQUAL(3, p.due(170000));                             // two periods were lost
+  TEST_ASSERT_EQUAL(1, p.due(5000000));                            // a long stall: go on from here
+  TEST_ASSERT_EQUAL(1, p.due(5040000));
+  chaka::FramePacer q(24);                                         // a period that is not a whole number of us
+  q.restart(0);
+  uint32_t n = 0;
+  for (uint64_t t = 0; t < 10000000; t += 1000) n += q.due(t);
+  TEST_ASSERT_EQUAL(240, n);
+}
+
+static void test_the_picture_waits_for_a_sound_but_the_words_do_not() {
+  chaka::Shot shown;
+  shown.word = true;
+  shown.caption = kAuto.caption;
+  TEST_ASSERT_TRUE(chaka::may_wait(shown, kAuto));
+  TEST_ASSERT_FALSE(chaka::may_wait(shown, kStop));
+  TEST_ASSERT_FALSE(chaka::may_wait(shown, ClipInput()));  // the guard went silent
+  shown.word = false;                                     // the intro: no state on screen that could be old
+  TEST_ASSERT_TRUE(chaka::may_wait(shown, kStop));
+}
+
+// Without clips to play, the box still says who drives and why.
+static void test_without_the_clips_the_words_stay() {
+  ClipInput lost;
+  lost.can_up = lost.wifi_up = true;
+  name_cause(lost, true);
+  const struct { ClipInput in; Caption says; } cases[] = {{kAuto, Caption::PathClear}, {kStop, Caption::ObstacleAhead}, {kButton, Caption::YouAreDriving},
+                                                          {kFault, Caption::SensorsDisagree}, {lost, Caption::QnxLost}};
+  Shot before;
+  for (const auto& c : cases) {
+    const Shot s = text_shot(c.in);
+    TEST_ASSERT_EQUAL(0, s.light);  // black: nothing of a pack is read
+    TEST_ASSERT_TRUE(s.word);
+    TEST_ASSERT_EQUAL(c.says, s.caption);
+    TEST_ASSERT_FALSE(s == before);               // new words are painted
+    TEST_ASSERT_TRUE(s == text_shot(c.in));       // the same ones are not painted again
+    TEST_ASSERT_TRUE(may_wait(s, c.in));          // so they leave a sound alone
+    if (before.word) TEST_ASSERT_FALSE(may_wait(before, c.in));
+    before = s;
+  }
+}
+
+// One frame that cannot be read does not take the car away; a flash that is gone does, and for good.
+static void test_one_bad_frame_does_not_stop_the_clips() {
+  Shot frame, black;
+  black.light = 0;
+  ClipHealth fade;
+  for (int i = 0; i < 5; ++i) fade.painted(frame, false);  // a fade that starts on the bad frame
+  TEST_ASSERT_TRUE(fade.good());
+  ClipHealth once;
+  for (int i = 0; i < 50; ++i) {  // the same bad frame, every time the clip goes round
+    once.painted(frame, false);
+    ++frame.frame;
+    once.painted(frame, false);
+    TEST_ASSERT_TRUE(once.good());  // two in a row pass too
+    ++frame.frame;
+    once.painted(frame, true);
+  }
+  ClipHealth gone;
+  for (int i = 1; i <= kBadReadsToStop; ++i) {
+    TEST_ASSERT_TRUE(gone.good());
+    gone.painted(black, true);  // the blackout between two clips reads nothing: it does not count as a good frame
+    ++frame.frame;
+    gone.painted(frame, false);
+  }
+  TEST_ASSERT_FALSE(gone.good());
+  for (int i = 0; i < 300; ++i) ++frame.frame, gone.painted(frame, false);  // the count does not wrap
+  TEST_ASSERT_FALSE(gone.good());
+}
+
+// The icons keep one rule: steady is connected, anything that moves is waiting or down.
+static void test_link_icons_move_only_while_a_link_is_down() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  player.skip_intro();
+  ClipInput in = kAuto;
+  for (int i = 0; i < 200; ++i) {
+    const Shot s = player.next(in);
+    TEST_ASSERT_EQUAL(255, s.can);
+    TEST_ASSERT_EQUAL(kWifiPieces, s.wifi);
+    TEST_ASSERT_EQUAL(255, s.qnx);
+  }
+  in.qnx_up = false;
+  int lit = 0, changes = 0;
+  uint8_t last = player.next(in).qnx;
+  for (int i = 0; i < 240; ++i) {  // ten seconds, with whatever blackout the scene takes
+    const Shot s = player.next(in);
+    TEST_ASSERT_EQUAL(255, s.can);
+    TEST_ASSERT_EQUAL(kWifiPieces, s.wifi);
+    TEST_ASSERT_TRUE(s.qnx == 255 || s.qnx == kIconDim);
+    lit += s.qnx == 255;
+    changes += s.qnx != last;
+    last = s.qnx;
+  }
+  TEST_ASSERT_EQUAL(120, lit);     // half of each second
+  TEST_ASSERT_EQUAL(20, changes);  // on and off once per second
+}
+
+static void test_wifi_fills_from_the_dot_up() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  player.skip_intro();
+  const ClipInput in;  // nothing answers
+  for (int i = 0; i < 128; ++i) {
+    const Shot s = player.next(in);
+    TEST_ASSERT_EQUAL(1 + i / 8 % 4, s.wifi);  // a third of a second per piece, and the dot never goes off
+    TEST_ASSERT_EQUAL(s.can, s.qnx);           // the other two blink together
+  }
+}
+
+// The intro plays clean. The clock of the icons still runs, so they come in at their place.
+static void test_the_intro_has_no_icons() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  for (const ClipInput& in : {ClipInput(), kAuto}) {
+    ClipPlayer player(p);
+    const int n = p.count(ClipId::Intro);
+    for (int i = 0; i < n; ++i) {
+      const Shot s = player.next(in);
+      TEST_ASSERT_TRUE(s.clip == ClipId::Intro && s.can == 0 && s.wifi == 0 && s.qnx == 0);
+    }
+    const Shot s = player.next(in);
+    TEST_ASSERT_EQUAL(255, s.can);
+    TEST_ASSERT_EQUAL(255, s.qnx);
+    TEST_ASSERT_EQUAL(in.wifi_up ? kWifiPieces : 1 + n / 8 % 4, s.wifi);
+  }
+}
+
+static void test_a_still_picture_is_drawn_again_for_an_icon() {
+  const chaka::Shot a;
+  chaka::Shot b = a;
+  TEST_ASSERT_TRUE(a == b);
+  b.can = kIconDim;
+  TEST_ASSERT_FALSE(a == b);
+  b = a, b.wifi = 1;
+  TEST_ASSERT_FALSE(a == b);
+  b = a, b.qnx = kIconDim;
+  TEST_ASSERT_FALSE(a == b);
 }
 
 int main(int, char**) {
@@ -231,7 +1121,59 @@ int main(int, char**) {
   RUN_TEST(test_unpack_checks_id_and_dlc);
   RUN_TEST(test_request_and_ack_roundtrip);
   RUN_TEST(test_freshness);
-  RUN_TEST(test_announce_state);
+  RUN_TEST(test_car_status_layout);
+  RUN_TEST(test_takeover_frames_refuse_bad_input);
+  RUN_TEST(test_undelivered_auto_is_not_shown);
+  RUN_TEST(test_knobs);
+  RUN_TEST(test_sensor_readings);
+  RUN_TEST(test_typed_distances);
+  RUN_TEST(test_sources);
+  RUN_TEST(test_one_press_is_always_enough);
+  RUN_TEST(test_give_back_does_not_stay);
+  RUN_TEST(test_take_stays_until_qnx_says_driver);
+  RUN_TEST(test_second_press_takes_the_car_again);
+  RUN_TEST(test_a_press_qnx_could_not_obey_is_not_undone);
+  RUN_TEST(test_lost_decisions_ask_for_the_driver);
+  RUN_TEST(test_press_needs_to_hold);
+  RUN_TEST(test_loose_button_counts_once);
+  RUN_TEST(test_motors_start_stopped);
+  RUN_TEST(test_motors_wait_for_the_driver_after_a_reset);
+  RUN_TEST(test_motors_stop_when_qnx_says_so);
+  RUN_TEST(test_motors_stop_on_silence);
+  RUN_TEST(test_lost_decisions_need_the_driver);
+  RUN_TEST(test_one_press_at_power_on);
+  RUN_TEST(test_motors_need_a_living_sender);
+  RUN_TEST(test_driver_stops_the_motors_at_once);
+  RUN_TEST(test_silenced_car_does_not_move);
+  RUN_TEST(test_wheel_test_ends_by_itself);
+  RUN_TEST(test_wheel_test_is_gone_once_qnx_speaks);
+  RUN_TEST(test_speed_has_a_limit);
+  RUN_TEST(test_announce_takeover);
+  RUN_TEST(test_the_names_of_the_states);
+  RUN_TEST(test_the_voice_says_what_the_screen_says);
   RUN_TEST(test_announce_debounce);
+  RUN_TEST(test_clip_pack_reads_frames);
+  RUN_TEST(test_clip_pack_refuses_damage);
+  RUN_TEST(test_intro_never_stops);
+  RUN_TEST(test_the_cause_names_the_missing_link);
+  RUN_TEST(test_waiting_is_driver_and_losing_is_unsure);
+  RUN_TEST(test_a_fresh_decision_keeps_its_own_cause);
+  RUN_TEST(test_the_words_wait_for_the_end_of_the_intro);
+  RUN_TEST(test_clip_routes);
+  RUN_TEST(test_auto_is_left_within_half_a_second);
+  RUN_TEST(test_blackout_when_there_is_no_clip);
+  RUN_TEST(test_long_clip_is_cut_when_the_decision_changes);
+  RUN_TEST(test_stale_decision_is_never_shown);
+  RUN_TEST(test_without_a_decision_the_box_is_unsure);
+  RUN_TEST(test_strip_packs_and_clips_a_block);
+  RUN_TEST(test_strip_mask_blends_across_two_strips);
+  RUN_TEST(test_pacer_skips_late_frames);
+  RUN_TEST(test_the_picture_waits_for_a_sound_but_the_words_do_not);
+  RUN_TEST(test_without_the_clips_the_words_stay);
+  RUN_TEST(test_one_bad_frame_does_not_stop_the_clips);
+  RUN_TEST(test_link_icons_move_only_while_a_link_is_down);
+  RUN_TEST(test_wifi_fills_from_the_dot_up);
+  RUN_TEST(test_the_intro_has_no_icons);
+  RUN_TEST(test_a_still_picture_is_drawn_again_for_an_icon);
   return UNITY_END();
 }

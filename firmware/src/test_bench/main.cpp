@@ -1,0 +1,285 @@
+// main.cpp: the test bench of the takeover demo (bare ESP32-S3): a simulated car that talks on the CAN bus.
+//   0x120 car status every 100 ms: laser and ultrasonic distance, and what the driver asks for.
+//   0x121 autopilot status every 100 ms: how sure the simulated autopilot is. There is no real autopilot.
+// Distances come from the real sensors or, for tests without them, from knobs ("source knobs|sensors", remembered) or
+// from the serial port ("source sim", forgotten at every reset; tools/host/rehearse.py types them).
+// The GPIO7 button is the driver taking the control or giving it back; BOOT silences the whole car. After any fault, and
+// after a start, QNX says DRIVER until that button gives the control back: one press (DriverRequests in car_inputs.h).
+// The motors turn only with a fresh AUTO from QNX, once the driver handed the car over (lib/chaka_core/motor_rule.h).
+// If the decisions stop arriving, the car asks for DRIVER itself: QNX may still hear it and know nothing.
+// It decides nothing: who drives is decided by qnx/takeover_guard, and the board LED repeats that answer.
+#include <Arduino.h>
+#include <Preferences.h>
+
+#include "can_bus.h"
+#include "car_inputs.h"
+#include "demo_frames.h"
+#include "motor_rule.h"
+#include "motors.h"
+#include "pins.h"
+#include "sensors.h"
+#include "takeover_frames.h"
+
+namespace {
+
+constexpr char kFirmware[] = "chaka-test-bench/0.4.2";
+constexpr uint32_t kFrameMs = 100;
+
+Preferences settings;
+chaka::Source source = chaka::Source::Knobs;
+chaka::Distance typed_laser, typed_ultrasonic;  // only with source sim
+bool muted = false;             // the whole car
+bool pilot_silent = false;
+bool qnx_off = false;           // pretend the decisions of QNX do not arrive; QNX still hears the car
+bool laser_off = false, ultrasonic_off = false;  // pretend a sensor is missing, from either source
+uint8_t confidence = 90;        // of the simulated autopilot when the knobs are not in use
+chaka::CarStatus car;
+chaka::PilotStatus pilot;
+chaka::TakeoverDecision decision;
+chaka::Freshness decision_seen(chaka::kMotorDecisionMs);  // the LED and the motors agree on what is fresh
+chaka::MotorRule motor_rule;
+chaka::DriverRequests driver_requests;
+uint8_t speed_left = chaka::kSpeedStartPct, speed_right = chaka::kSpeedStartPct;
+uint32_t last_frame = 0, last_log = 0;
+uint32_t tx_ok = 0, tx_fail = 0;
+
+void send(const chaka::CanFrame& f) {
+  if (muted) return;
+  if (canbus::send(f, 5)) ++tx_ok;
+  else ++tx_fail;
+}
+
+uint32_t knob_mv(int pin) {
+  uint32_t sum = 0;
+  for (int i = 0; i < 8; ++i) sum += analogReadMilliVolts(pin);
+  return sum / 8;
+}
+
+// The LED, the log and the button believe what the motors believe: after a loss, nothing until QNX says DRIVER.
+bool decision_fresh(uint32_t now) { return decision_seen.alive(now) && !motor_rule.decisions_lost(); }
+
+bool qnx_says_driver(uint32_t now) {
+  return decision_fresh(now) && decision.decision == chaka::Takeover::Driver;
+}
+
+void send_car(uint32_t now) {
+  chaka::Distance laser, ultrasonic;
+  if (source == chaka::Source::Sensors) {
+    laser = sensors::laser(now);
+    ultrasonic = sensors::ultrasonic(now);
+  } else if (source == chaka::Source::Simulated) {
+    laser = typed_laser;
+    ultrasonic = typed_ultrasonic;
+  } else {
+    laser = {chaka::knob_distance_mm(knob_mv(pins::BENCH_KNOB_LASER)), true};
+    ultrasonic = {chaka::knob_distance_mm(knob_mv(pins::BENCH_KNOB_ULTRASONIC)), true};
+  }
+  if (laser_off) laser = {};
+  if (ultrasonic_off) ultrasonic = {};
+  car.laser_mm = laser.mm;
+  car.ultrasonic_mm = ultrasonic.mm;
+  car.flags = chaka::car_flags(laser, ultrasonic, source);
+  car.driver = driver_requests.now(qnx_says_driver(now), motor_rule.decisions_lost(), now);
+  ++car.counter;
+  send(chaka::pack(car));
+}
+
+void send_pilot() {
+  pilot.confidence_pct = source == chaka::Source::Knobs
+                             ? chaka::knob_confidence_pct(knob_mv(pins::BENCH_KNOB_CONFIDENCE))
+                             : confidence;
+  ++pilot.counter;
+  if (!pilot_silent) send(chaka::pack(pilot));
+}
+
+void press_driver_button(uint32_t now) {
+  // The wheels may wait for the driver while QNX says AUTO: after a reset it did not notice, or with a new source.
+  const bool wheels_wait = motor_rule.state() == chaka::MotorState::WaitsForDriver;
+  // While something is wrong, QNX gives that as the reason and refuses to give the car back.
+  const bool qnx_can_obey = wheels_wait || decision.reason == chaka::TakeoverReason::DriverTook;
+  const chaka::DriverRequest asked = driver_requests.press(qnx_says_driver(now) || wheels_wait, qnx_can_obey, now);
+  motor_rule.driver(asked);
+  send_car(now);  // at once: a driver does not wait for the next period
+  Serial.printf("driver: %s\n", asked == chaka::DriverRequest::Take ? "takes the control" : "asks QNX to give it back");
+}
+
+void poll_can(uint32_t now) {
+  chaka::CanFrame f;
+  for (int i = 0; i < 16 && canbus::receive(f, 0); ++i)
+    if (!qnx_off && chaka::unpack(f, decision)) {
+      decision_seen.seen(now);
+      motor_rule.decision(decision, now);
+    }
+}
+
+// The board LED says who drives: green AUTO (blinking while the car waits for the driver to hand it over), red STOP,
+// blue DRIVER, amber no fresh decision, blinking white muted.
+void led(uint32_t now) {
+  uint8_t r = 30, g = 18, b = 0;
+  if (muted) r = g = b = (now / 250) % 2 ? 20 : 0;
+  else if (decision_fresh(now)) {
+    r = decision.decision == chaka::Takeover::Stop ? 40 : 0;
+    g = decision.decision == chaka::Takeover::Auto ? 40 : 0;
+    if (motor_rule.state() == chaka::MotorState::WaitsForDriver && (now / 250) % 2) g = 0;
+    b = decision.decision == chaka::Takeover::Driver ? 40 : 0;
+  }
+  neopixelWrite(pins::BENCH_RGB_LED, r, g, b);
+}
+
+void set_muted(bool m) {
+  muted = m;
+  motor_rule.silence(m);
+  Serial.printf("car %s\n", muted ? "SILENT (no frames at all)" : "talking");
+}
+
+// Every source starts clean: nothing typed or switched off for the one before stays behind. And the driver has to hand
+// the car over again, so wheels that turned on typed distances never go on by themselves with the sensors.
+void set_source(chaka::Source s) {
+  source = s;
+  if (chaka::source_is_remembered(s)) settings.putBool("sensors", s == chaka::Source::Sensors);
+  typed_laser = typed_ultrasonic = chaka::typed_distance(900);  // path clear, as in tools/host/fake_car.py
+  confidence = 90;
+  laser_off = ultrasonic_off = pilot_silent = qnx_off = false;
+  motor_rule.driver(chaka::DriverRequest::Take);
+}
+
+// "laser 200": that sensor measures this from now on, and it answers again if it was off.
+bool type_distance(int mm, chaka::Distance& typed, bool& off) {
+  const chaka::Distance d = chaka::typed_distance(mm);
+  if (source != chaka::Source::Simulated || !d.valid) {
+    Serial.println("refused: distances are typed in mm, and only with \"source sim\"");
+    return false;
+  }
+  typed = d;
+  off = false;
+  return true;
+}
+
+// Remembered: the car leaves the desk and its serial port with the speed it was given there.
+void set_speed(int left, int right) {
+  speed_left = chaka::limit_speed(left);
+  speed_right = chaka::limit_speed(right);
+  settings.putUChar("speed_l", speed_left);
+  settings.putUChar("speed_r", speed_right);
+  Serial.printf("speed: left %u right %u (limit %u)\n", speed_left, speed_right, chaka::kSpeedMaxPct);
+}
+
+// Wheels in the air. "wheels" is "left", "right" or "both".
+bool start_wheel_test(const char* wheels, uint32_t now) {
+  chaka::Wheels w;
+  if (strcmp(wheels, "left") == 0) w = chaka::Wheels::Left;
+  else if (strcmp(wheels, "right") == 0) w = chaka::Wheels::Right;
+  else if (strcmp(wheels, "both") == 0) w = chaka::Wheels::Both;
+  else return false;
+  if (!motor_rule.start_test(w, now))
+    Serial.println("refused: the car is silent, or QNX already spoke. Stop the guard, reset this board, try again");
+  else
+    Serial.printf("wheels %s for %lu s\n", wheels, (unsigned long)(chaka::kWheelTestMs / 1000));
+  return true;
+}
+
+void handle_serial(uint32_t now) {
+  static char line[32];
+  static size_t len = 0;
+  while (Serial.available() > 0) {
+    const int c = Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (len < sizeof(line) - 1) line[len++] = static_cast<char>(c);
+      continue;
+    }
+    if (len == 0) continue;
+    line[len] = 0;
+    len = 0;
+    int v = 0, w = 0;
+    chaka::Source s;
+    if (strncmp(line, "source ", 7) == 0 && chaka::source_from_name(line + 7, s)) set_source(s);
+    else if (strcmp(line, "laser off") == 0) laser_off = true;
+    else if (strcmp(line, "laser on") == 0) laser_off = false;
+    else if (strcmp(line, "ultra off") == 0) ultrasonic_off = true;
+    else if (strcmp(line, "ultra on") == 0) ultrasonic_off = false;
+    else if (sscanf(line, "laser %d", &v) == 1) {
+      if (!type_distance(v, typed_laser, laser_off)) continue;
+    } else if (sscanf(line, "ultra %d", &v) == 1) {
+      if (!type_distance(v, typed_ultrasonic, ultrasonic_off)) continue;
+    } else if (strcmp(line, "pilot off") == 0) pilot_silent = true;
+    else if (strcmp(line, "pilot on") == 0) pilot_silent = false;
+    else if (strcmp(line, "qnx off") == 0) qnx_off = true;
+    else if (strcmp(line, "qnx on") == 0) qnx_off = false;
+    else if (strcmp(line, "car off") == 0) set_muted(true);
+    else if (strcmp(line, "car on") == 0) set_muted(false);
+    else if (strcmp(line, "driver") == 0) press_driver_button(now);
+    else if (sscanf(line, "conf %d", &v) == 1 && v >= 0 && v <= 100) confidence = static_cast<uint8_t>(v);
+    else if (sscanf(line, "speed %d %d", &v, &w) == 2) set_speed(v, w);
+    else if (sscanf(line, "speed %d", &v) == 1) set_speed(v, v);
+    else if (strcmp(line, "wheels stop") == 0) motor_rule.stop_test();
+    else if (strncmp(line, "wheels ", 7) == 0 && start_wheel_test(line + 7, now)) continue;
+    else {
+      Serial.println("commands: source knobs|sensors|sim | laser on|off|<mm> | ultra on|off|<mm> (mm only with sim) | "
+                     "pilot on|off | qnx on|off (its decisions arrive or not) | car on|off | driver | conf <0-100> (the knobs have their own) | speed <0-80> [right] | "
+                     "wheels left|right|both|stop (in the air, only before QNX speaks)");
+      continue;
+    }
+    Serial.printf("ok %s\n", line);
+  }
+}
+
+chaka::PressDetector driver_button, mute_button;
+
+bool is_down(int button_pin) { return digitalRead(button_pin) == LOW; }  // push buttons to GND
+
+void print_distance(const char* name, uint16_t mm, uint8_t valid) {
+  if (valid) Serial.printf(" %s %u", name, mm);
+  else Serial.printf(" %s missing", name);
+}
+
+}  // namespace
+
+void setup() {
+  motors::begin();  // before anything else: the wheels stay still while the board starts
+  Serial.begin(115200);
+  delay(300);
+  Serial.printf("{\"t\":\"hello\",\"fw\":\"%s\"}\n", kFirmware);
+  pinMode(pins::BENCH_DRIVER_BUTTON, INPUT_PULLUP);
+  pinMode(pins::BENCH_MUTE_BUTTON, INPUT_PULLUP);
+  settings.begin("chaka", false);
+  source = settings.getBool("sensors", false) ? chaka::Source::Sensors : chaka::Source::Knobs;
+  speed_left = chaka::limit_speed(settings.getUChar("speed_l", chaka::kSpeedStartPct));
+  speed_right = chaka::limit_speed(settings.getUChar("speed_r", chaka::kSpeedStartPct));
+  if (!sensors::begin()) Serial.println("sensors: task FAILED");
+  canbus::begin(canbus::kMode, pins::CAN_TX, pins::CAN_RX, pins::CAN_BITRATE);
+}
+
+void loop() {
+  const uint32_t now = millis();
+  canbus::service();
+  poll_can(now);
+  handle_serial(now);
+  if (driver_button.pressed(is_down(pins::BENCH_DRIVER_BUTTON), now)) press_driver_button(now);
+  if (mute_button.pressed(is_down(pins::BENCH_MUTE_BUTTON), now)) set_muted(!muted);
+
+  const uint8_t turning = static_cast<uint8_t>(motor_rule.update(now));
+  motors::drive(turning & static_cast<uint8_t>(chaka::Wheels::Left) ? speed_left : 0,
+                turning & static_cast<uint8_t>(chaka::Wheels::Right) ? speed_right : 0);
+
+  if (now - last_frame >= kFrameMs) {
+    last_frame = now;
+    send_car(now);
+    send_pilot();
+    led(now);
+  }
+  if (now - last_log >= 1000) {
+    last_log = now;
+    const canbus::Health h = canbus::health();
+    const bool fresh = decision_fresh(now);
+    Serial.printf("stat %s", chaka::source_name(source));
+    print_distance("laser", car.laser_mm, car.flags & chaka::kLaserValid);
+    print_distance("ultra", car.ultrasonic_mm, car.flags & chaka::kUltrasonicValid);
+    Serial.printf(" conf %u driver %u qnx %s (%s) tx %lu fail %lu bus %u tec %u rec %u%s%s\n", pilot.confidence_pct,
+                  (unsigned)car.driver, fresh ? chaka::takeover_name(decision.decision) : "UNSURE",
+                  fresh ? chaka::takeover_reason_name(decision.reason) : "no fresh decision", (unsigned long)tx_ok,
+                  (unsigned long)tx_fail, (unsigned)h.state, h.tx_err, h.rx_err, muted ? " SILENT" : "",
+                  pilot_silent ? " pilot silent" : "");
+    Serial.printf("motors %s, speed %u/%u\n", chaka::motor_state_name(motor_rule.state()), speed_left, speed_right);
+  }
+  delay(1);
+}

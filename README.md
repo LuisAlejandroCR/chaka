@@ -1,68 +1,158 @@
-<!-- README.md: portada pública de chaka — qué es, cableado de las dos placas, cómo compilar y correr.
-     Los números de GPIO salen de firmware/include/pins.h (la fuente); este archivo solo los resume.
-     Lo aprendido y los errores pagados van en LEARNINGS.md, no aquí. -->
-# chaka
+<!-- README.md: portada de chaka para el jurado y para quien quiera replicarlo. Lleva lo mínimo: qué es, en qué va, dónde está
+     QNX, cómo arrancarlo, los pines, los límites y el uso de IA. Es el único Markdown del repo.
+     Solo describe lo que corre; lo demás dice "Pending". Los GPIO salen de firmware/include/pins.h. -->
 
-*Chaka* is Quechua for "bridge". A physical CAN bus brought into **QNX 8.0 running in QEMU** on a Windows PC,
-with two ESP32-S3 boards and no Raspberry Pi.
+<h1 align="center">chaka</h1>
 
-- `bms_sim` (ESP32-S3) plays a battery management system on the bus.
-- `gateway` (ESP32-S3 + 2.8" screen) bridges the bus to QNX over Wi-Fi/UDP and shows what QNX decided.
-- QNX runs the charge guard: **no fresh communication and acknowledgment from the BMS, no charging.**
+<p align="center">
+  <b>Real hardware for QNX 8.0 in QEMU, without a Raspberry Pi.</b><br>
+  Two ESP32-S3 boards and a CAN bus on your desk; the decision is made by a QNX process on your laptop.<br>
+  <i>Chaka</i> is Quechua for "bridge".
+</p>
 
-**Status: work in progress.** Today this repository holds the ESP32 firmware and a PC stand-in for the guard.
-The QNX side is not here yet, and nothing has run on the boards yet. The CAN frames are a demo layout of our
-own, not a standard. No timing or latency figures are published.
+<p align="center"><i>Demo video: pending. It will show the real boards.</i></p>
 
-## Layout
+QNX 8.0 is free for non-commercial use and runs in QEMU, but a virtual machine has no pins. chaka brings the wires in: an
+ESP32-S3 carries the frames of a CAN bus over Wi-Fi into QEMU, where the **bridge** turns the bus into a path. `cat
+/dev/chaka/can` shows the frames, and writing a line sends one.
 
-| Path | What |
+The demo on top is a **takeover guard**: a QNX process that takes the car away from a simulated autopilot when the two
+distance sensors contradict each other, something goes silent, or the driver steps in.
+
+```mermaid
+flowchart LR
+  SIM["<b>test_bench</b><br/>ESP32-S3<br/>the car"] <-->|"CAN, 125 kbit/s"| GW["<b>gateway</b> (the box)<br/>ESP32-S3, screen,<br/>speaker, button"]
+  subgraph QNX["QNX 8.0 in QEMU"]
+    B["<b>bridge</b>"] <-->|"/dev/chaka/can"| G["<b>takeover guard</b>"]
+  end
+  GW <-->|"Wi-Fi, UDP"| B
+```
+
+| Answer | When |
 |---|---|
-| `firmware/` | PlatformIO project: `gateway`, `bms_sim`, and host tests of `lib/chaka_core` |
-| `firmware/include/pins.h` | Every GPIO and panel constant |
-| `firmware/lib/chaka_core/` | UDP wire format (`wire.h`) and demo CAN frames (`demo_frames.h`), no Arduino |
-| `tools/host/fake_guard.py` | PC stand-in for the QNX guard, for bring-up only (Python 3, standard library) |
-| `tools/voice/make_voice.ps1` | Regenerates `firmware/src/gateway/voice_clips.h`, the spoken states (offline Windows voice) |
+| `AUTO` | Everyone talks, both sensors agree, the way is clear, and the driver handed the car over |
+| `STOP` | Both sensors see an obstacle close. `AUTO` returns by itself when it goes away |
+| `DRIVER` | The driver took the car, or anything failed. `AUTO` returns only when the fault is gone **and** the driver presses the button |
 
-## Hardware
+The person starts at the wheel: at power-on the box shows `DRIVER` and waits for QNX. If QNX was deciding and its answers stop, because
+the Wi-Fi or QNX is down, the wheels stop and the box shows `UNSURE` and the cause; `AUTO` comes back the same way, with the button.
 
-Two ESP32-S3 DevKitC-1 N16R8, one SN65HVD230 CAN transceiver module per board (3.3 V).
+## Status
 
-| Function | GPIO |
+Last run on 2026-12-12.
+
+| Piece | State | Check it with |
+|---|---|---|
+| Bridge and guard in QNX 8.0, with simulated boards | Runs | `tools/qemu/run_takeover_test.sh` |
+| The two real boards, the CAN bus, Wi-Fi and QNX, with **typed distances** instead of sensors | Runs: 82 of 82 checks | `tools/host/rehearse.py` |
+| Laser and ultrasonic sensors, motors and the small car | **Pending**: the code builds, the parts have not arrived | — |
+| Web page and video | **Pending** | — |
+
+## Where QNX is
+
+| QNX API | File and function | What it does |
+|---|---|---|
+| `resmgr_attach()` | [`bridge/main.c`](qnx/bridge/main.c): `attach_devices()`, `on_can_read()`, `on_can_write()` | The bus as `/dev/chaka/can`; two readers both see every frame |
+| Delayed `MsgReply()`, unblock pulse, `iofunc_notify()` | [`bridge/main.c`](qnx/bridge/main.c): `wake_readers()`, `on_can_unblock()`, `on_can_notify()` | A read waits for a frame without holding the bridge; `select()` works on the bus |
+| `select_attach()` | [`takeover_guard/main.c`](qnx/takeover_guard/main.c): `find_bridge()`, `on_bridge()` | Frames reach the guard's only thread as events |
+| `timer_create()` with a pulse | [`takeover_guard/main.c`](qnx/takeover_guard/main.c): `attach_timer()`, `push_back()`, `on_deadline()` | One deadline for the car and one for the autopilot: silence takes the car away |
+| `resmgr_attach()` | [`takeover_guard/main.c`](qnx/takeover_guard/main.c): `attach_decision()`, `on_read()` | `cat /dev/chaka/decision` tells who drives and why |
+| None, on purpose | [`takeover_policy.c`](qnx/takeover_guard/takeover_policy.c): `takeover_decide()` | The rule, in plain C, so it can also be tested on a PC |
+
+`qnx/charge_guard/` is a second, smaller example: a battery charge guard that talks to the box directly.
+
+## Run it
+
+| | |
 |---|---|
-| CAN TX → transceiver CTX | 18 |
-| CAN RX ← transceiver CRX | 8 |
-| BMS silence button (`bms_sim`) | 0 (BOOT) |
-| BMS fault button to GND (`bms_sim`): each press toggles an over-temp fault | 7 |
-| Box button to GND (`gateway`): say the current state aloud | 7 |
-| Speaker amp MAX98357A BCLK / LRC / DIN (`gateway`, I2S1) | 15 / 16 / 17 |
-| TFT SCLK / MOSI / MISO / CS / DC / RST (`gateway`) | 12 / 11 / 13 / 10 / 9 / 21 |
+| QNX version | 8.0.0 (SDP 8.0, free [QNX Everywhere](https://www.qnx.com/products/everywhere/) non-commercial license) |
+| Target | QEMU x86_64 8.2 inside WSL2 (Ubuntu 24.04); KVM is not needed |
+| Toolchain | `qcc -Vgcc_ntox86_64` |
 
-CANH to CANH and CANL to CANL between the two transceivers, common ground, 120 Ω at each end (most modules
-already have it: ~60 Ω between CANH and CANL with power off). Bus mode: build flag `CHAKA_CAN_MODE` in
-`platformio.ini` — `0` transceivers (default), `1` single open-drain wire with a 4.7 kΩ pull-up (bench only,
-unproven), `2` self-test on one board with no wires. Both boards must use the same mode.
+### 1. Prepare QNX, once
 
-## Build and run
+Install SDP 8.0 in `~/qnx800` inside WSL2 ([how](https://qnx.software/en/blog/2026/using-qnx-sdp-with-wsl2-on-windows)), then
+build the image in `~/qnx-work/vm`, where the scripts look for it:
+
+```bash
+sudo apt install -y qemu-system-x86 make g++ python3
+[ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+source ~/qnx800/qnxsdp-env.sh
+mkdir -p ~/qnx-work/vm && cd ~/qnx-work/vm
+image() { mkqnximage --type=qemu --arch=x86_64 --graphics=no --ssh-ident=$HOME/.ssh/id_ed25519.pub --build; }
+image
+# Without KVM, sshd crashes inside the guest: use the generic C code of OpenSSL, and build the image again.
+echo 'OPENSSL_ia32cap=0 /system/bin/sshd -f /system/etc/ssh/sshd_config' >> local/snippets/post_start.custom
+echo 'export OPENSSL_ia32cap=0' >> local/snippets/profile.custom
+image
+```
+
+### 2. Try it with no boards
+
+Inside WSL2, from the root of this repository:
+
+```bash
+bash tools/qemu/run_takeover_test.sh        # builds, boots QNX, runs every case, stops QEMU
+python3 tools/host/rehearse.py --no-boards  # the same with the real firmware of both boards, built for the PC
+```
+
+### 3. Flash the boards
+
+Needs [PlatformIO](https://platformio.org/). Use the UART USB port of each board.
 
 ```bash
 cd firmware
-cp src/gateway/secrets.h.example src/gateway/secrets.h   # then fill in Wi-Fi by hand; never committed
-pio run -e bms_sim -t upload -t monitor    # bare board, UART port
-pio run -e gateway -t upload -t monitor    # the box, native USB port
-pio test -e native                         # host tests
+cp src/gateway/secrets.h.example src/gateway/secrets.h   # fill in your 2.4 GHz Wi-Fi by hand; git-ignored
+pio run -e test_bench -t upload --upload-port <PORT_B>
+pio run -e gateway -t upload --upload-port <PORT_A>
 ```
 
-Then, from a PC on the same network, using the IP shown on the box:
+The box plays rendered clips from its `clips` partition. Without them it shows the same words on black.
+
+### 4. Join the boards and QNX
+
+With both boards plugged into the PC, one command boots QNX, types the distances, checks every case and stops QNX. If the
+motors have power they turn: wheels off the ground first.
 
 ```bash
-python tools/host/fake_guard.py <gateway-ip>
+pip install pyserial
+python tools/host/rehearse.py        # from Windows or Linux; --stay leaves QNX running to go on by hand
 ```
 
-Expected: green `CHARGE ALLOWED`; press BOOT on `bms_sim` → red `CHARGE BLOCKED`; stop the script → yellow
-`NO DECISION`. Each change of the shown state, once it holds 300 ms, plays a tone on the box: rising = CHARGE,
-low = BLOCK, single mid = UNSURE, falling = QNX link lost. Power-on is silent.
+## Hardware
 
-Serial commands — `gateway`: `dump`, `ip`, `demo 0-4`, `say`, `cue 0-3`, `mute 0|1` (tones only), `rot 0-7`,
-`inv 0|1`, `bgr 0|1`. `bms_sim`: `mute`, `talk`,
-`fault ot|ov|cell`, `clear`, `soc <0-100>`.
+Two ESP32-S3 DevKitC-1 N16R8, each with an SN65HVD230 CAN module (3.3 V). Wire CANH to CANH, CANL to CANL and a common ground;
+with the power off, CANH to CANL should read about 60 Ω.
+
+| Function | Board | GPIO |
+|---|---|---|
+| CAN TX → CTX / CAN RX ← CRX | both | 18 / 8 |
+| Driver button, to GND | `test_bench` | 7 |
+| VL53L0X laser SDA / SCL, from 3V3 | `test_bench` | 9 / 10, **not tested** |
+| US-100 ultrasonic TRIG / ECHO, from 3V3, back jumper removed | `test_bench` | 11 / 12, **not tested** |
+| Screen SCLK / MOSI / MISO / CS / DC / RST (2.8" ILI9341) | `gateway` | 12 / 11 / 13 / 10 / 9 / 21 |
+| Amplifier BCLK / LRC / DIN (MAX98357A) | `gateway` | 15 / 16 / 17 |
+| Say the current state, button to GND | `gateway` | 7 |
+
+The rest of the pins are in [`pins.h`](firmware/include/pins.h). Each board answers an unknown serial command with the list of the
+ones it has (115200 baud).
+
+## Limits
+
+- It is for learning and testing. QEMU and Wi-Fi give no real-time guarantees, and no timing figures are published.
+- The autopilot and its confidence are simulated: this is not a self-driving system, and nothing here is for a real vehicle.
+- A bench prototype: not certified, and no claim of compliance with any standard.
+
+## AI use
+
+**Claude Code** was used for research, code, tests and documentation in every folder of this repository; **Gemini**, for the
+first design of the box's screen. There is no AI model in the decision, on purpose. The author chose the problem, the scope
+and the limits, and answers for the result.
+
+**Prior work.** The display wiring and panel settings (`firmware/include/lgfx_panel.h` and the display pins in `pins.h`) come
+from an earlier personal project. The rest was started for this hackathon in December 2026.
+
+## License
+
+[Apache License 2.0](LICENSE). Copyright 2026 [@LuisAlejandroCR](https://github.com/LuisAlejandroCR), built for the
+[QNX Global Hackathon](https://qnx.devpost.com/). The QNX SDP has its own license from QNX and is not included.

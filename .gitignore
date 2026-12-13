@@ -9,3 +9,7 @@ secrets.h
 *.elf
 __pycache__/
 .venv/
+/firmware/*/build/
+/qnx/*/echo_client
+/qnx/*/build/
+*.o

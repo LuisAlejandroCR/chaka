@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """fake_guard.py: a stand-in for the QNX charge guard, run on the PC, to bring up the gateway and the BMS
-simulator before the QNX side exists. Standard library only. It is NOT the judged part: the guard that counts
-runs in C on QNX 8.0 and must keep the same policy and the same wire format (firmware/lib/chaka_core/wire.h).
+simulator without QNX. Standard library only. It is NOT the judged part: the guard that counts runs in C on
+QNX 8.0 (qnx/charge_guard) and keeps the same policy and wire format (firmware/lib/chaka_core/chaka_wire.h).
 
 Usage:  python tools/host/fake_guard.py <gateway-ip> [--port 7100] [--no-charge] [--quiet]
 """
@@ -42,7 +42,7 @@ def main():
     dest = (a.gateway, a.port)
     seq = req_counter = dec_counter = 0
     last_bms = last_hello = last_req = last_dec = last_print = 0.0
-    soc = faults = 0
+    soc = faults = bms_state = 0
     pending = {}  # request counter -> time sent
     last_ack = None  # (accepted, time)
     gw_status = None
@@ -67,7 +67,7 @@ def main():
                     word, dlc = struct.unpack_from("<IB", buf, 8)
                     can_id, data = word & 0x1FFFFFFF, buf[13:13 + dlc]
                     if can_id == ID_BMS_STATUS and dlc == 8:
-                        last_bms, soc = now, data[1]
+                        last_bms, bms_state, soc = now, data[0], data[1]
                     elif can_id == ID_BMS_LIMITS and dlc == 5:
                         faults = data[4]
                     elif can_id == ID_BMS_ACK and dlc == 3 and data[0] in pending:
@@ -93,16 +93,16 @@ def main():
         overdue = any(now - t > ACK_WINDOW for t in pending.values())
         if now - last_bms >= BMS_WINDOW:
             decision, reason = BLOCK, 1
-        elif faults:
+        elif faults or bms_state == 3:
             decision, reason = BLOCK, 2
+        elif soc >= 100:  # before the ack checks: a full battery also rejects requests
+            decision, reason = BLOCK, 5
         elif a.no_charge:
             decision, reason = BLOCK, 0
         elif last_ack and not last_ack[0]:
             decision, reason = BLOCK, 3
         elif overdue or not last_ack:
             decision, reason = BLOCK, 4
-        elif soc >= 100:
-            decision, reason = BLOCK, 5
         else:
             decision, reason = ALLOW, 6
         pending = {k: t for k, t in pending.items() if now - t <= 3 * ACK_WINDOW}
