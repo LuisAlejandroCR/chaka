@@ -863,6 +863,133 @@ static void test_announce_debounce() {
   TEST_ASSERT_EQUAL(Announce::Lost, d.current());
 }
 
+// ---- The tone that repeats until a person answers.
+
+using chaka::Alarm;
+using chaka::AlarmBeat;
+using chaka::AlarmRule;
+
+// The box as loop() runs it: one look every 100 ms, with the same debounce, and a speaker that plays what is due.
+struct AlarmBox {
+  AlarmRule rule;
+  AnnounceDebounce settled{300};
+  AlarmBeat beat;
+  uint32_t ms = 0;
+  int tones = 0;
+  uint32_t last_tone_ms = 0;
+  void look(Announce a, TakeoverReason why = TakeoverReason::None, bool raised = false) {
+    TakeoverDecision d;
+    d.reason = why;
+    d.raised = raised;
+    Announce out;
+    settled.update(a, ms, out);
+    if (beat.due(rule.update(a, settled.current(), d, ms), ms)) ++tones, last_tone_ms = ms;
+    ms += 100;
+  }
+  // How many tones sound in that time.
+  int run(uint32_t for_ms, Announce a, TakeoverReason why = TakeoverReason::None, bool raised = false) {
+    const int before = tones;
+    for (uint32_t t = 0; t < for_ms; t += 100) look(a, why, raised);
+    return tones - before;
+  }
+  // Someone gave the car to the autopilot and all was fine for a while.
+  void drive() {
+    run(1000, Announce::Driver, TakeoverReason::DriverTook);
+    run(2000, Announce::Auto, TakeoverReason::PathClear);
+  }
+};
+
+static void test_the_warning_sounds_until_it_ends() {
+  AlarmBox b;
+  b.drive();
+  TEST_ASSERT_EQUAL(0, b.tones);
+  b.look(Announce::TakeOver, TakeoverReason::SensorMissing);
+  TEST_ASSERT_EQUAL(1, b.tones);                                                            // at the first frame, with no hold
+  TEST_ASSERT_EQUAL(1, b.run(3900, Announce::TakeOver, TakeoverReason::SensorMissing));     // about every two seconds
+  const uint32_t raised_ms = b.ms;
+  b.look(Announce::TakeOver, TakeoverReason::SensorMissing, true);
+  TEST_ASSERT_EQUAL(raised_ms, b.last_tone_ms);                                             // harder, at once
+  TEST_ASSERT_EQUAL(Alarm::Harder, b.rule.level());
+  TEST_ASSERT_EQUAL(6, b.run(6400, Announce::TakeOver, TakeoverReason::SensorMissing, true));  // and every second
+  b.look(Announce::Driver, TakeoverReason::DriverTook);
+  TEST_ASSERT_EQUAL(Alarm::Quiet, b.rule.level());                                          // the frames say it: at once
+  TEST_ASSERT_EQUAL(0, b.run(20000, Announce::Driver, TakeoverReason::DriverTook));
+}
+
+static void test_it_insists_until_a_person_answers() {
+  AlarmBox b;
+  b.drive();
+  b.run(10500, Announce::TakeOver, TakeoverReason::PilotSilent, true);
+  TEST_ASSERT_EQUAL(10, b.run(30000, Announce::Driver, TakeoverReason::NobodyTook));        // every three seconds, with no end
+  b.look(Announce::Driver, TakeoverReason::DriverTook);                                     // the first press, told by the frames
+  TEST_ASSERT_EQUAL(Alarm::Quiet, b.rule.level());
+  TEST_ASSERT_EQUAL(0, b.run(20000, Announce::Driver, TakeoverReason::DriverTook));
+  // The button of the box answers too, and the same frame after it does not start it again.
+  b.drive();
+  b.run(500, Announce::TakeOver, TakeoverReason::PilotSilent);
+  b.run(4000, Announce::Driver, TakeoverReason::NobodyTook);
+  b.rule.pressed(b.ms);
+  TEST_ASSERT_EQUAL(0, b.run(20000, Announce::Driver, TakeoverReason::NobodyTook));
+  // A box that was reset finds that nobody answered yet.
+  AlarmBox fresh;
+  TEST_ASSERT_EQUAL(3, fresh.run(9000, Announce::Driver, TakeoverReason::NobodyTook));
+}
+
+// Failures without a warning: no link, no car on the bus, no sensor. Nobody has the car, so it insists.
+static void test_a_severe_failure_insists() {
+  const struct { Announce a; TakeoverReason why; } ends[] = {{Announce::Lost, TakeoverReason::None}, {Announce::Unsure, TakeoverReason::None},
+      {Announce::Driver, TakeoverReason::CarSilent}, {Announce::Driver, TakeoverReason::SensorMissing}};
+  for (const auto& e : ends) {
+    AlarmBox b;
+    b.run(5000, e.a, e.why);
+    TEST_ASSERT_EQUAL(0, b.tones);     // since power-on the person is at the wheel: there is nobody to call
+    b.drive();
+    b.run(500, e.a, e.why);
+    TEST_ASSERT_EQUAL(1, b.tones);
+    TEST_ASSERT_EQUAL(Alarm::Insist, b.rule.level());
+    // The failure went away. QNX says that a driver took over, because a car that lost it asks for that by itself.
+    b.rule.car_asks(DriverRequest::Take, b.ms);
+    TEST_ASSERT_EQUAL(3, b.run(9000, Announce::Driver, TakeoverReason::DriverTook));
+    b.rule.car_asks(DriverRequest::GiveBack, b.ms);  // that one is always a finger
+    TEST_ASSERT_EQUAL(Alarm::Quiet, b.rule.level());
+    TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Driver, TakeoverReason::DriverTook));
+  }
+}
+
+static void test_the_alarm_stays_quiet_when_a_person_drives() {
+  AlarmBox b;
+  b.drive();
+  TEST_ASSERT_EQUAL(0, b.run(300, Announce::Unsure));                                   // one late decision
+  TEST_ASSERT_EQUAL(0, b.run(1000, Announce::Auto, TakeoverReason::PathClear));
+  TEST_ASSERT_EQUAL(0, b.run(5000, Announce::Stop, TakeoverReason::Obstacle));
+  b.rule.car_asks(DriverRequest::Take, b.ms);                                           // a press, while the sensors disagree
+  TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Driver, TakeoverReason::SensorsDisagree));
+  TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Lost));                                    // the person has the car: nothing to insist on
+  b.drive();
+  TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Driver, TakeoverReason::DriverTook));
+}
+
+static void test_a_button_does_not_silence_the_warning() {
+  AlarmBox b;
+  b.drive();
+  b.run(5000, Announce::TakeOver, TakeoverReason::LowConfidence, true);
+  b.rule.pressed(b.ms);
+  TEST_ASSERT_EQUAL(Alarm::Harder, b.rule.level());  // the autopilot still drives, until QNX says otherwise
+  TEST_ASSERT_EQUAL(4, b.run(4000, Announce::TakeOver, TakeoverReason::LowConfidence, true));
+}
+
+static void test_two_tones_never_run_together() {
+  AlarmBeat b;
+  TEST_ASSERT_TRUE(b.due(Alarm::Warn, 5000));
+  TEST_ASSERT_FALSE(b.due(Alarm::Harder, 5100));  // the first one still sounds
+  TEST_ASSERT_TRUE(b.due(Alarm::Harder, 5600));
+  TEST_ASSERT_FALSE(b.due(Alarm::Harder, 6599));
+  TEST_ASSERT_TRUE(b.due(Alarm::Harder, 6600));
+  TEST_ASSERT_FALSE(b.due(Alarm::Quiet, 6700));   // muted, or answered
+  TEST_ASSERT_TRUE(b.due(Alarm::Insist, 6800));   // a new alarm does not wait
+  TEST_ASSERT_TRUE(b.due(Alarm::Insist, 9800));
+}
+
 // ---- Screen clips: a small pack with the real clip lengths at 24 fps and 4-byte "JPEGs".
 
 static const uint16_t kClipLen[kClipCount] = {192, 48, 24, 48, 19, 36, 19, 72, 36, 48, 24, 24};
@@ -1543,6 +1670,12 @@ int main(int, char**) {
   RUN_TEST(test_the_names_of_the_states);
   RUN_TEST(test_the_voice_says_what_the_screen_says);
   RUN_TEST(test_announce_debounce);
+  RUN_TEST(test_the_warning_sounds_until_it_ends);
+  RUN_TEST(test_it_insists_until_a_person_answers);
+  RUN_TEST(test_a_severe_failure_insists);
+  RUN_TEST(test_the_alarm_stays_quiet_when_a_person_drives);
+  RUN_TEST(test_a_button_does_not_silence_the_warning);
+  RUN_TEST(test_two_tones_never_run_together);
   RUN_TEST(test_clip_pack_reads_frames);
   RUN_TEST(test_clip_pack_refuses_damage);
   RUN_TEST(test_intro_never_stops);

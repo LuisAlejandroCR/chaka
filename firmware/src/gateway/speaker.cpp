@@ -34,12 +34,17 @@ struct Step {
   uint16_t ms;
 };
 
-// Rising = AUTO, low = STOP, two equal = DRIVER, single mid = unsure, falling triple = lost.
+// Rising = AUTO, low = STOP, two equal = DRIVER, single mid = unsure, falling triple = lost. TAKE OVER is three quick high
+// notes; once it asks harder, and when it insists, four quicker ones a fifth above. Both are short: the picture waits.
 const Step kCueAuto[] = {{660, 80}, {0, 25}, {990, 120}};
 const Step kCueStop[] = {{330, 260}};
 const Step kCueDriver[] = {{770, 110}, {0, 60}, {770, 110}};
 const Step kCueUnsure[] = {{550, 140}};
 const Step kCueLost[] = {{880, 90}, {0, 25}, {660, 90}, {0, 25}, {440, 160}};
+
+const Step kCueTakeOver[] = {{1047, 70}, {0, 30}, {1047, 70}, {0, 30}, {1047, 70}};
+const Step kCueHarder[] = {{1568, 45}, {0, 25}, {1568, 45}, {0, 25}, {1568, 45}, {0, 25}, {1568, 45}};
+constexpr uint32_t kAlarmPollMs = 20;
 
 struct Request {
   bool voice;
@@ -78,6 +83,11 @@ bool open_i2s() {
   return true;
 }
 
+chaka::Alarm wanted() { return muted_ ? chaka::Alarm::Quiet : alarm.load(); }
+
+// Whether the alarm started or ended after a sound did: that sound is old.
+bool cut_short(chaka::Alarm before) { return (before == chaka::Alarm::Quiet) != (wanted() == chaka::Alarm::Quiet); }
+
 void write_frames(size_t frames) {
   size_t written = 0;
   i2s_write(kPort, buf, frames * 2 * sizeof(int16_t), &written, portMAX_DELAY);
@@ -94,14 +104,19 @@ void close_i2s() {
   pins_low();
 }
 
-void play_steps(const Step* steps, size_t count) {
+void play_steps(const Step* steps, size_t count, chaka::Alarm before) {
   const uint32_t fade = kRate / 200;  // 5 ms ramps: no click at the edges
   for (size_t k = 0; k < count; ++k) {
-    const uint32_t total = kRate * steps[k].ms / 1000;
+    uint32_t total = kRate * steps[k].ms / 1000;
     const float step = 2.0f * static_cast<float>(M_PI) * steps[k].hz / kRate;
     float phase = 0;
     uint32_t done = 0;
     while (done < total) {
+      if (cut_short(before)) {  // down its ramp, and nothing after it
+        count = 0;
+        if (done == 0) return;
+        if (total - done > fade) total = done + fade;
+      }
       size_t f = 0;
       for (; f < kBlock && done < total; ++f, ++done) {
         float env = 1.0f;
@@ -116,9 +131,9 @@ void play_steps(const Step* steps, size_t count) {
   }
 }
 
-void play_clip(const VoiceClip& c) {
+void play_clip(const VoiceClip& c, chaka::Alarm before) {
   size_t done = 0;
-  while (done < c.samples) {
+  while (done < c.samples && !cut_short(before)) {
     size_t f = 0;
     for (; f < kBlock && done < c.samples; ++f, ++done) buf[f * 2] = buf[f * 2 + 1] = c.pcm[done];
     write_frames(f);
@@ -134,16 +149,21 @@ void play(const Request& r) {
     Serial.println("speaker: i2s FAILED");
     return;
   }
+  const chaka::Alarm before = wanted();
   const uint8_t i = static_cast<uint8_t>(r.state);
   if (r.voice && i < kPhrases) {
-    play_clip(kVoiceClips[i]);
+    play_clip(kVoiceClips[i], before);
   } else {
     switch (r.state) {
-      case chaka::Announce::Auto: play_steps(kCueAuto, sizeof(kCueAuto) / sizeof(kCueAuto[0])); break;
-      case chaka::Announce::Stop: play_steps(kCueStop, sizeof(kCueStop) / sizeof(kCueStop[0])); break;
-      case chaka::Announce::Driver: play_steps(kCueDriver, sizeof(kCueDriver) / sizeof(kCueDriver[0])); break;
-      case chaka::Announce::Lost: play_steps(kCueLost, sizeof(kCueLost) / sizeof(kCueLost[0])); break;
-      default: play_steps(kCueUnsure, sizeof(kCueUnsure) / sizeof(kCueUnsure[0])); break;
+      case chaka::Announce::Auto: play_steps(kCueAuto, sizeof(kCueAuto) / sizeof(kCueAuto[0]), before); break;
+      case chaka::Announce::Stop: play_steps(kCueStop, sizeof(kCueStop) / sizeof(kCueStop[0]), before); break;
+      case chaka::Announce::Driver: play_steps(kCueDriver, sizeof(kCueDriver) / sizeof(kCueDriver[0]), before); break;
+      case chaka::Announce::TakeOver:
+        if (alarm == chaka::Alarm::Harder || alarm == chaka::Alarm::Insist) play_steps(kCueHarder, sizeof(kCueHarder) / sizeof(kCueHarder[0]), before);
+        else play_steps(kCueTakeOver, sizeof(kCueTakeOver) / sizeof(kCueTakeOver[0]), before);
+        break;
+      case chaka::Announce::Lost: play_steps(kCueLost, sizeof(kCueLost) / sizeof(kCueLost[0]), before); break;
+      default: play_steps(kCueUnsure, sizeof(kCueUnsure) / sizeof(kCueUnsure[0]), before); break;
     }
   }
   close_i2s();
@@ -155,14 +175,17 @@ volatile bool voice_pending = false;  // a phrase is queued or playing: more pre
 
 void task(void*) {
   Request r;
+  chaka::AlarmBeat beat;
   for (;;) {
-    if (xQueueReceive(queue, &r, portMAX_DELAY) == pdTRUE) {
-      busy_ = true;
-      for (int ms = 0; ms < kFrameWaitMs && screen_task::sending(); ++ms) vTaskDelay(pdMS_TO_TICKS(1));
-      play(r);
-      if (r.voice) voice_pending = false;
-      if (uxQueueMessagesWaiting(queue) == 0) busy_ = false;
+    if (xQueueReceive(queue, &r, pdMS_TO_TICKS(kAlarmPollMs)) != pdTRUE) {
+      if (!beat.due(wanted(), millis())) continue;
+      r = Request{false, chaka::Announce::TakeOver};
     }
+    busy_ = true;
+    for (int ms = 0; ms < kFrameWaitMs && screen_task::sending(); ++ms) vTaskDelay(pdMS_TO_TICKS(1));
+    play(r);
+    if (r.voice) voice_pending = false;
+    if (uxQueueMessagesWaiting(queue) == 0) busy_ = false;
   }
 }
 
