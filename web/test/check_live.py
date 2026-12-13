@@ -67,6 +67,8 @@ class Visitor:
 def to_the_card(v, way):
     """The first click: from the landing, or from the tab. With the keyboard it is the same two presses of Enter."""
     page = v.open("" if way == "landing" else "viewer?mode=demo")
+    if way != "landing":
+        page.wait_for_selector("#cases button")  # a page that is left while it loads writes in its console what it did not get
     link = page.locator(".hero a", has_text="See the real run") if way == "landing" else page.locator("#live-link")
     if way == "keyboard":
         link.focus()
@@ -149,6 +151,22 @@ def slow(browser, name):
         page.wait_for_selector("#cases button", timeout=4000)
         check(page.is_visible("#notice") and page.inner_text("#play-label") == "Pause", f"{name} {what}: the recorded run plays")
         v.close()
+
+
+def offline(browser, name):
+    """The network goes after the card came: it says so, and the same button works when it is back."""
+    v = Visitor(browser)
+    page = v.open()
+    page.route("**/live/state", lambda r: r.abort())
+    page.route("**/real-run.json", lambda r: r.abort())
+    page.click("[data-part=connect]")
+    expect(page.locator(".status")).to_have_text("No connection. Try again.", timeout=4000)
+    check((page.inner_text("[data-part=connect]"), page.is_visible("#show")) == ("Connect live", False), f"{name} offline: the card stays, and says why")
+    page.unroute("**/real-run.json")
+    page.click("[data-part=connect]")
+    page.wait_for_selector("#cases button", timeout=4000)
+    check(page.is_visible("#notice"), f"{name} offline: and the button works again")
+    v.close()
 
 
 def on(browser, name, shot):
@@ -290,6 +308,7 @@ def main():
 
             off(browser, name, shot)
             slow(browser, name)
+            offline(browser, name)
             own(browser, name, shot)
             on(browser, name, shot)
             real(browser, name, shot)

@@ -220,7 +220,7 @@ drawScene = buildScene($("frame"), await getJson("data/scene.json"));
 const REAL = "data/real-run.json";
 if (mode === "demo") startReplay("data/run.json");
 else if (params.has("step") || location.hash === "#run") startReplay(REAL);
-else if (atHome && await fetch("live.json").then((r) => r.status !== 404, () => true)) watch((query, wait) => getJson(`live.json${query}`, { signal: AbortSignal.timeout(wait) }));
+else if (atHome && await fetch("live.json?after=0").then((r) => r.status !== 404, () => true)) watch((query, wait) => getJson(`live.json${query}`, { signal: AbortSignal.timeout(wait) }));
 else {
   const desk = createDesk(), leave = (to) => {  // "back" comes back to the card, and "forward" to what it opened
     $("connect").hidden = entered = true;
@@ -229,7 +229,8 @@ else {
   createCard($("connect"), {
     look: desk.look,
     live() { leave(""); watch(desk.ask, SILENT); },
-    off() {
+    async off() {
+      await getJson(REAL);  // without it there is nothing to open, and the card says so
       leave("#run");
       $("notice").hidden = false;
       startReplay(REAL, true).then(arrive);

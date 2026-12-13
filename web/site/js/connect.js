@@ -28,7 +28,7 @@ export async function askLocal(query = "", wait = PATIENCE) {
   return answer;
 }
 
-/** @param look says if the car of the author is live. @param live opens it, off opens the recorded run, and own the view of this computer. */
+/** @param look says if the car of the author is live. @param live opens it, off opens the recorded run or throws, and own the view of this computer. */
 export function createCard(root, { look, live, off, own }) {
   const $ = (name) => root.querySelector(`[data-part="${name}"]`);
   let turn = 0, looking = false, found = false, hurry = () => {};
@@ -49,8 +49,11 @@ export function createCard(root, { look, live, off, own }) {
     say("Looking for the car");
     const answer = await look();
     if (mine !== turn || root.hidden) return;  // the person went on to something else
-    if (answer) live();
-    else off();
+    if (answer) return live();
+    await off().catch(() => {
+      rest();
+      say("No connection. Try again.", "unsure");
+    });
   }
 
   function rest() {

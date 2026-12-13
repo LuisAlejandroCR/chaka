@@ -889,6 +889,9 @@ def address(browser):
     page.goto(URL + "viewer")
     page.wait_for_selector("#cases button")
     check(page.get_attribute("#demo-link", "aria-current") == "page", "without a mode it is the demo")
+    page.context.close()
+
+    page = browser.new_context().new_page()  # the browser writes in its console that this server has no source and no receiver
     page.goto(URL)
     page.click(".hero a >> text=See the real run")
     page.click("[data-part=connect]")
