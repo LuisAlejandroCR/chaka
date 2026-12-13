@@ -153,6 +153,7 @@ chaka::ClipInput input_of(const ScreenModel& m) {
 void task(void*) {
   lcd.init();
   lcd.setRotation(pins::CLIP_ROTATION);
+  lcd.fillScreen(0);  // before the clips are opened: what the panel holds after its reset is white
   bool clips = open_clips();
 
   chaka::ClipPlayer player(pack);

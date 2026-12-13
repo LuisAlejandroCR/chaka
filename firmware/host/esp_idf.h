@@ -115,6 +115,7 @@ struct PanelLGFX {
   int at = 0;
   void init() {}
   void setRotation(int) {}
+  void fillScreen(int) {}
   void invertDisplay(bool) {}
   void set_spi_hz(uint32_t) {}
   void set_drive(int) {}
