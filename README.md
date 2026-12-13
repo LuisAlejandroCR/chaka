@@ -46,7 +46,8 @@ Last run on 2026-12-12.
 | Bridge and guard in QNX 8.0, with simulated boards | Runs | `tools/qemu/run_takeover_test.sh` |
 | The two real boards, the CAN bus, Wi-Fi and QNX, with **typed distances** instead of sensors | Runs: 82 of 82 checks | `tools/host/rehearse.py` |
 | Laser and ultrasonic sensors, motors and the small car | **Pending**: the code builds, the parts have not arrived | — |
-| Web page and video | **Pending** | — |
+| Web page: the cases step by step, and a live view that only watches | Runs with **simulated data**; it has not read a real QNX yet | `python web/live_server.py --simulate`, then `http://127.0.0.1:8013/` |
+| Video | **Pending** | — |
 
 ## Where QNX is
 
@@ -149,8 +150,10 @@ ones it has (115200 baud).
 first design of the box's screen. There is no AI model in the decision, on purpose. The author chose the problem, the scope
 and the limits, and answers for the result.
 
-**Prior work.** The display wiring and panel settings (`firmware/include/lgfx_panel.h` and the display pins in `pins.h`) come
-from an earlier personal project. The rest was started for this hackathon in December 2026.
+**Prior work.** The author already had reference notes on this board and its screen: the pinout, the panel driver and the settings that keep
+the picture the right way up. From there come the pins of the box in `pins.h` and one short settings file, `lgfx_panel.h`, reused
+from an earlier personal project. The rest of the firmware, and everything in QNX and on the web, was written for this hackathon from
+December 2026.
 
 ## License
 
