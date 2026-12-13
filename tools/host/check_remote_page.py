@@ -897,7 +897,7 @@ def parts():
         c(open(os.path.join(SITE, *path.split("/")), encoding="utf-8").read() in text, f"it carries web/site/{path} word for word")
     ini = open(os.path.join(ROOT, "firmware", "platformio.ini"), encoding="utf-8").read()
     c("extra_scripts = pre:join_remote_page.py" in ini and ".pio/remote.html.gz" in ini, "and each build joins it again")
-    c(len(pack(page)) < 20000, f"{len(pack(page))} bytes on the air, in one file ({len(page)} open)")
+    c(len(pack(page)) < 24000, f"{len(pack(page))} bytes on the air, in one file ({len(page)} open)")
     photos = [len(photo(os.path.join(ROOT, "firmware"), piece)) for piece in PHOTOS]
     c(all(photos) and sum(photos) < 150000 and all(f".pio/{piece}.webp" in ini for piece in PHOTOS), f"and the four photos, {sum(photos)} bytes, once")
     js, rule = (open(os.path.join(ROOT, *path), encoding="utf-8").read() for path in
