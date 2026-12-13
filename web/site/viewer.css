@@ -75,7 +75,7 @@
 .cases button { display: flex; align-items: center; gap: 10px; text-align: left; line-height: 1.2; color: var(--bright); }
 .cases button:hover { border-color: var(--dim); }
 .cases svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--mute); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-.cases button[aria-pressed="true"] { border-color: var(--bright); color: var(--light); }
+.cases button[aria-pressed="true"] { border-color: var(--bright); background: var(--wash); color: var(--light); }
 .cases [aria-pressed="true"] svg { stroke: var(--tone); }
 @media (max-width: 300px) { .cases { grid-template-columns: 1fr; } .transport { gap: 6px; } .transport #play { padding: 0 8px; } }
 .live .transport, .live .cases { display: none; }

@@ -1,5 +1,5 @@
-// viewer.js: the viewer. It draws the state and moves the replay, event by event; it waits at every press of the driver button,
-// because that is the rule it tells. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
+// viewer.js: the viewer. It draws the state and moves the replay, event by event; at every press of the driver button it gives
+// the person time to be the driver, because that is the rule it tells, and then goes on. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
 // reads; anywhere else it replays the run that was recorded there, data/real-run.json. What each state says is in state.js, the picture in scene.js, and the table with its two files in panel.js.
 import { addEvents, newRecording, toRun } from "./data.js";
 import { createPanel } from "./panel.js";
@@ -7,7 +7,9 @@ import { buildScene, el } from "./scene.js";
 import { allSteps, buttonAt, readState } from "./state.js";
 
 const $ = (id) => document.getElementById(id);
-const STEP_PAUSE = 4200;  // reading pace of the page, nothing measured
+// The reading pace of the page, nothing measured: a step, a press that the person can do first, and the clear road that opens
+// a case, which is short because it looks the same in all of them.
+const STEP_PAUSE = 4200, PRESS_PAUSE = 8000, OPENING = 600;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const params = new URLSearchParams(location.search);
 const mode = params.get("mode") === "live" ? "live" : "demo";
@@ -53,7 +55,7 @@ function draw(step) {
 
 // ---- the replay ----
 
-let run, all, at = 0, timer = 0, playing = false;
+let run, all, at = 0, timer = 0, playing = false, opening = false;  // opening: it came to the start of a case, and not with the page
 const isLast = () => at === all.length - 1;
 
 function render(say = true) {
@@ -80,21 +82,30 @@ function render(say = true) {
 function go(to) {
   if (!all[to]) return;
   at = to;
+  opening = all[to].s === 0;
   history.replaceState(null, "", `?mode=${mode}&step=${at + 1}`);
   render();
   plan();
 }
 
-// While it plays, the next step comes by itself, unless it is a press: a person has to do that one.
+// While it plays, the next step comes by itself.
 function plan() {
   clearTimeout(timer);
   if (isLast()) playing = false;
-  if (playing && !all[at + 1].step.press) timer = setTimeout(go, STEP_PAUSE, at + 1);
+  if (playing) timer = setTimeout(go, opening ? OPENING : all[at + 1].step.press ? PRESS_PAUSE : STEP_PAUSE, at + 1);
   $("play").classList.toggle("on", playing);
   setText($("play-label"), playing ? "Pause" : isLast() ? "Play again" : "Play");
 }
 
 function stop() { playing = false; plan(); }
+
+/** Plays the case i from its clear road, where the person can see it: on a phone the card is above the buttons. */
+function play(i) {
+  playing = true;
+  go(all.findIndex((e) => e.c === i));
+  const { top, bottom } = $("word").getBoundingClientRect();
+  if (top < 0 || bottom > innerHeight) $("show").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
+}
 
 function startReplay() {
   all = allSteps(run);
@@ -108,7 +119,7 @@ function startReplay() {
     icon.append(el("use", { href: `#i-${c.id}` }));
     b.append(icon, c.title);
     b.dataset.tone = c.steps.map((s) => readState(s).tone).find((t) => t !== "auto");
-    b.addEventListener("click", () => go(all.findIndex((e) => e.c === i)));
+    b.addEventListener("click", () => play(i));
     return b;
   }));
   const move = (by) => { stop(); go(at + by); };
@@ -117,10 +128,7 @@ function startReplay() {
   $("play").addEventListener("click", () => {
     if (playing) return stop();
     playing = true;
-    if (isLast()) return go(0);
-    if (all[at + 1].step.press) $("press").focus();
-    else if (all[at].s > 0) return go(at + 1);
-    plan();
+    go(isLast() ? 0 : at + 1);
   });
   $("press").addEventListener("click", () => {
     const b = buttonAt(all[at].step, all[at + 1]?.step);

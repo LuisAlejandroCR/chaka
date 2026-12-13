@@ -339,9 +339,9 @@ def behavior(browser):
     expect(page.locator("#word")).to_have_text("STOP", timeout=9000)
     expect(page.locator("#word")).to_have_text("AUTO", timeout=9000)
     check(True, "it plays by itself, and the obstacle needs nobody")
-    page.wait_for_selector(".your-turn", timeout=20000)
+    page.wait_for_function("() => document.querySelector('.your-turn') && document.querySelector('#word').textContent === 'DRIVER'", timeout=20000)
     page.wait_for_timeout(5500)
-    check(word() == "DRIVER" and "step 3 of 4" in page.inner_text("#count"), "after a fault it waits for the button", page.inner_text("#count"))
+    check(word() == "DRIVER" and "step 3 of 4" in page.inner_text("#count"), "after a fault it gives the person time to press", page.inner_text("#count"))
     page.click("#press")
     check(word() == "AUTO", "the press gives the car back", word())
     page.context.close()
@@ -351,9 +351,11 @@ def behavior(browser):
     moving = page.evaluate("document.getAnimations().length")
     check("step 1 of 3" in page.inner_text("#count") and moving == 0, "reduced motion: nothing starts by itself")
     page.click("#cases button:nth-child(2)")
+    expect(page.locator("#word")).to_have_text("DRIVER")
     check(page.evaluate("document.getAnimations().length") == 0, "reduced motion: nothing is animated")
     page.focus("#cases button:nth-child(2)")
     page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowLeft")
     page.focus("#press")
     page.keyboard.press("Enter")
     check((word(), page.inner_text("#cause")) == ("DRIVER", "The sensors disagree") and "does not count" in page.inner_text("#hint"), "keyboard: a press during the fault does not count", page.inner_text("#hint"))
@@ -366,12 +368,11 @@ def behavior(browser):
     for _ in range(40):
         page.keyboard.press("Tab")
         seen.append(page.evaluate("document.activeElement.id || document.activeElement.textContent.slice(0, 20)"))
-    want = ["demo-link", "live-link", "press", "back", "play", "next", "Obstacle", "Driver steps in", "Data", "What is real, and wha"[:20]]
+    want = ["demo-link", "live-link", "press", "back", "play", "next", "Obstacle", "Driver steps in", "Data Simulated", "What is real, and wha"[:20]]
     check(all(w in seen for w in want), "keyboard: Tab reaches every control", seen)
     page.set_viewport_size({"width": 375, "height": 812})
     page.click("#cases button:nth-child(2)")
-    page.click("#next")
-    page.click("#next")
+    expect(page.locator("#count")).to_have_text("Sensors disagree, step 3 of 4", timeout=9000)
     page.evaluate("scrollTo(0, 0)")
     check(page.evaluate("document.querySelector('.your-turn .press').getBoundingClientRect().bottom <= innerHeight"),
           "phone: the button is in sight when the replay waits for it")
@@ -394,6 +395,52 @@ def behavior(browser):
     check(page.url == URL + "#rules" and page.is_visible("#rules"), "without JavaScript the rule can be read")
     page.context.close()
     check(not errors, "no errors in the console", errors)
+
+
+# After a press: what is on screen until the fault shows, and what is marked.
+PRESSED = """async (button) => {
+  const $ = (s) => document.querySelector(s), start = performance.now(), word = $('#word').textContent;
+  document.querySelector(button).click();
+  const got = { first: $('#word').textContent, marked: $('#cases [aria-pressed=true]').textContent, play: $('#play-label').textContent };
+  while ($('#word').textContent === 'AUTO' && performance.now() - start < 3000) await new Promise(requestAnimationFrame);
+  return { ...got, word: $('#word').textContent, cause: $('#cause').textContent, soon: performance.now() - start < 1000 }; }"""
+
+
+def in_sight(page, what="#word"):
+    page.wait_for_timeout(700)  # the page may be going there
+    return page.evaluate("(s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }", what)
+
+
+def cards(browser):
+    """Every card answers at once, wherever the replay is: marked, playing from AUTO, and its fault on screen in less than a second."""
+    errors = []
+    for size, motion in (((1440, 900), "no-preference"), ((1440, 900), "reduce"), ((375, 812), "no-preference")):
+        page = open_page(browser, size, errors, VIEWER + "&step=1", reduced_motion=motion)  # paused
+        for i, c in enumerate(RUN["cases"]):
+            got = page.evaluate(PRESSED, f"#cases button:nth-child({i + 1})")
+            want = {"first": "AUTO", "marked": c["title"], "play": "Pause", "word": c["steps"][1]["decision"] or "UNSURE", "soon": True}
+            check({k: got[k] for k in want} == want and in_sight(page), f"cards {size[0]}, {motion}: {c['title']} shows {want['word']} at once", got)
+        page.context.close()
+
+    page = open_page(browser, (1440, 900), errors, VIEWER + "&step=1")
+    page.click("#cases button:nth-child(2)")
+    count = page.locator("#count")
+    expect(count).to_have_text("Sensors disagree, step 3 of 4", timeout=9000)
+    check(page.is_visible(".your-turn"), "cards: the driver can press the button of the replay")
+    expect(count).to_have_text("Sensors disagree, step 4 of 4", timeout=12000)
+    check(page.inner_text("#word") == "AUTO", "cards: the case goes on by itself to AUTO")
+    expect(count).to_have_text("CAN cable out, step 2 of 4", timeout=9000)
+    check(True, "cards: and to the next case")
+    page.click("#play")
+    page.wait_for_timeout(5000)
+    check(count.text_content() == "CAN cable out, step 2 of 4" and page.inner_text("#play-label") == "Play", "cards: pause stops it", count.text_content())
+    page.click("#play")
+    check(count.text_content() == "CAN cable out, step 3 of 4", "cards: play goes on at once", count.text_content())
+    page.click("#back")
+    page.wait_for_timeout(5000)
+    check(count.text_content() == "CAN cable out, step 2 of 4", "cards: previous goes back, and waits there", count.text_content())
+    page.context.close()
+    check(not errors, "cards: no errors in the console", errors)
 
 
 def address(browser):
@@ -521,6 +568,7 @@ def main():
                 if name == "chromium":
                     story(browser)
                     behavior(browser)
+                    cards(browser)
                 browser.close()
             browser = p.chromium.launch(args=["--host-resolver-rules=MAP chaka.test 127.0.0.1"])
             address(browser)
