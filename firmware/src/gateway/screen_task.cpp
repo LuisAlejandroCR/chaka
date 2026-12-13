@@ -3,6 +3,7 @@
 #include "screen_task.h"
 
 #include <Arduino.h>
+#include <esp_attr.h>
 #include <esp_heap_caps.h>
 #include <esp_partition.h>
 #include <esp_timer.h>
@@ -39,7 +40,8 @@ Stats stats;
 
 PanelLGFX lcd;
 chaka::ClipPack pack;
-FrameMemory mem = {};
+DMA_ATTR uint16_t strips[2][kFrameW * kStripLines];  // not from the heap: the words need them even when memory is short
+FrameMemory mem = {{strips[0], strips[1]}, nullptr};
 std::atomic<bool> sending_{false};
 
 struct Guard {
@@ -54,10 +56,6 @@ Mail take_mail() {
   mail = Mail{};
   mail.model = last;
   return m;
-}
-
-uint16_t* new_strip() {
-  return static_cast<uint16_t*>(heap_caps_malloc(kFrameW * kStripLines * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
 }
 
 // Maps the clips and reserves the memory to decode them. On failure the reason goes to the serial port.
@@ -142,14 +140,10 @@ chaka::ClipInput input_of(const ScreenModel& m) {
 void task(void*) {
   lcd.init();
   lcd.setRotation(pins::CLIP_ROTATION);
-  for (uint16_t*& s : mem.strip) s = new_strip();
-  if (!mem.strip[0] || !mem.strip[1]) {
-    Serial.println("screen: OFF, no memory");
-    vTaskDelete(nullptr);
-  }
   bool clips = open_clips();
 
   chaka::ClipPlayer player(pack);
+  chaka::ClipHealth health;
   chaka::FramePacer pacer(clips ? pack.fps() : kWordsFps);
   chaka::Shot shot, shown;
   bool redraw = true;
@@ -209,12 +203,14 @@ void task(void*) {
     }
     for (uint32_t i = 0; i < due; ++i) shot = clips ? player.next(now) : chaka::text_shot(now);
     if (due > 0 && (redraw || !(shot == shown))) {
-      if (!play_frame(shot, clips, swap_rb)) {
-        // Flash does not heal: the words alone from here on, over the broken frame and until the next reset.
-        Serial.printf("screen: words, frame %u of %s cannot be read\n", shot.frame, chaka::clip_name(shot.clip));
-        clips = false;
+      const bool ok = play_frame(shot, clips, swap_rb);
+      health.painted(shot, ok);
+      if (!ok) {
+        // The words over the broken frame. The next frame is tried again, unless the clips are past saving.
+        clips = health.good();
+        Serial.printf("screen: %s, frame %u of %s cannot be read\n", clips ? "clips" : "words", shot.frame, chaka::clip_name(shot.clip));
         shot = chaka::text_shot(now);
-        play_frame(shot, clips, swap_rb);
+        play_frame(shot, false, swap_rb);
       }
       shown = shot;
       redraw = false;

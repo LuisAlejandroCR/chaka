@@ -1,6 +1,6 @@
 # partitions_gateway.csv: flash layout of the box (16 MB): one copy of the program, and 12 MB for the screen clips.
 # The program stays at 0x10000 and nvs where default_16MB.csv puts them, so going back to an older build is one upload.
-# "clips" holds the file that tools outside this repository write; without it the box draws its plain screen.
+# "clips" holds the file that tools outside this repository write; without it the box shows its words on black.
 # Name,   Type, SubType,  Offset,   Size
 nvs,      data, nvs,      0x9000,   0x5000,
 otadata,  data, ota,      0xe000,   0x2000,

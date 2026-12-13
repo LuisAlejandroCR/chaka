@@ -20,6 +20,8 @@
 namespace speaker {
 namespace {
 
+static_assert(sizeof(kVoiceClips) / sizeof(kVoiceClips[0]) == chaka::kAnnounceCount, "one phrase per announcement");
+
 constexpr i2s_port_t kPort = I2S_NUM_1;
 constexpr uint32_t kRate = kVoiceRate;  // tones use the same rate as the clips
 constexpr int16_t kToneAmp = 6000;

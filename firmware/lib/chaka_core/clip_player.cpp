@@ -80,6 +80,11 @@ Shot text_shot(const ClipInput& in) {
 
 bool may_wait(const Shot& shown, const ClipInput& now) { return !shown.word || shown.caption == now.caption; }
 
+void ClipHealth::painted(const Shot& s, bool ok) {
+  if (s.light == 0 || !good()) return;
+  bad_ = ok ? 0 : bad_ + 1;
+}
+
 void ClipPlayer::restart() {
   play(ClipId::Intro);
   dark_ = 0;

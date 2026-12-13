@@ -831,6 +831,29 @@ static void test_without_the_clips_the_words_stay() {
   }
 }
 
+// One frame that cannot be read does not take the car away; a flash that is gone does, and for good.
+static void test_one_bad_frame_does_not_stop_the_clips() {
+  Shot frame, black;
+  black.light = 0;
+  ClipHealth once;
+  for (int i = 0; i < 50; ++i) {  // the same bad frame, every time the clip goes round
+    once.painted(frame, false);
+    TEST_ASSERT_TRUE(once.good());
+    once.painted(frame, false);
+    TEST_ASSERT_TRUE(once.good());
+    once.painted(frame, true);
+  }
+  ClipHealth gone;
+  for (int i = 1; i <= kBadReadsToStop; ++i) {
+    TEST_ASSERT_TRUE(gone.good());
+    gone.painted(black, true);  // the blackout between two clips reads nothing: it does not count as a good frame
+    gone.painted(frame, false);
+  }
+  TEST_ASSERT_FALSE(gone.good());
+  for (int i = 0; i < 300; ++i) gone.painted(frame, false);  // the count does not wrap
+  TEST_ASSERT_FALSE(gone.good());
+}
+
 // The icons keep one rule: steady is connected, anything that moves is waiting or down.
 static void test_link_icons_move_only_while_a_link_is_down() {
   static TestPack t;
@@ -956,6 +979,7 @@ int main(int, char**) {
   RUN_TEST(test_pacer_skips_late_frames);
   RUN_TEST(test_the_picture_waits_for_a_sound_but_the_words_do_not);
   RUN_TEST(test_without_the_clips_the_words_stay);
+  RUN_TEST(test_one_bad_frame_does_not_stop_the_clips);
   RUN_TEST(test_link_icons_move_only_while_a_link_is_down);
   RUN_TEST(test_wifi_fills_from_the_dot_up);
   RUN_TEST(test_the_intro_has_no_icons);

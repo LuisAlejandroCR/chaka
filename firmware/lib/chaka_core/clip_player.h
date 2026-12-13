@@ -60,6 +60,19 @@ Shot text_shot(const ClipInput& in);
 // screen must not keep saying AUTO over a STOP.
 bool may_wait(const Shot& shown, const ClipInput& now);
 
+// Whether the clips are still worth reading. One bad read passes: the words cover that frame and the clip goes on. With
+// kBadReadsToStop in a row the flash is gone, and the words stay until the next reset.
+constexpr uint8_t kBadReadsToStop = 3;
+
+class ClipHealth {
+ public:
+  bool good() const { return bad_ < kBadReadsToStop; }
+  void painted(const Shot& s, bool ok);  // after each shot; a black one reads nothing, so it says nothing
+
+ private:
+  uint8_t bad_ = 0;
+};
+
 class ClipPlayer {
  public:
   explicit ClipPlayer(const ClipPack& pack) : pack_(pack) {}
