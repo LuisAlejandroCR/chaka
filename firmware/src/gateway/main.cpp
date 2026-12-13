@@ -257,7 +257,8 @@ void set_alarm() {
 void announce(const ScreenModel& m, uint32_t now) {
   static chaka::Announce said = chaka::Announce::Driver;  // power-on is silent: the person is at the wheel
   const chaka::Announce a = chaka::announce_state(m.qnx_alive, m.qnx_ever, m.decision_fresh, m.who_drives.decision);
-  speaker::state = chaka::spoken(a, m.decided_ever);
+  // DRIVER while an alarm calls has no driver yet: who presses too early hears that, and not "You are driving".
+  speaker::state = m.alarm && a == chaka::Announce::Driver ? chaka::Announce::TakeOver : chaka::spoken(a, m.decided_ever);
   chaka::Announce changed;
   if (!announcer.update(a, now, changed)) return;
   Serial.printf("state %s\n", chaka::announce_name(changed));
@@ -387,9 +388,8 @@ void handle_button(uint32_t now) {
     changed = now;
     was_down = down;
     if (down) {
-      look(now);  // the last look may be 100 ms old, and a warning starts in between
-      rule_now().pressed();
-      look(now);  // the alarm ends before the phrase, which it would cut
+      rule_now().pressed();  // it answers the alarm that was on before, not one that starts with this look
+      look(now);             // the last one may be 100 ms old. And the alarm ends before the phrase, which it would cut
       Serial.printf("button: say %s\n", chaka::announce_name(speaker::state));
       speaker::say(speaker::state);
     }

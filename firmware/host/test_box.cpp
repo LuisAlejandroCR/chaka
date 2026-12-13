@@ -381,6 +381,22 @@ static void a_press_from_before_answers_nothing() {
   CHECK(count("harder", since) >= 3);
 }
 
+// Nor is one that comes with it, before the alarm could be heard. And the box does not say that this person drives.
+static void a_press_with_the_failure_answers_nothing() {
+  power_on();
+  drive();
+  const uint32_t since = millis();
+  says(Takeover::Driver, TakeoverReason::SensorMissing);
+  press_box();
+  run(9000);
+  CHECK(count("harder", since) >= 3);
+  CHECK(count("say-driver", since) == 0 && count("say-takeover", since) == 1);
+  press_box();
+  const uint32_t answered = millis();
+  run(9000);
+  CHECK(count("say-driver", answered - 100) == 1 && count("harder", answered) == 0);
+}
+
 // Finding 5. A demo that was left on hides nothing that needs a person.
 static void an_alarm_ends_the_demo() {
   power_on();
@@ -600,7 +616,7 @@ int main(int argc, char** argv) {
     void (*run)();
   } tests[] = {TEST(a_person_who_takes_the_car_is_not_called), TEST(a_short_loss_does_not_make_a_driver), TEST(a_deaf_car_does_not_make_a_driver),
                TEST(the_button_never_names_the_autopilot_in_a_warning), TEST(a_box_that_restarts_calls_the_person), TEST(a_first_start_calls_nobody),
-               TEST(a_press_from_before_answers_nothing), TEST(an_alarm_ends_the_demo), TEST(a_decision_ends_the_logo), TEST(an_alarm_ends_the_logo),
+               TEST(a_press_from_before_answers_nothing), TEST(a_press_with_the_failure_answers_nothing), TEST(an_alarm_ends_the_demo), TEST(a_decision_ends_the_logo), TEST(an_alarm_ends_the_logo),
                TEST(a_phrase_ends_with_its_state), TEST(an_old_tone_is_not_played), TEST(a_press_while_the_car_rolls_is_an_answer), TEST(an_alarm_cuts_the_sound_before_it),
                TEST(an_obstacle_that_stops_the_person_is_shown), TEST(a_blocked_car_hides_no_call), TEST(the_panel_says_take_over)};
   int bad = 0, all = 0;
