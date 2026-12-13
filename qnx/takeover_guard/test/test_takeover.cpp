@@ -31,6 +31,14 @@ struct Bench {
     bool car_talks = true, pilot_talks = true;
 
     Bench() { takeover_init(&t); }
+    void send_car() {
+        car.counter++;
+        takeover_on_car(&t, &car, now);
+    }
+    void send_pilot() {
+        pilot.counter++;
+        takeover_on_pilot(&t, &pilot, now);
+    }
     void step(int n = 1) {
         for (int i = 0; i < n; i++) {
             now += 100;
@@ -78,7 +86,8 @@ static void starts_with_the_driver() {
 static void auto_when_everything_is_fine() {
     Bench b;
     b.step(5);
-    CHECK(b.says(TAKEOVER_DRIVER, REASON_CAR_SILENT));  // fine, but not for long enough yet
+    // Fine, but not for long enough yet. The last thing wrong was the autopilot: the car was heard first.
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_PILOT_SILENT));
     b.step();
     CHECK(b.waits_for_the_button());
     b.step(50);
@@ -376,6 +385,34 @@ static void the_button_of_the_firmware_needs_one_press() {
     }
 }
 
+// One read of the bridge can bring several frames, and the guard asks only once at the end: a fault in the first one
+// counts although the next one is fine again.
+static void a_fault_counts_when_the_next_frame_hides_it() {
+    for (uint16_t distance : {kFar, kNear}) {
+        Bench b = healthy();
+        b.car.laser_mm = b.car.ultrasonic_mm = distance;
+        b.step(10);
+        b.car.laser_valid = false;
+        b.send_car();
+        b.car.laser_valid = true;
+        b.send_car();
+        CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSOR_MISSING));
+        b.car.laser_mm = b.car.ultrasonic_mm = kFar;
+        b.step(20);
+        CHECK(b.waits_for_the_button());
+        b.press();
+        CHECK(b.drives());
+    }
+    Bench b = healthy();
+    b.pilot.confidence_pct = 40;
+    b.send_pilot();
+    b.pilot.confidence_pct = 90;
+    b.send_pilot();
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_LOW_CONFIDENCE));
+    b.step(20);
+    CHECK(b.waits_for_the_button());
+}
+
 static void an_obstacle_does_not_need_the_button() {
     Bench b = healthy();
     b.car.laser_mm = b.car.ultrasonic_mm = kNear;
@@ -536,6 +573,7 @@ int main() {
     a_press_during_the_fault_is_not_kept();
     a_repeated_give_back_is_one_press();
     the_button_of_the_firmware_needs_one_press();
+    a_fault_counts_when_the_next_frame_hides_it();
     an_obstacle_does_not_need_the_button();
     a_fault_during_a_stop_waits_for_the_button();
     autopilot_returns_only_when_things_settle();

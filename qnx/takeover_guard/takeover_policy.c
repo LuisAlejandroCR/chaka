@@ -36,6 +36,7 @@ bool takeover_on_deadline(takeover_sender_t *sender, uint64_t now_ms) {
 bool takeover_on_pilot(takeover_policy_t *t, const pilot_status_t *pilot, uint64_t now_ms) {
     if (!sign_of_life(&t->pilot, pilot->counter, now_ms)) return false;
     t->last_pilot = *pilot;
+    takeover_decide(t, now_ms);
     return true;
 }
 
@@ -97,6 +98,7 @@ bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now
         t->refused = answer(TAKEOVER_DRIVER, REASON_DRIVER_TOOK);
         t->settling_since_ms = now_ms;  // the autopilot still waits for a while of its own
     }
+    takeover_decide(t, now_ms);
     return true;
 }
 

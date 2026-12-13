@@ -68,6 +68,7 @@ typedef struct {
 void takeover_init(takeover_policy_t *t);
 
 // Both return false, and the frame does not count as a sign of life, if it only repeats the previous counter.
+// Each frame is judged as it arrives: a fault counts even if the next frame, in the same read, is fine again.
 // A GIVE_BACK counts once, and only while the answer is DRIVER because the driver has the control: with a fault still
 // there, or just gone, it does nothing, now or later.
 bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now_ms);

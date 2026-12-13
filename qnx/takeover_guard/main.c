@@ -129,7 +129,7 @@ static int on_bridge(select_context_t *ctp, int fd, unsigned flags, void *handle
         handle_line(text + at, (size_t)(end - (text + at)), now);
         at = end - text + 1;
     }
-    refresh_verdict(now);
+    refresh_verdict(now);  // the policy judged every line; this publishes where they left it
     return 0;
 }
 
