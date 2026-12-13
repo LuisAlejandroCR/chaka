@@ -57,13 +57,14 @@ struct CarView {
   bool moving;
   bool gives_back;          // a press of the button would give the car to the autopilot
   bool giving;              // it was pressed, and the lever is in D for everybody to see it: ManualDrive::giving()
+  bool near;                // something in the way, which the button waits for; also with the brake on, when the state is not STOP
   uint8_t cuts;             // ManualDrive::cuts()
   uint32_t said_ms;         // the clock of the car
 };
 // Driving by hand towards something in the way is STOP here: QNX calls it DRIVER, because it is not the one who drives.
 CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const ManualDrive& drive, uint32_t now_ms);
 
-// Car to phone: {"s":state,"w":why,"f":still wrong,"t":seconds,"r":raised,"g":gear,"m":moving,"b":gives back, or 2 while giving,
+// Car to phone: {"s":state,"w":why,"f":still wrong,"t":seconds,"r":raised,"g":gear,"m":moving,"b":gives back, or 2 while giving, or 3 near,
 // "k":cuts,"n":the clock of the car}
 constexpr size_t kViewSize = 160;
 void write_view(char* out, size_t size, const CarView& v);

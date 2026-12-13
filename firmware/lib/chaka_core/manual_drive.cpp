@@ -45,17 +45,23 @@ bool ManualDrive::shift(Gear wanted, uint32_t now_ms) {
   return true;
 }
 
+bool ManualDrive::hand() const { return hand_on(c_); }
+
 bool ManualDrive::start_giving(const MotorRule& autopilot, uint32_t now_ms) {
-  if (!here(now_ms) || !still() || autopilot_has_it_ || autopilot.sees_obstacle() || autopilot.silenced()) return false;
+  if (!braked(now_ms) || c_.throttle != 0 || !still() || autopilot_has_it_ || autopilot.sees_obstacle() || autopilot.silenced()) return false;
   gear_ = Gear::D;
   giving_ = true;
   giving_since_ = now_ms;
+  foot_ = c_.touched;
   hand_ = false;  // what came before the press is not a hand that regrets it
   return true;
 }
 
 bool ManualDrive::goes_on_giving(const MotorRule& autopilot, bool fine, uint32_t now_ms) {
-  if (fine && here(now_ms) && gear_ == Gear::D && !hand_ && !hand_on(c_) && !autopilot.sees_obstacle() && !autopilot.silenced())
+  if (foot_ && c_.touched) giving_since_ = now_ms, hand_ = false;
+  else foot_ = false;
+  if (fine && braked(now_ms) && c_.throttle == 0 && gear_ == Gear::D && (foot_ || (!hand_ && !c_.touched)) && !autopilot.sees_obstacle() &&
+      !autopilot.silenced())
     return true;
   stop_giving(now_ms);
   return false;
