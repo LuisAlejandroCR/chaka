@@ -1,7 +1,8 @@
 // clip_player.h: which frame of which clip the car screen shows next, and the words over it.
 // Pure logic (no Arduino). It only follows the decision of QNX: the words change at once, the picture changes at the
 // next frame where the running clip can be left without a jump. A change with no clip of its own goes through a short
-// blackout. The person starts at the wheel: DRIVER, waiting for QNX. Once QNX has decided, losing its answer is UNSURE.
+// blackout. TAKE OVER plays the road of AUTO in amber under its countdown, because the car goes on driving.
+// The person starts at the wheel: DRIVER, waiting for QNX. Once QNX has decided, losing its answer is UNSURE.
 // The link icons keep one rule: steady is connected; blinking (CAN, QNX) or filling up (Wi-Fi) is waiting or down. The
 // intro plays with the name of the project alone: no icons and no state until its last frame.
 #pragma once
