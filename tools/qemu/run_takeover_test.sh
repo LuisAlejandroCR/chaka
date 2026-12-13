@@ -146,6 +146,23 @@ say "pilot off"; expect "pilot silent" DRIVER "pilot silent"
 say "pilot on"; hands_back "pilot back"
 say "car off"; expect "car silent" DRIVER "car silent"
 say "car on"; hands_back "car back"
+say "laser blink"; expect "one bad frame" DRIVER "$BUTTON"; hands_back "one bad frame"
+say "ultra 600"; sleep 0.2; say "laser 250"; say "ultra 250"; expect "it comes" STOP "obstacle ahead"
+say "laser 900"; say "ultra 400"; sleep 0.2; say "ultra 900"; expect "it goes" AUTO "$CLEAR"
+# during FAULT FIXED REASON: the autopilot fails while an obstacle stops the car, and it is fine again before that leaves.
+during() {
+  say "laser 200"; say "ultra 210"; expect "obstacle" STOP "obstacle ahead"
+  say "$1"; expect "$3 in a stop" DRIVER "$3"
+  say "$2"; expect "fixed" DRIVER "$BUTTON"
+  say "laser 900"; say "ultra 900"; stays "gone" "the obstacle left, and the fault still needs a person"
+  hands_back "gone"
+}
+during "conf 40" "conf 90" "low confidence"
+during "pilot off" "pilot on" "pilot silent"
+say "qnx off"; expect "one way" DRIVER "$BUTTON"   # the car hears nothing and asks for it; QNX still hears the car
+say "qnx on"; hands_back "heard again"
+say "qnx off"; sleep 1; say "qnx on"; expect "one second" DRIVER "$BUTTON"
+stays "one second" "the decisions came back by themselves, AUTO did not"; hands_back "one second"
 say "driver take"; expect "button" DRIVER "$BUTTON"
 say "driver none"; sleep 2; expect "car restarts" DRIVER "$BUTTON"
 say "driver hold"; expect "given back" AUTO "$CLEAR"
