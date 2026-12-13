@@ -194,9 +194,10 @@ void service_wifi(uint32_t now) {
 }
 
 // "demo N" freezes the screen in one state so it can be checked without the bus or QNX: 5 AUTO, 6 STOP, 7 DRIVER,
-// 8 QNX lost. Any other number goes back to live data, as "demo 0".
+// 8 QNX lost, 9 a whole TAKE OVER that nobody answers. Any other number goes back to live data, as "demo 0".
 int demo_state = 0;
-constexpr int kFirstDemo = 5, kLastDemo = 8;
+uint32_t demo_since_ms = 0;
+constexpr int kFirstDemo = 5, kLastDemo = 9;
 
 ScreenModel demo_model(int v) {
   using chaka::Takeover;
@@ -209,6 +210,12 @@ ScreenModel demo_model(int v) {
   d.who_drives.reason = v == 5   ? TakeoverReason::PathClear
                         : v == 6 ? TakeoverReason::Obstacle
                                  : TakeoverReason::SensorsDisagree;
+  if (v == 9) {  // it only plays the warning: its real times are in qnx/takeover_guard/takeover_limits.h
+    const uint32_t s = (millis() - demo_since_ms) / 1000;
+    d.who_drives.decision = s < 10 ? Takeover::TakeOver : Takeover::Driver;
+    if (s >= 10) d.who_drives.reason = TakeoverReason::NobodyTook;
+    else d.who_drives.seconds_left = static_cast<uint8_t>(10 - s), d.who_drives.raised = s >= 4;
+  }
   return d;
 }
 
@@ -249,7 +256,10 @@ void handle_serial() {
     } else if (strcmp(line, "intro") == 0) {
       screen_task::replay_intro();
     } else if (sscanf(line, "demo %d", &v) == 1) {
+      const bool was_live = demo_state == 0;
       demo_state = v < kFirstDemo || v > kLastDemo ? 0 : v;
+      demo_since_ms = millis();
+      if (was_live != (demo_state == 0)) alarm_rule = chaka::AlarmRule();  // what happened in a demo did not happen
       Serial.printf("demo %d\n", demo_state);
     } else if (strcmp(line, "say") == 0) {
       speaker::say(said);
@@ -270,7 +280,7 @@ void handle_serial() {
     } else if (strcmp(line, "ip") == 0) {
       Serial.printf("ip %s port %u wifi %s\n", own_ip, kUdpPort, model.wifi_up ? "up" : "down");
     } else {
-      Serial.println("commands: dump | ip | wifi <on|off> | demo <0|5-8> | say | cue <0-5> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1> | spi <5-80> | drive <0-3> | hold <0|1> | tail <96-3000> | intro");
+      Serial.println("commands: dump | ip | wifi <on|off> | demo <0|5-9> | say | cue <0-5> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1> | spi <5-80> | drive <0-3> | hold <0|1> | tail <96-3000> | intro");
     }
   }
 }
