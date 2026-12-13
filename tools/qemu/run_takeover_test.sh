@@ -60,7 +60,30 @@ expect() {
 # After every DRIVER, and at the start: nothing is wrong any more, and AUTO still waits for a person.
 BUTTON="driver took over"
 CLEAR="path clear"
-hands_back() { expect "$1" DRIVER "$BUTTON"; say "driver give"; expect "button" AUTO "$CLEAR"; }
+NOBODY="nobody took over"
+hands_back() {
+  expect "$1" DRIVER "${2:-$BUTTON}"
+  check "$1" "/dev/chaka/decision: still wrong: none" decision_has '^still wrong: none$'
+  if [ "${2:-}" = "$NOBODY" ]; then   # the first press only answers the warning
+    say "driver give"; expect "first press" DRIVER "$BUTTON"; stays "first press" "it answers, and gives nothing back"
+  fi
+  say "driver give"; expect "button" AUTO "$CLEAR"
+}
+# warned <case> <command> <cause>: it fails in AUTO, the autopilot goes on, and the person answers with the button.
+warned() {
+  say "$2"; expect "$1" TAKEOVER "$3"
+  say "driver take"; expect "$1" DRIVER "$BUTTON"
+  check "$1" "/dev/chaka/decision: still wrong: $3" decision_has "^still wrong: $3\$"
+}
+# ten_seconds <case>: nobody answers. The warning that is on lasts its ten seconds and gets stronger after four.
+ten_seconds() {
+  local had now; had="$(grep -c '^warning: ' "$TMP/car.log")"
+  for _ in $(seq 1 30); do [ "$(grep -c '^warning: ' "$TMP/car.log")" -gt "$had" ] && break; sleep 0.5; done
+  now="$(grep '^warning: ' "$TMP/car.log" | tail -1)"
+  if [ "$(grep -c '^warning: ' "$TMP/car.log")" -gt "$had" ] &&
+     awk '{ exit !($2 >= 10.0 && $2 <= 11.0 && $6 >= 3.7 && $6 <= 4.6) }' <<<"$now"; then pass "$1" "$now"
+  else fail "$1" "the warning did not last ten seconds: ${now:-none}"; fi
+}
 # stays <case> <what it proves>: still DRIVER long after the autopilot would have come back by itself.
 stays() {
   sleep 2; local dev; dev="$(qnx cat /dev/chaka/decision)"
@@ -132,21 +155,32 @@ expect "starts" DRIVER "$BUTTON"; stays "starts" "nobody handed the car over: no
 say "driver give"; expect "healthy" AUTO "$CLEAR"
 say "laser 200"; say "ultra 210"; expect "obstacle" STOP "obstacle ahead"
 say "laser 900"; say "ultra 900"; expect "gone" AUTO "$CLEAR"
-say "ultra 200"; expect "disagree" DRIVER "sensors disagree"
+say "ultra 200"; expect "disagree" DRIVER "sensors disagree"   # one of them sees an obstacle: no warning
 say "driver give"; sleep 1; expect "pressed early" DRIVER "sensors disagree"
 say "ultra 900"; expect "agree" DRIVER "$BUTTON"; stays "agree" "a press during the fault is not kept for later"
 hands_back "agree"
-say "laser off"; expect "no laser" DRIVER "sensor missing"
+warned "row 2: no laser" "laser off" "sensor missing"
 say "laser 900"; hands_back "laser back"
-say "ultra off"; expect "no ultrasonic" DRIVER "sensor missing"
+warned "row 2: no ultrasonic" "ultra off" "sensor missing"
 say "ultra 900"; hands_back "both back"
-say "conf 40"; expect "unsure pilot" DRIVER "low confidence"
+warned "row 2: disagree" "ultra 600" "sensors disagree"
+say "ultra 900"; hands_back "agree"
+warned "row 2: unsure pilot" "conf 40" "low confidence"
 say "conf 90"; hands_back "sure pilot"
-say "pilot off"; expect "pilot silent" DRIVER "pilot silent"
+warned "row 2: pilot silent" "pilot off" "pilot silent"
 say "pilot on"; hands_back "pilot back"
-say "car off"; expect "car silent" DRIVER "car silent"
+say "laser off"; expect "row 5" TAKEOVER "sensor missing"; ten_seconds "rows 3 and 5"; expect "row 5" DRIVER "$NOBODY"
+say "laser 900"; hands_back "fixed" "$NOBODY"
+say "laser blink"; expect "row 6: one bad frame" TAKEOVER "sensor missing"; ten_seconds "row 6"
+hands_back "row 6" "$NOBODY"
+say "laser off"; say "ultra off"; expect "row 7: blind" DRIVER "sensor missing"
+say "laser 900"; say "ultra 900"; hands_back "they are back"
+say "car off"; expect "row 7: car silent" DRIVER "car silent"
 say "car on"; hands_back "car back"
-say "laser blink"; expect "one bad frame" DRIVER "$BUTTON"; hands_back "one bad frame"
+say "conf 40"; expect "row 8" TAKEOVER "low confidence"
+say "laser 200"; say "ultra 210"; expect "row 8: obstacle" DRIVER "low confidence"
+say "conf 90"; say "laser 900"; say "ultra 900"; expect "gone" DRIVER "$BUTTON"
+stays "gone" "the obstacle left and the fault is fixed, and the car still needs a person"; hands_back "gone"
 say "ultra 600"; sleep 0.2; say "laser 250"; say "ultra 250"; expect "it comes" STOP "obstacle ahead"
 say "laser 900"; say "ultra 400"; sleep 0.2; say "ultra 900"; expect "it goes" AUTO "$CLEAR"
 # during FAULT FIXED REASON: the autopilot fails while an obstacle stops the car, and it is fine again before that leaves.
@@ -166,9 +200,10 @@ stays "one second" "the decisions came back by themselves, AUTO did not"; hands_
 say "driver take"; expect "button" DRIVER "$BUTTON"
 say "driver none"; sleep 2; expect "car restarts" DRIVER "$BUTTON"
 say "driver hold"; expect "given back" AUTO "$CLEAR"
-say "conf 40"; expect "old car" DRIVER "low confidence"
-say "conf 90"; expect "old car" DRIVER "$BUTTON"; stays "old car" "a request repeated in every frame is one press"
-say "driver none"; sleep 1; hands_back "given back"
+say "conf 40"; expect "old car" TAKEOVER "low confidence"
+say "conf 90"; ten_seconds "old car"; expect "old car" DRIVER "$NOBODY"
+sleep 2; expect "old car" DRIVER "$NOBODY"   # a request repeated in every frame is one press
+say "driver none"; sleep 1; hands_back "given back" "$NOBODY"
 echo "-- cat /dev/chaka/decision"; qnx 'ls -l /dev/chaka/; cat /dev/chaka/decision'
 if qnx 'echo AUTO > /dev/chaka/decision' 2>/dev/null; then fail "read-only" "/dev/chaka/decision accepted a write"
 else pass "read-only" "/dev/chaka/decision refuses writes"; fi

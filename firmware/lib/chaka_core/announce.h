@@ -1,5 +1,5 @@
 // announce.h: which state the gateway announces on its speaker, and when a change is worth a tone.
-// Pure logic (no Arduino): AUTO / STOP / DRIVER, UNSURE without a decision and "QNX lost" once the link was up and
+// Pure logic (no Arduino): AUTO / STOP / TAKE OVER / DRIVER, UNSURE without a decision and "QNX lost" once the link was up and
 // dropped. A change is announced only after it holds, so a stale frame does not beep. These names go to the serial
 // port; spoken() gives the one the speaker says.
 #pragma once
@@ -10,9 +10,9 @@
 
 namespace chaka {
 
-enum class Announce : uint8_t { Unsure = 0, Lost = 1, Auto = 2, Stop = 3, Driver = 4 };
+enum class Announce : uint8_t { Unsure = 0, Lost = 1, Auto = 2, Stop = 3, Driver = 4, TakeOver = 5 };
 
-constexpr uint8_t kAnnounceCount = 5;
+constexpr uint8_t kAnnounceCount = 6;
 
 // Lost wins: once QNX was seen and is gone, nothing it said earlier counts.
 Announce announce_state(bool qnx_alive, bool qnx_ever, bool decision_fresh, Takeover d);

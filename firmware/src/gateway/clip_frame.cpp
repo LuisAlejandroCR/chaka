@@ -46,9 +46,10 @@ const TextMask* cause_of(Caption c) {
   return nullptr;
 }
 
-// Each cause belongs to one scene, so it also names the word.
-const TextMask& word_of(Caption c) {
-  switch (c) {
+// Each cause belongs to one scene, so it also names the word. Except TAKE OVER, which has the causes of DRIVER.
+const TextMask& word_of(const chaka::Shot& s) {
+  if (s.take_over) return kWordTakeOver;
+  switch (s.caption) {
     case Caption::PathClear: return kWordAuto;
     case Caption::ObstacleAhead: return kWordStop;
     case Caption::GuardSilent: case Caption::NoWifi: case Caption::QnxLost: return kWordUnsure;
@@ -72,7 +73,7 @@ void icons(Job& j) {
 void finish_strip(Job& j) {
   const chaka::Shot& s = *j.shot;
   if (s.wordmark) text(j, kName, (j.strip.w - kName.w) / 2 - kName.dx, 34 + kName.h / 2, s.wordmark);
-  if (s.word) text(j, word_of(s.caption), 14, 210, 255);
+  if (s.word) text(j, word_of(s), 14, 210, 255);
   if (const TextMask* cause = cause_of(s.caption)) text(j, *cause, 15, 229, 255);
   icons(j);
   j.sink(j.ctx, j.strip.px, static_cast<size_t>(j.strip.w) * j.strip.h);

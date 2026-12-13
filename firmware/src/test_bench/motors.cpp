@@ -1,10 +1,12 @@
 // motors.cpp: L298N outputs of the car: direction on IN1 to IN4, speed as PWM on ENA and ENB (see motors.h).
-// Both inputs of a channel low means stopped, whatever its enable pin does.
+// Both inputs of a channel low means stopped: with its enable pin high the driver brakes the motor, and with it low the
+// wheels roll freely (L298 datasheet, table of the bidirectional motor control).
 #include "motors.h"
 
 #include <Arduino.h>
 #include <esp_timer.h>
 
+#include "motor_rule.h"
 #include "pins.h"
 
 namespace motors {
@@ -12,7 +14,6 @@ namespace {
 
 constexpr uint32_t kPwmHz = 1000;  // a first guess: small motors tend to start more easily with a slow PWM
 constexpr uint8_t kPwmBits = 8;
-constexpr uint32_t kLoopLostMs = 200;
 constexpr uint64_t kCheckUs = 50000;
 
 struct Channel {
@@ -35,17 +36,19 @@ void stop_wheels() {
 
 void check_loop(void*) {
   const uint32_t last = last_call_ms;  // read before the clock: loop() runs on the other core
-  if (millis() - last > kLoopLostMs) stop_wheels();
+  if (millis() - last > chaka::kLoopLostMs) stop_wheels();
 }
 
-void set(Channel& c, uint8_t pct) {
-  const uint32_t duty = static_cast<uint32_t>(pct) * 255 / 100;
-  if (duty == 0) digitalWrite(c.forward, LOW);
+void set(Channel& c, int pct, bool held) {
+  const uint32_t duty = pct != 0 ? static_cast<uint32_t>(pct < 0 ? -pct : pct) * 255 / 100 : held ? 255 : 0;
+  if (pct <= 0) digitalWrite(c.forward, LOW);  // never both high, also while it changes direction
+  if (pct >= 0) digitalWrite(c.backward, LOW);
   if (duty != c.duty) {
     ledcWrite(c.pwm, duty);
     c.duty = duty;
   }
-  if (duty != 0) digitalWrite(c.forward, HIGH);
+  if (pct > 0) digitalWrite(c.forward, HIGH);
+  if (pct < 0) digitalWrite(c.backward, HIGH);
 }
 
 }  // namespace
@@ -69,11 +72,11 @@ void begin() {
   guarded = esp_timer_create(&args, &timer) == ESP_OK && esp_timer_start_periodic(timer, kCheckUs) == ESP_OK;
 }
 
-void drive(uint8_t left_pct, uint8_t right_pct) {
+void drive(const chaka::Turning& t) {
   if (!guarded) return;
   last_call_ms = millis();
-  set(left, left_pct);
-  set(right, right_pct);
+  set(left, t.left, t.held);
+  set(right, t.right, t.held);
 }
 
 }  // namespace motors
