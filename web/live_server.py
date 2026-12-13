@@ -10,7 +10,8 @@ Usage:  python web/live_server.py [--port 8013]             the pages
   --command       prints once what /dev/chaka/decision and /dev/chaka/status say
   --can-command   prints what /dev/chaka/can says and goes on
 Only what comes from --qnx, with the real sensors of the car, is ever called recorded.
-Only this computer can open it (127.0.0.1). Stop it with Ctrl+C.
+Only this computer can open it (127.0.0.1), and of the pages of other sites only the public one of chaka can read /live.json.
+Stop it with Ctrl+C.
 """
 import argparse
 import collections
@@ -28,6 +29,7 @@ import sys
 import threading
 import time
 
+PUBLIC = "https://chaka-bridge.pages.dev"  # its tab Live asks this server, from the browser of this computer
 SITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
 OLD = 5      # after this without an answer, the last one is not shown any more
 PAUSE = 2    # between two lines of the made-up QNX
@@ -274,17 +276,42 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not self.send_live():
             super().do_HEAD()
 
+    def do_OPTIONS(self):
+        """The question before the question: a browser asks if a public page may read from this computer."""
+        ok = self.asks_live() and self.from_us() and self.headers.get("Origin") == PUBLIC and self.headers.get("Access-Control-Request-Method") == "GET"
+        self.send_response_only(204 if ok else 403)
+        if ok:
+            self.allow_public()
+            self.send_header("Access-Control-Allow-Methods", "GET")
+            if self.headers.get("Access-Control-Request-Private-Network") == "true":
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def asks_live(self):
+        return self.path.partition("?")[0] == "/live.json" and self.live
+
+    def from_us(self):
+        """Another site can point its own name at 127.0.0.1 and read this with the browser of the user: its name gives it away."""
+        host, origin = self.headers.get("Host", ""), self.headers.get("Origin")
+        return re.fullmatch(r"(localhost|127\.0\.0\.1)(:\d+)?", host, re.I) and origin in (None, PUBLIC, f"http://{host}")
+
+    def allow_public(self):
+        self.send_header("Vary", "Origin")
+        if self.headers.get("Origin") == PUBLIC:
+            self.send_header("Access-Control-Allow-Origin", PUBLIC)
+
     def send_live(self):
-        path, _, query = self.path.partition("?")
-        if path != "/live.json" or not self.live:
+        query = self.path.partition("?")[2]
+        if not self.asks_live():
             return False
-        # Another site can point its own name at 127.0.0.1 and read this with the browser of the user: its name gives it away.
-        if not re.fullmatch(r"(localhost|127\.0\.0\.1)(:\d+)?", self.headers.get("Host", ""), re.I):
+        if not self.from_us():
             self.send_error(403)
             return True
         after = re.search(r"(?:^|&)after=(\d{1,9})(?:&|$)", query)
         body = json.dumps(self.live.answer(int(after[1]) if after else None)).encode()
         self.send_response_only(200)  # without the date
+        self.allow_public()
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

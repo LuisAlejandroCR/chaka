@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- viewer.html: the viewer, at /viewer: the replay (?mode=demo, and &step=N opens on that step) or the real thing
-     (?mode=live): what QNX says now on the computer that runs it, and for everybody else the run recorded there. Its first state
+     (?mode=live): what QNX says now on the computer that runs it, and for everybody else a card with two ways in, the run
+     recorded there (&step=N, or #run to play it at once) and the QNX of their own computer. Its first state
      is step 1 of data/run.json, so it is right before the script runs, or without it. Differs from index.html, the landing,
      which has the rule and what is real. -->
 <html lang="en">
@@ -40,6 +41,29 @@
 </header>
 <main>
   <h1 class="sr">Who drives the car, and why</h1>
+  <section class="connect" id="connect" aria-labelledby="connect-title" hidden>
+    <div class="box">
+      <p class="status" data-part="status" role="status"></p>
+      <h2 id="connect-title">Live from QNX</h2>
+      <p class="lead">A guard on QNX 8.0 decides, and the two boards of the car obey.</p>
+      <div class="tabs" role="tablist" aria-label="Where the answers come from">
+        <button type="button" role="tab" id="tab-run" aria-controls="panel-run">Recorded run</button>
+        <button type="button" role="tab" id="tab-own" aria-controls="panel-own">Your computer</button>
+      </div>
+      <div role="tabpanel" id="panel-run" aria-labelledby="tab-run">
+        <p>The real boards and the real QNX, in six cases. Only the distances were typed by hand.</p>
+        <button type="button" class="pill full" data-part="play">Play the run</button>
+      </div>
+      <div role="tabpanel" id="panel-own" aria-labelledby="tab-own" hidden>
+        <p>On the computer that runs QNX, start this page&#8217;s server and connect.</p>
+        <button type="button" class="pill full" data-part="connect">Connect live</button>
+        <p class="command" data-part="help" hidden><code data-part="command">python web/live_server.py --qnx</code><button type="button" data-part="copy">Copy</button></p>
+        <p class="note">Some browsers ask first, or block it: <a href="http://127.0.0.1:8013/viewer?mode=live">open the local page</a>.</p>
+        <ol class="chain" aria-label="What has to be on"><li><span>ESP32 car</span></li><li><span>QNX 8.0 PC</span></li><li class="ready"><span>Viewer ready</span></li></ol>
+      </div>
+    </div>
+    <p class="other">No QNX nearby? <a href="/viewer?mode=demo">Switch to Demo</a></p>
+  </section>
   <section class="show" id="show" aria-label="Who drives the car" data-tone="auto">
     <div class="hall"><div class="stage">
       <div class="scene" aria-hidden="true">

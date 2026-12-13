@@ -157,6 +157,20 @@ class Events(unittest.TestCase):
                 if key != "reason" or got["id"] != "wifi":  # the demo tells it as the car sees it: no answer at all
                     self.assertEqual([s.get(key) for s in got["steps"]], [s.get(key) for s in want["steps"]], (got["id"], key))
 
+    def test_the_public_page_knows_every_answer_of_this_server(self):
+        live, pause, live_server.PAUSE = Live(made_up=True), live_server.PAUSE, 0
+        self.addCleanup(setattr, live_server, "PAUSE", pause)
+        answers = [Live(made_up=False).answer(0)]
+        live_server.simulate(live, times=1)
+        answers.append(live.answer(0))
+        for text in ("", "qnx\n", AUTO, STOP, SILENT, SILENT.replace("link: up", "link: down")):
+            live.said(text)
+            answers.append(live.answer())
+        code = ("import { readFileSync } from 'node:fs'; import { isLive } from './site/js/connect.js';"
+                "process.stdout.write(JSON.stringify(JSON.parse(readFileSync(0, 'utf8')).map(isLive)));")
+        done = subprocess.run(["node", "--input-type=module", "-e", code], input=json.dumps(answers), cwd=WEB, capture_output=True, encoding="utf-8", check=True)
+        self.assertEqual(json.loads(done.stdout), [True] * len(answers))
+
     def test_made_up_says_what_the_record_says(self):
         for step in (s for c in RUN["cases"] for s in c["steps"] if s["decision"]):
             got = read_answer(made_up(step)[1])[1]
@@ -195,10 +209,10 @@ class Server(unittest.TestCase):
         p.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
         self.assertEqual(p.wait(10), 0)
 
-    def ask(self, path="/live.json", method="GET", host=f"127.0.0.1:{PORT}"):
+    def ask(self, path="/live.json", method="GET", host=f"127.0.0.1:{PORT}", **more):
         c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
         try:
-            c.request(method, path, headers={"Host": host})
+            c.request(method, path, headers={"Host": host, **{k.replace("_", "-"): v for k, v in more.items()}})
             r = c.getresponse()
             return r.status, r.headers, r.read()
         finally:
@@ -264,7 +278,7 @@ except OSError: time.sleep(60)
             for method in ("GET", "HEAD"):
                 status, _, body = self.ask(host=host, method=method)
                 self.assertEqual((status, b"decision" in body), (403, False), host)
-        for method in ("POST", "PUT", "DELETE", "OPTIONS"):
+        for method in ("POST", "PUT", "DELETE"):
             self.assertEqual(self.ask(method=method)[0], 501, method)
         status, headers, body = self.ask(method="HEAD")
         self.assertEqual((status, body, headers["Cache-Control"]), (200, b"", "no-store"))
@@ -272,6 +286,35 @@ except OSError: time.sleep(60)
         with socket.socket() as s:
             s.settimeout(1)
             self.assertNotEqual(s.connect_ex((socket.gethostbyname(socket.gethostname()), PORT)), 0, "only this computer")
+
+    def test_of_other_sites_only_the_public_page_may_read(self):
+        self.write("said", AUTO)
+        self.serve_file()
+        public, allow = "https://chaka-bridge.pages.dev", "Access-Control-Allow-Origin"
+        status, headers, body = self.ask(Origin=public)
+        self.assertEqual((status, headers[allow], headers["Vary"], b"decision" in body), (200, public, "Origin", True))
+        self.assertIsNone(headers["Access-Control-Allow-Credentials"])
+        status, headers, _ = self.ask(Origin=f"http://127.0.0.1:{PORT}")
+        self.assertEqual((status, headers[allow]), (200, None), "the local page needs no permission")
+        for origin in ("https://evil.example", "http://chaka-bridge.pages.dev", "https://chaka-bridge.pages.dev.evil.example",
+                       "https://x.chaka-bridge.pages.dev", "http://127.0.0.1:9", "null", ""):
+            for method in ("GET", "HEAD", "OPTIONS"):
+                status, headers, body = self.ask(method=method, Origin=origin, Access_Control_Request_Method="GET")
+                self.assertEqual((status, headers[allow], b"decision" in body), (403, None, False), (origin, method))
+        self.assertEqual(self.ask(host="evil.example", Origin=public)[0], 403)
+        self.assertIsNone(self.ask("/data/run.json", Origin=public)[1][allow], "only what QNX says, and no file")
+
+    def test_the_question_of_chrome_before_it_reads_from_this_computer(self):
+        self.write("said", AUTO)
+        self.serve_file()
+        public, private = "https://chaka-bridge.pages.dev", "Access-Control-Allow-Private-Network"
+        status, headers, body = self.ask(method="OPTIONS", Origin=public, Access_Control_Request_Method="GET", Access_Control_Request_Private_Network="true")
+        self.assertEqual((status, body, headers["Access-Control-Allow-Origin"], headers["Access-Control-Allow-Methods"], headers[private]), (204, b"", public, "GET", "true"))
+        self.assertIsNone(self.ask(method="OPTIONS", Origin=public, Access_Control_Request_Method="GET")[1][private], "only when it asks")
+        for more in ({"Access_Control_Request_Method": "POST"}, {"Access_Control_Request_Method": "DELETE"}, {}):
+            status, headers, _ = self.ask(method="OPTIONS", Origin=public, **more)
+            self.assertEqual((status, headers["Access-Control-Allow-Origin"]), (403, None), more)
+        self.assertEqual(self.ask("/data/run.json", method="OPTIONS", Origin=public, Access_Control_Request_Method="GET")[0], 403)
 
     def test_nothing_is_left_after_it_stops(self):
         alive = f"""

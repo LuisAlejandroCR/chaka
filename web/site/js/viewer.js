@@ -1,7 +1,8 @@
 // viewer.js: the viewer. It draws the state and moves the replay, event by event; at every press of the driver button it gives
 // the person time to be the driver, because that is the rule it tells, and then goes on. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
-// reads; anywhere else it replays the run that was recorded there, data/real-run.json. The parts of the path that can fail are
+// reads; anywhere else it opens the card of connect.js, which leads to the recorded run, data/real-run.json, or to that server. The parts of the path that can fail are
 // buttons of the replay, as the cards are. What each state says is in state.js, the picture in scene.js, and the drawer with the record and its two files in panel.js.
+import { LOCAL, askLocal, createCard } from "./connect.js";
 import { addEvents, newRecording, toRun } from "./data.js";
 import { createPanel } from "./panel.js";
 import { buildScene, el } from "./scene.js";
@@ -15,7 +16,7 @@ const STEP_PAUSE = 4200, PRESS_PAUSE = 8000, OPENING = 600;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const params = new URLSearchParams(location.search);
 const mode = params.get("mode") === "live" ? "live" : "demo";
-const watching = mode === "live" && ["localhost", "127.0.0.1"].includes(location.hostname);
+const atHome = ["localhost", "127.0.0.1"].includes(location.hostname);  // served by live_server.py
 
 const getJson = async (path, options) => {
   const r = await fetch(path, { cache: "no-cache", ...options });
@@ -107,7 +108,8 @@ function play(i) {
   if ($("what").getBoundingClientRect().top < 0 || $("word").getBoundingClientRect().bottom > innerHeight) $("show").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
 }
 
-function startReplay() {
+async function startReplay(file, asked = false) {
+  run = await getJson(file);
   all = allSteps(run);
   at = Math.min(Math.max(parseInt(params.get("step")) || 1, 1), all.length) - 1;
   limits = { stop: run.stop_mm, range: run.range_mm };
@@ -153,7 +155,7 @@ function startReplay() {
   });
   panel = createPanel($("drawer"), $("record"), (to) => { stop(); go(to); });
   panel.record(run);
-  playing = !calm.matches && !params.has("step");
+  playing = asked || !calm.matches && !params.has("step");
   calm.addEventListener("change", () => { if (calm.matches) stop(); });
   render(false);
   plan();
@@ -162,7 +164,7 @@ function startReplay() {
 
 // ---- live, on the computer that runs QNX ----
 
-async function watch() {
+async function watch(ask) {
   $("show").classList.add("live");
   $("press").setAttribute("aria-disabled", "true");
   setText($("press"), "Use the button on the car");
@@ -175,7 +177,7 @@ async function watch() {
     let step = { decision: null, lost: ["qnx"] };
     let note = "The page gets no answer from the server on this computer.", label = "Live: no connection", state = "gone";
     try {
-      const answer = await getJson(`live.json?after=${recording.last}`, { signal: AbortSignal.timeout(1000) });  // an old AUTO must not stay
+      const answer = await ask(`?after=${recording.last}`, 1000);  // an old AUTO must not stay
       step = answer.step;
       ({ note, label, state } = answer);
       recording = addEvents(recording, answer);
@@ -200,8 +202,19 @@ if (mode === "live") {
   $("live-link").setAttribute("aria-current", "page");
 }
 drawScene = buildScene($("frame"), await getJson("data/scene.json"));
-if (watching) watch();
+const REAL = "data/real-run.json";
+if (mode === "demo") startReplay("data/run.json");
+else if (atHome) watch((query, wait) => getJson(`live.json${query}`, { signal: AbortSignal.timeout(wait) }));
+else if (params.has("step") || location.hash === "#run") startReplay(REAL);
 else {
-  run = await getJson(mode === "live" ? "data/real-run.json" : "data/run.json");
-  startReplay();
+  const { date } = await getJson(REAL), leave = () => {  // "back" comes back to the card
+    $("connect").hidden = true;
+    history.pushState(null, "", location.href);
+    addEventListener("popstate", () => location.reload());
+  };
+  createCard($("connect"), {
+    recorded: `Recorded on ${date}`,
+    play() { leave(); startReplay(REAL, true); },
+    live() { leave(); watch(askLocal); },
+  });
 }

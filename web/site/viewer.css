@@ -25,6 +25,34 @@
 }
 @media (max-width: 340px) { .top { padding: 0 10px; } .home { gap: 0; font-size: 0; } }  /* the arrow stays, and its name for who hears it */
 
+/* ---- the card of Live: its top stays where it is, so that the tabs do not move from one to the other ---- */
+.connect { display: grid; justify-items: center; align-content: start; gap: 16px; padding: clamp(14px, 24svh - 120px, 14svh) 16px 14px; }
+.box { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; width: 100%; max-width: 450px; padding: 24px; border: 1px solid var(--edge); border-radius: 16px; background: var(--panel); color: var(--soft); text-align: center; text-wrap: balance; }
+.box h2 { color: var(--ink); font-size: 1.5rem; }
+.status { padding: 4px 14px; border: 1px solid var(--edge); border-radius: 99px; color: var(--mute); font-size: .875rem; }
+.status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; background: var(--tone, var(--mute)); }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 100%; margin-top: 8px; padding: 4px; border-radius: 12px; background: var(--edge); }
+.tabs button { min-height: 44px; padding: 0 4px; font-size: clamp(.8125rem, 4.2cqi, 1rem); border: 1px solid transparent; border-radius: 9px; background: none; color: var(--mute); }
+.tabs button:hover { color: var(--ink); }
+.tabs [aria-selected="true"] { border-color: var(--dim); background: var(--panel); color: var(--ink); }
+[role="tabpanel"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: 100%; padding-top: 8px; }
+.box .pill { width: 100%; min-height: 48px; font-weight: 700; }
+.command { display: flex; text-align: left; align-items: center; gap: 8px; padding: 4px 4px 4px 14px; border: 1px solid var(--edge); border-radius: 10px; background: var(--night); color: var(--ink); }
+.command code { flex: 1; text-wrap: wrap; }
+.command button { min-width: 72px; min-height: 44px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); }
+.command button:hover { border-color: var(--dim); }
+.note, .other { font-size: .875rem; }
+.box .chain li + li::before { padding: 0 .8em; }
+.box a, .other a { color: var(--ink); }
+.note a, .other a { display: inline-block; padding: 12px 0; margin: -12px 0; }
+.box .chain { justify-content: center; padding-top: 14px; font-size: .8125rem; border-top: 1px solid var(--edge); }
+.box .chain span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--dim); }
+.box .ready { color: var(--ink); }
+.box .ready span::before { background: var(--auto); }
+.other { color: var(--soft); }
+@media (max-width: 420px) { .box .chain { font-size: .75rem; } .box .chain li + li::before { padding: 0 .4em; } .box .chain span::before { margin-right: 5px; } }
+@media (max-height: 700px) and (min-width: 760px) { .box { gap: 8px; padding: 16px 24px; } .box .lead { display: none; } }
+
 /* ---- the replay, on a phone ---- */
 main { container: main / inline-size; margin-right: var(--side); }
 .show { --limit: 25%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 0 16px 20px; max-width: 640px; margin: auto; }
@@ -164,10 +192,10 @@ main { container: main / inline-size; margin-right: var(--side); }
   .meter .bar { height: max(8px, .95 * var(--u)); }
   .press { margin: 0; min-height: max(44px, 3.5 * var(--u)); font-size: max(1rem, 1.5 * var(--u)); }
   .hint { font-size: max(.875rem, .95 * var(--u)); margin-top: .5em; }
-  .chain { position: absolute; right: 39.3%; bottom: 21.3%; flex-wrap: nowrap; font-size: max(.875rem, 1.2 * var(--u)); white-space: nowrap; padding: .3em .7em; border-radius: 10px; background: color-mix(in srgb, var(--night) 70%, transparent); }
+  .stage .chain { position: absolute; right: 39.3%; bottom: 21.3%; flex-wrap: nowrap; font-size: max(.875rem, 1.2 * var(--u)); white-space: nowrap; padding: .3em .7em; border-radius: 10px; background: color-mix(in srgb, var(--night) 70%, transparent); }
   .break { position: absolute; right: 39.3%; bottom: 14.5%; padding: .1em .7em; border-radius: 10px; background: color-mix(in srgb, var(--night) 70%, transparent); color: var(--ink); white-space: nowrap; }
-  .chain li { position: relative; }
-  .chain em { position: absolute; right: 0; bottom: calc(100% + .6em); margin: 0; background: color-mix(in srgb, var(--night) 80%, transparent); }
+  .stage .chain li { position: relative; }
+  .stage .chain em { position: absolute; right: 0; bottom: calc(100% + .6em); margin: 0; background: color-mix(in srgb, var(--night) 80%, transparent); }
   .now { grid-area: 2 / 2; align-self: center; min-height: 3.2em; }
   .segments { margin: 0 0 10px; }
   .what { font-size: 1.25rem; line-height: 1.3; }

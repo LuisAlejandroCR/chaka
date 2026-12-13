@@ -1,6 +1,7 @@
 # _headers: what Cloudflare Pages sends with every file. live_server.py sends the same, so a test here is a test there.
+# connect-src: the tab Live of the public page asks live_server.py on the computer of whoever looks at it, and nobody else.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self' blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self' blob:; font-src 'self'; connect-src 'self' http://127.0.0.1:8013; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=(), serial=(), usb=(), bluetooth=()

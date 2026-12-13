@@ -5,11 +5,13 @@ and the live view with a made-up one. Starts and stops its own server.
 Run: python web/test/check_page.py [folder for screenshots]   Needs Playwright with Chromium, Firefox and WebKit.
 """
 import csv
+import http.server
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 
 from playwright.sync_api import Error, expect, sync_playwright
 
@@ -70,8 +72,8 @@ def check(ok, name, why=""):
         failed.append(name)
 
 
-def serve(*more):
-    p = subprocess.Popen([sys.executable, SERVER, "--port", "8021", *more], stdout=subprocess.PIPE)
+def serve(*more, port=8021):
+    p = subprocess.Popen([sys.executable, SERVER, "--port", str(port), *more], stdout=subprocess.PIPE)
     p.stdout.readline()
     return p
 
@@ -147,7 +149,7 @@ def story(browser):
         page.click(f".links a:text-is('{link}')")
         check(page.evaluate("document.querySelector(location.hash).getBoundingClientRect().top") >= 64, f"landing: {link} stops under the bar")
     links = page.eval_on_selector_all("main a, .top .pill", "(all) => all.map((a) => [a.textContent, a.getAttribute('href')])")
-    want = {"Open viewer": "demo", "Try demo": "demo", "See the real run": "live", "Enter demo": "demo"}
+    want = {"Open viewer": "demo", "Try demo": "demo", "See the real run": "live#run", "Enter demo": "demo"}
     check(dict(map(tuple, links)) == {text: f"/viewer?mode={mode}" for text, mode in want.items()} and len(links) == 5, "landing: every button goes to its mode", links)
     page.context.close()
 
@@ -497,6 +499,121 @@ def cards(browser):
     check(not errors, "cards: no errors in the console", errors)
 
 
+# The card of Live: nothing cut, covered or too small, and one screen on a desktop.
+CARD = """() => {
+  const bad = [], box = (e) => e.getBoundingClientRect(), shown = (e) => box(e).height > 0, inside = box(document.querySelector('.box'));
+  for (const e of document.querySelectorAll('a,button')) if (shown(e) && box(e).height < 44) bad.push('small ' + e.textContent);
+  if (document.documentElement.scrollWidth > document.documentElement.clientWidth) bad.push('sideways scroll');
+  if (innerWidth >= 1024 && document.documentElement.scrollHeight > innerHeight) bad.push('more than one screen');
+  for (const e of document.querySelectorAll('.box *')) if (shown(e) && !e.closest('.tabs, .command') && (box(e).right > inside.right || box(e).bottom > inside.bottom)) bad.push('out of the card: ' + e.textContent);
+  for (const e of document.querySelectorAll('.tabs button, .command, .command button')) if (e.scrollWidth > e.clientWidth || (e.role && box(e).height > 46)) bad.push('cut ' + e.textContent);
+  return bad; }"""
+PUBLIC, LOCAL = "https://chaka-bridge.pages.dev/", "http://127.0.0.1:8013/"
+
+
+def public_page(browser, asked, **context):
+    """The page as Cloudflare serves it, with its name and its headers, and without leaving this computer."""
+    site = os.path.join(HERE, "..", "site")
+    headers = dict(line.strip().split(": ", 1) for line in open(os.path.join(site, "_headers"), encoding="utf-8") if line.startswith("  "))
+    types = {"js": "text/javascript", "css": "text/css", "html": "text/html", "json": "application/json", "webp": "image/webp", "svg": "image/svg+xml", "woff": "font/woff"}
+
+    def answer(route):
+        path = route.request.url.removeprefix(PUBLIC).partition("?")[0] or "index.html"
+        file = os.path.join(site, path + ("" if "." in path else ".html"))
+        if not os.path.exists(file):
+            return route.fulfill(status=404)
+        route.fulfill(path=file, headers={**headers, "Content-Type": types.get(file.rpartition(".")[2], "application/octet-stream")})
+
+    page = browser.new_context(viewport={"width": 1440, "height": 900}, **context).new_page()
+    page.route(PUBLIC + "**", answer)
+    page.on("request", lambda r: None if r.url.startswith((PUBLIC, "blob:")) else asked.append((r.method, r.url.partition("?")[0])))
+    page.goto(PUBLIC + "viewer?mode=live")
+    page.wait_for_selector("#connect:not([hidden])")
+    return page
+
+
+def connect(browser, name, shots):
+    """Live on the public page: the recorded run first, and the QNX of this computer with one button."""
+    asked, allow = [], {"permissions": ["local-network-access"]} if name == "chromium" else {}  # Chrome asks the person; here nobody can answer
+    page = public_page(browser, asked, **allow)
+    status = page.locator(".status")
+    check((status.inner_text(), page.get_attribute("#tab-run", "aria-selected"), page.is_visible("#panel-own"), page.is_visible("#record"), page.locator("input").count()) == (f"Recorded on {REAL['date']}", "true", False, False, 0),
+          f"{name} card: the recorded run comes first, and nothing asks for an account or an address", status.inner_text())
+    page.focus("#tab-run")
+    page.keyboard.press("ArrowRight")
+    check((page.evaluate("document.activeElement.id"), page.is_visible("#panel-own"), page.is_visible("#panel-run"), page.is_visible(".command"), status.inner_text()) == ("tab-own", True, False, False, "Not connected"),
+          f"{name} card: the arrows change the tab")
+    page.keyboard.press("Tab")
+    check(not asked, f"{name} card: it asks nothing to this computer until the button", asked)
+    page.keyboard.press("Enter")
+    expect(status).to_have_text("Waiting for QNX", timeout=6000)
+    check(page.inner_text("[data-part=command]") == "python web/live_server.py --qnx" and page.get_attribute(".note a", "href") == LOCAL + "viewer?mode=live", f"{name} card: without a server it shows the command, and the local page")
+    for size in SIZES:
+        page.set_viewport_size(dict(zip(("width", "height"), size)))
+        bad = page.evaluate(CARD)
+        page.click("#tab-run")
+        bad += page.evaluate(CARD)
+        if shots and size[0] in (375, 768, 1440):
+            page.screenshot(path=os.path.join(shots, f"live-run-{size[0]}.png"))
+        page.click("#tab-own")
+        if shots and size[0] in (375, 768, 1440):
+            page.screenshot(path=os.path.join(shots, f"live-own-{size[0]}.png"))
+        check(not bad, f"{name} card: it fits {size[0]}x{size[1]}", bad[:4])
+    page.set_viewport_size({"width": 1440, "height": 900})
+
+    other = http.server.ThreadingHTTPServer(("127.0.0.1", 8013), Other)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    try:
+        page.wait_for_timeout(7000)
+        check(page.is_visible("#connect") and status.inner_text() == "Waiting for QNX", f"{name} card: another program on that port is not QNX")
+    finally:
+        other.shutdown()
+        other.server_close()
+    p = serve("--simulate", port=8013)
+    try:
+        try:
+            page.wait_for_selector("#show.live", timeout=12000)
+        except Error:
+            print("NOTE", name, "does not let the public page read from this computer", flush=True)
+            check(status.inner_text() == "Waiting for QNX" and page.is_visible(".note a"), f"{name} card: it goes on waiting, with the way to the local page")
+            return page.context.close()
+        check(page.inner_text("#source") == "Simulated source" and not page.is_visible("#connect"), f"{name} card: the server starts, and the page goes live by itself")
+        page.wait_for_timeout(6000)
+        page.click("#record")
+        check(len(rows(page)) >= 2 and page.inner_text("[data-part=link]") == "Connected", f"{name} card: the record fills from this computer", rows(page))
+        check(set(asked) == {("GET", LOCAL + "live.json")}, f"{name} card: it only reads, and from one address", set(asked))
+    finally:
+        p.kill()
+        p.wait()
+    expect(page.locator("#source")).to_have_text("Live: no connection", timeout=5000)
+    page.go_back()
+    page.wait_for_selector("#connect:not([hidden])")
+    page.click("[data-part=play]")
+    page.wait_for_selector("#cases button")
+    check((page.inner_text("#source"), page.inner_text("#play-label")) == (REAL["source"]["label"], "Pause"), f"{name} card: back goes to the card, and Play the run plays it")
+    page.goto("about:blank")
+    page.goto(PUBLIC + "viewer?mode=live#run")
+    page.wait_for_selector("#cases button")
+    got = (page.inner_text("#play-label"), page.is_visible("#connect"), page.url)
+    check(got[:2] == ("Pause", False), f"{name} card: the link of the landing plays the run at once", got)
+    page.context.close()
+
+
+class Other(http.server.BaseHTTPRequestHandler):
+    """Another program on the port of live_server.py, that answers everybody."""
+
+    def do_GET(self):
+        body = json.dumps({"state": "live", "label": "<b>hello</b>"}).encode()
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
 def address(browser):
     """step= and mode= in the address."""
     errors = []
@@ -536,13 +653,14 @@ def address(browser):
 def real_run(browser, shots):
     """Live in public: the run that was recorded from the real QNX. chaka.test is this computer under another name."""
     errors, public = [], LIVE.replace("127.0.0.1", "chaka.test")
+    at_first = public + "&step=1"  # without a step it is the card
     steps = [s for c in REAL["cases"] for s in c["steps"]]
     page = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce").new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     for size in ((256, 500), (375, 812), (768, 1024), (800, 691), (1024, 768), (1440, 900)):
         page.set_viewport_size(dict(zip(("width", "height"), size)))
-        page.goto(public)
+        page.goto(at_first)
         page.wait_for_selector("#cases button")
         bad, words = [], []
         for i in range(len(steps)):
@@ -556,7 +674,7 @@ def real_run(browser, shots):
                 page.click("#next")
         want = [s["decision"] if s["decision"] and "wifi" not in s["lost"] else "UNSURE" for s in steps]
         check(not bad and words == want, f"real run {size[0]}x{size[1]}, {len(steps)} steps", bad[:4] or words)
-    page.goto(public)
+    page.goto(at_first)
     page.wait_for_selector("#cases button")
     shown = page.inner_text("main")
     check(page.inner_text("#source") == REAL["source"]["label"] and "Illustration" in page.inner_text(".badge") and "Simulated replay" not in shown
@@ -619,6 +737,7 @@ def main():
                 data(browser, name, shots if name == "chromium" else None)
                 if name != "webkit":  # the one of Playwright has no depth here: there the picture stays whole
                     picture(browser)
+                connect(browser, name, shots if name == "chromium" else None)
                 if name == "chromium":
                     story(browser)
                     behavior(browser)
