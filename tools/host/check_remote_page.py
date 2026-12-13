@@ -33,12 +33,20 @@ PORT, SIZE, SMALL = 8391, {"width": 844, "height": 390}, {"width": 667, "height"
 MOTORS = re.compile(r"^motors (.+), speed .*, now (-?\d+)/(-?\d+)")
 FINGERS = """
 window.fingers = {};
+if (%s) {  // made-up fingers: the browser does not know them, so their captures are made up too
+  Element.prototype.setPointerCapture = function (id) { if (!fingers[id]) throw new DOMException('no finger', 'NotFoundError'); fingers[id].held = this; };
+  Element.prototype.hasPointerCapture = function (id) { return Boolean(fingers[id]) && fingers[id].held === this; };
+}
 window.finger = (kind, id, x, y) => {
-  const on = kind === 'pointerdown' ? document.elementFromPoint(x, y) : fingers[id];
-  if (kind === 'pointerdown') fingers[id] = on;
+  if (kind === 'pointerdown') fingers[id] = { on: document.elementFromPoint(x, y) };
+  const on = fingers[id].on;
+  if (kind === 'pointerup') delete fingers[id];
   on.dispatchEvent(new PointerEvent(kind, {pointerId: id, clientX: x, clientY: y, bubbles: true, cancelable: true,
                                            pointerType: 'touch', isPrimary: id === 1}));
 };"""
+
+LOST = """globalThis.deaf ?? ['pointerup', 'pointercancel', 'lostpointercapture', 'touchend', 'touchcancel'].forEach((name) =>
+  window.addEventListener(name, (e) => { if (deaf) e.stopImmediatePropagation(); }, true)); globalThis.deaf = true;"""
 
 
 class Phone:
@@ -50,7 +58,7 @@ class Phone:
         self.page, self.errors, self.hosts = self.context.new_page(), [], set()
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.on("request", lambda r: self.hosts.add(urllib.parse.urlparse(r.url).netloc))
-        self.page.add_init_script(FINGERS)
+        self.page.add_init_script(FINGERS % ("false" if name == "chromium" else "true"))
         self.touches = self.context.new_cdp_session(self.page) if name == "chromium" else None
         self.at = {}
         self.page.goto(f"http://localhost:{PORT}/")
@@ -89,6 +97,17 @@ class Phone:
             self.touches.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
             self.at.clear()
         self.up(*list(self.at))
+
+    def vanish(self, i):
+        """The finger leaves and the page is not told."""
+        self.js(LOST)
+        if self.touches:
+            self._send("up", i)
+        else:
+            self.js(f"delete fingers[{i}]")
+        del self.at[i]
+        self.page.wait_for_timeout(50)
+        self.js("globalThis.deaf = false")
 
     def tap(self, i, where, fx=0.5, fy=0.5):
         self.down(i, where, fx, fy)
@@ -238,6 +257,14 @@ def drive(browser, name, shots, car):
     c(c.motors(lambda s, l, r: (l, r) == (0, 0), mark), "row 4: the brake stops it with the throttle still pressed")
     p.up(2)
     c.motors(lambda s, l, r: l > 0)
+    time.sleep(6)
+    c(p.now(".rc-accel") > 80 and c.motors(lambda s, l, r: l > 0), "a thumb that rests on the throttle for six seconds without moving still drives")
+    mark = c.mark()
+    p.vanish(1)
+    c(c.wait(lambda: p.now(".rc-accel") == 0, 0.5) and c.wait(lambda: c.when(mark, "motors stopped") is not None),
+      "and one that left without the page being told does not")
+    p.down(1, ".rc-accel", 0.5, 0.1)
+    c(c.motors(lambda s, l, r: l > 0), "and the next one drives")
 
     c.do("laser 100")
     c(c.wait(lambda: p.text(".rc-title") == "STOP") and c.motors(lambda s, l, r: (l, r) == (0, 0)), "row 7: an obstacle: STOP")
@@ -282,6 +309,29 @@ def drive(browser, name, shots, car):
     c(c.wait(lambda: p.text(".rc-title") == "DRIVER"), "row 5: a finger on the wheel takes the car")
     p.up(1)
     c.wait(lambda: p.shown(".rc-shifter"))
+    for what, where in (("the throttle", ".rc-accel"), ("the lever", "[data-gear=R]"), ("a paddle", ".rc-minus")):
+        time.sleep(1.2)
+        c.wait(lambda: not p.has(".rc-give", "is-off"))
+        p.tap(3, ".rc-give")
+        c.wait(lambda: p.text(".rc-title") == "AUTO") and c.motors(lambda s, l, r: s == "running")
+        c.do("laser 100")
+        c.do("qnx stop")
+        c.wait(lambda: p.text(".rc-title") == "STOP" and p.shown(".rc-shifter"))
+        mark = c.mark()
+        p.down(1, where, 0.2 if where == ".rc-minus" else 0.5)
+        took = c.wait(lambda: any("takes the control, from the phone" in line for line in c.said(mark)), 2)
+        c.do("laser 900")
+        c.do("qnx auto")
+        time.sleep(1)
+        c.wait(lambda: p.text(".rc-title") == "DRIVER")
+        c(took and c.motors(lambda s, l, r: (l, r) == (0, 0)) and not any("motors running" in line for line in c.said(mark)),
+          f"row 5: in STOP with the autopilot in charge, a finger on {what} takes the car, and nothing moves when the obstacle leaves")
+        if where == ".rc-accel":
+            p.up(1)
+            p.down(1, where, 0.5, 0.3)
+            c(c.motors(lambda s, l, r: s == "driven by hand" and l > 0), "and released and touched again, the throttle drives")
+        p.up(1)
+        c.motors(lambda s, l, r: (l, r) == (0, 0))
     c.do("qnx takeover")
     c(c.wait(lambda: p.text(".rc-title") == "TAKE OVER" and p.shown(".rc-count") and not p.shown(".rc-shifter") and not p.shown(".rc-pill")),
       "TAKE OVER: the ring takes the centre")
@@ -324,15 +374,17 @@ def drive(browser, name, shots, car):
     p.js("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
     c(c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.text(".rc-letter") == "P"), "it comes back in P")
     c(p.now(".rc-accel") == 0, "with the throttle released, whatever the thumb does")
-    p.lift()
-    c.wait(lambda: p.shown(".rc-shifter"))
-    p.gear("D")
-    p.down(1, ".rc-accel", 0.5, 0.3)
-    c.motors(lambda s, l, r: l > 0)
+    for _ in range(4):  # on a busy computer the page is late and the car refuses the gear: without this, nothing would turn to stop
+        p.lift()
+        c.wait(lambda: p.shown(".rc-shifter"))
+        p.gear("D")
+        p.down(1, ".rc-accel", 0.5, 0.3)
+        if c.motors(lambda s, l, r: l > 0):
+            break
     mark = c.mark()
     p.page.set_viewport_size({"width": SIZE["height"], "height": SIZE["width"]})
-    c(c.wait(lambda: c.when(mark, "motors stopped") is not None) and p.page.locator(".rc-upright").is_visible(),
-      "row 6: turned upright: the car stops and the page asks to turn it")
+    stops = c.wait(lambda: c.when(mark, "motors stopped") is not None)
+    c(stops and p.page.locator(".rc-upright").is_visible(), "row 6: turned upright: the car stops and the page asks to turn it")
     c.shot(p, "upright")
     p.page.set_viewport_size(SIZE)
     c(c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.text(".rc-letter") == "P"), "and sideways again it comes back, in P")

@@ -11,8 +11,8 @@
 namespace chaka {
 
 // An order of the phone counts for this long, from the moment the car said the last thing that phone had heard when it sent
-// it: so the car measures its age with its own clock. In it fit the 100 ms between two words of the car, the 50 of the phone
-// and some 200 of delay on the air. With no newer order, the phone is lost.
+// it: so the car measures its age with its own clock. In it fit the 100 ms between two words of the car and
+// some 250 of delay, on the air and in the phone. With no newer order, the phone is lost.
 constexpr uint32_t kRemoteLostMs = 400;
 constexpr uint32_t kStandStillMs = 300;    // after the power is cut the car still rolls: nothing on board measures it
 constexpr uint8_t kLevels = 3;             // the speeds of the paddles, in % of the PWM with the throttle to the floor

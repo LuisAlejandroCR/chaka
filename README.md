@@ -137,9 +137,11 @@ The car opens its own Wi-Fi, so this needs no router, no internet, no app and no
 4. Hold the brake, move the lever to `D`, release the brake and press the throttle. `−` and `+` on the wheel change the top
    speed: 40, 60 or 80 % of the power.
 
-Touching the wheel or a pedal takes the car from the autopilot, and `Give to autopilot` does the same as the button on the car.
-The brake always stops the car at once. It also stops if the phone is locked, leaves the page or loses the network; and for an
-obstacle while it goes forward, and then only `R` moves it. One phone drives and the others watch.
+Touching the wheel, a pedal, a paddle or the lever takes the car from the autopilot, also while it waits for an obstacle to
+leave. `Give to autopilot` does the same as the button on the car; keep the page open until the car sets off, about a second
+later, because the car stays with you if the phone is gone by then. The brake always stops the car at once. It also stops if the
+phone is locked, leaves the page or loses the network; and for an obstacle while it goes forward, and then only `R` moves it. What
+the phone sent before the network came back moves nothing. One phone drives and one more can watch.
 
 To try the page with no board, run `python3 tools/host/fake_remote.py` in WSL2 and open `http://localhost:8090`.
 
