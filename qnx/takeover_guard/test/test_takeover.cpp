@@ -387,6 +387,23 @@ static void a_press_during_the_fault_is_not_kept() {
     }
 }
 
+static void a_press_in_the_same_frame_as_a_fault_does_not_count() {
+    Bench b;
+    b.step(20);
+    CHECK(b.waits_for_the_button());
+    b.car.ultrasonic_mm = 600;                          // the first frame of the press is the only one that disagrees
+    b.car.driver = DRIVER_GIVE_BACK;
+    b.step();
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE));
+    b.car.ultrasonic_mm = kFar;
+    b.step(2);
+    b.car.driver = DRIVER_NONE;
+    b.step(20);
+    CHECK(b.waits_for_the_button());
+    b.press();
+    CHECK(b.drives());
+}
+
 static void a_repeated_give_back_is_one_press() {
     Bench b;
     b.car.driver = DRIVER_GIVE_BACK;                    // the guard starts next to a car that already says it
@@ -696,6 +713,7 @@ int main() {
     driver_keeps_control_until_giving_it_back();
     a_fixed_fault_waits_for_the_button();
     a_press_during_the_fault_is_not_kept();
+    a_press_in_the_same_frame_as_a_fault_does_not_count();
     a_repeated_give_back_is_one_press();
     the_button_of_the_firmware_needs_one_press();
     decisions_that_do_not_arrive_need_the_button();
