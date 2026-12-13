@@ -1,6 +1,7 @@
 // panel.js: the data of the viewer: the connection, the readings of now, every step in a table and the two files to download.
 // It only draws what it gets, and it is the same for the demo and for live. What a line says is in state.js, what goes in the
-// files in data.js, and where the lines come from in viewer.js. Steps have a number and never a time.
+// files in data.js, and where the lines come from in viewer.js. Steps have a number and never a time; the
+// record has one date, in the header.
 import { fileName, toCsv, toJson } from "./data.js";
 import { readState } from "./state.js";
 
@@ -11,7 +12,7 @@ const LINKS = {
   "no guard": "No guard in QNX",
   "no bridge": "No bridge in QNX",
   "no wifi": "No Wi-Fi",
-  "no can": "No CAN cable",
+  "no can": "The car is silent",
 };
 
 const make = (tag, more = {}, ...inside) => {
@@ -60,6 +61,7 @@ export function createPanel(root) {
   function show(next) {
     const { scrollTop } = box, atEnd = box.scrollHeight - box.clientHeight - scrollTop < 40;
     run = next;
+    $("date").textContent = run.date;
     for (const b of root.querySelectorAll("button")) b.disabled = run.cases.length === 0;
     $("empty").hidden = run.cases.length > 0;
     box.hidden = run.cases.length === 0;

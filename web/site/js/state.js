@@ -24,7 +24,7 @@ const CAUSES = {
 };
 
 const LINKS = {
-  can: { node: "can", tag: "no cable" },
+  can: { node: "can", tag: "silent" },
   wifi: { node: "bridge", tag: "no Wi-Fi" },
   qnx: { node: "qnx", tag: "lost" },
 };
@@ -36,6 +36,7 @@ export function readState(step) {
   const tags = {};
   for (const l of lost) tags[LINKS[l].node] = LINKS[l].tag;
   const waiting = !answered && step.waiting === true;
+  if (!answered && !waiting && !lost.length) tags.qnx = "no answer";  // QNX is there, and its guard is not
   const fault = !waiting && (!answered || (step.decision === "DRIVER" && step.reason !== "driver took over"));
   return {
     ...(waiting ? WAITING : !answered ? NO_ANSWER : fault ? FAULT : { word: step.decision, tone: step.decision.toLowerCase() }),

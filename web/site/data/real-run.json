@@ -1,0 +1,46 @@
+{
+  "about": "real-run.json: what web/live_server.py --qnx recorded from the guard on QNX 8.0, in its virtual machine, with the two real boards on a CAN bus. They had no sensors: the distances and the presses of the button were typed on the serial port of the car. Every answer is as QNX gave it; only the sentences were written later. No times on purpose.",
+  "source": {"kind":"recorded","label":"Recorded on the real boards and QNX, distances typed by hand"},
+  "date": "2026-12-13",
+  "stop_mm": 300,
+  "range_mm": 1200,
+  "cases": [
+    {"id":"obstacle","title":"Obstacle","steps":[
+      {"what":"Both distances say 900 mm, and QNX lets the simulated autopilot drive.","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"Both distances say about 200 mm, and QNX stops the car.","scene":"block","decision":"STOP","reason":"obstacle ahead","laser":200,"sound":210,"confidence":90,"lost":[]},
+      {"what":"Both say 900 mm again. Nothing failed, so AUTO comes back by itself.","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]}
+    ]},
+    {"id":"sensors","title":"Sensors disagree","steps":[
+      {"what":"Both distances say 900 mm, and QNX lets the simulated autopilot drive.","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"The laser says 900 mm and the sound 200 mm. One of them is wrong, so QNX calls the driver.","scene":"glass","decision":"DRIVER","reason":"sensors disagree","laser":900,"sound":200,"confidence":90,"lost":[]},
+      {"what":"Both say 900 mm again. QNX still waits for the driver.","scene":"clear","decision":"DRIVER","reason":"driver took over","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"The driver button is pressed, and QNX says AUTO again.","press":"give back","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]}
+    ]},
+    {"id":"can","title":"Car silent","steps":[
+      {"what":"Both distances say 900 mm, and QNX lets the simulated autopilot drive.","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"The car goes silent on the CAN bus. QNX hears nothing from it, and calls the driver.","scene":"clear","decision":"DRIVER","reason":"car silent","laser":null,"sound":null,"confidence":null,"lost":["can"]},
+      {"what":"QNX hears the car again, and its autopilot comes last.","scene":"clear","decision":"DRIVER","reason":"pilot silent","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"Nothing is wrong any more. QNX still waits for the driver.","scene":"clear","decision":"DRIVER","reason":"driver took over","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"The driver button is pressed, and QNX says AUTO again.","press":"give back","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]}
+    ]},
+    {"id":"wifi","title":"Wi-Fi lost","steps":[
+      {"what":"Both distances say 900 mm, and QNX lets the simulated autopilot drive.","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"The Wi-Fi of the bridge is switched off. No answer from QNX reaches the car.","scene":"clear","decision":"DRIVER","reason":"car silent","laser":null,"sound":null,"confidence":null,"lost":["wifi"]},
+      {"what":"QNX hears the car again, and its autopilot comes last.","scene":"clear","decision":"DRIVER","reason":"pilot silent","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"Nothing is wrong any more. QNX still waits for the driver.","scene":"clear","decision":"DRIVER","reason":"driver took over","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"The driver button is pressed, and QNX says AUTO again.","press":"give back","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]}
+    ]},
+    {"id":"qnx","title":"Guard lost","steps":[
+      {"what":"Both distances say 900 mm, and QNX lets the simulated autopilot drive.","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"The guard is stopped inside QNX. Nobody is left to say yes.","scene":"clear","decision":null,"reason":null,"laser":null,"sound":null,"confidence":null,"lost":[]},
+      {"what":"The guard starts again. It hears the car, and its autopilot comes last.","scene":"clear","decision":"DRIVER","reason":"pilot silent","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"Nothing is wrong any more. QNX still waits for the driver.","scene":"clear","decision":"DRIVER","reason":"driver took over","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"The driver button is pressed, and QNX says AUTO again.","press":"give back","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]}
+    ]},
+    {"id":"button","title":"Driver steps in","steps":[
+      {"what":"Both distances say 900 mm, and QNX lets the simulated autopilot drive.","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"The driver button is pressed, and the driver has the car.","press":"take","scene":"clear","decision":"DRIVER","reason":"driver took over","laser":900,"sound":900,"confidence":90,"lost":[]},
+      {"what":"The driver button is pressed, and QNX says AUTO again.","press":"give back","scene":"clear","decision":"AUTO","reason":"path clear","laser":900,"sound":900,"confidence":90,"lost":[]}
+    ]}
+  ]
+}

@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<!-- viewer.html: the viewer, at /viewer: the replay (?mode=demo, and &step=N opens on that step) or what QNX says now (?mode=live).
-     Its first state is step 1 of data/run.json, so it is right before the script runs, or without it. Differs from index.html,
-     the landing, which has the rule and what is real. -->
+<!-- viewer.html: the viewer, at /viewer: the replay (?mode=demo, and &step=N opens on that step) or the real thing
+     (?mode=live): what QNX says now on the computer that runs it, and for everybody else the run recorded there. Its first state
+     is step 1 of data/run.json, so it is right before the script runs, or without it. Differs from index.html, the landing,
+     which has the rule and what is real. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -51,6 +52,7 @@
         <li data-node="bridge"><span>Bridge</span></li>
         <li data-node="qnx"><span>QNX guard</span></li>
       </ol>
+      <p class="break" id="break" hidden>Press CAN bus, Bridge or QNX guard to break it.</p>
       <section class="card" aria-label="What the car shows">
         <p class="word" id="word">AUTO</p>
         <p class="cause" id="cause">Path clear</p>
@@ -76,7 +78,7 @@
     <div class="cases" id="cases" role="group" aria-label="What goes wrong"></div>
     <p class="sr" id="live" role="status"></p>
     <details class="data" id="data">
-      <summary>Data</summary>
+      <summary>Data <span data-part="date">Simulated</span></summary>
       <div class="inside">
         <p class="from"><b data-part="link" data-tone="">Not connected</b><span data-part="label">Simulated replay</span></p>
         <dl class="readings">
@@ -97,14 +99,7 @@
       </div>
     </details>
     <noscript><p class="nojs">The replay needs JavaScript. <a href="/#rules">The rule it shows</a> can be read without it.</p></noscript>
-    <p class="last">The picture is an illustration. <a href="/#honesty">What is real, and what is not</a></p>
-  </section>
-
-  <section class="notice" id="away" aria-labelledby="away-title" hidden>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-qnx"/></svg>
-    <h2 id="away-title">Live needs the computer that runs QNX</h2>
-    <p>This is the public page, and it has no guard to read. On that computer, the same view shows what QNX says. It only reads.</p>
-    <a class="pill full" href="/viewer?mode=demo">Back to the demo</a>
+    <p class="last"><span id="elsewhere" hidden>On the computer that runs QNX, this tab reads it live.</span> The picture is an illustration. <a href="/#honesty">What is real, and what is not</a></p>
   </section>
 </main>
 </body>

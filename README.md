@@ -10,7 +10,7 @@
   <i>Chaka</i> is Quechua for "bridge".
 </p>
 
-<p align="center"><i>Demo video: pending. It will show the real boards.</i></p>
+<p align="center"><a href="https://chaka-bridge.pages.dev/"><b>Try the demo in your browser</b></a>, with simulated data.<br><i>Demo video: pending. It will show the real boards.</i></p>
 
 QNX 8.0 is free for non-commercial use and runs in QEMU, but a virtual machine has no pins. chaka brings the wires in: an
 ESP32-S3 carries the frames of a CAN bus over Wi-Fi into QEMU, where the **bridge** turns the bus into a path. `cat
@@ -45,15 +45,16 @@ the Wi-Fi or QNX is down, the car slows down to a stop by itself, still braking 
 
 ## Status
 
-Last run on 2026-12-12.
+Last run on 2026-12-13.
 
 | Piece | State | Check it with |
 |---|---|---|
 | Bridge and guard in QNX 8.0, with simulated boards | Runs | `tools/qemu/run_takeover_test.sh` |
-| The two real boards, the CAN bus, Wi-Fi and QNX, with **typed distances** instead of sensors | Ran before `TAKEOVER` existed: 82 of 82 checks. **Pending** with it | `tools/host/rehearse.py` |
+| The two real boards, the CAN bus, Wi-Fi and QNX, with **typed distances** instead of sensors | Runs: 163 of 163 checks, every case but driving from a phone | `tools/host/rehearse.py` |
 | Laser and ultrasonic sensors, motors and the small car | **Pending**: the code builds, the parts have not arrived | — |
-| Driving by hand from a phone | Runs on the PC: the real firmware, and its page in Chromium and WebKit. **Pending** on the board, with motors and a real phone | `tools/host/check_remote_page.py` |
-| Web page and video | **Pending** | — |
+| Driving by hand from a phone | Runs on the PC, and an earlier version on the board, driven by a person with QNX deciding. **Pending**: this version on the board, and motors | `tools/host/check_remote_page.py` |
+| [Web page](https://chaka-bridge.pages.dev/): the cases step by step, and a live view for the computer that runs QNX | Runs: a demo with **simulated data**, and a run recorded from the real QNX and boards, with the events typed by hand | `python web/live_server.py --simulate`, then `http://127.0.0.1:8013/` |
+| Video | **Pending** | — |
 
 ## Where QNX is
 
@@ -172,12 +173,16 @@ ones it has (115200 baud).
 
 ## AI use
 
-**Claude Code** was used for research, code, tests and documentation in every folder of this repository; **Gemini**, for the
-first design of the box's screen. There is no AI model in the decision, on purpose. The author chose the problem, the scope
+**Claude Code** was used for research, code, tests and documentation in every folder of this repository. **Gemini** made the first
+design of the box's screen, the look of the phone control, the pictures of its wheel, lever and pedals, and the still pictures behind
+the films of the page, which were made in Blender. The voice of the box is synthetic, from **ElevenLabs**. There is no AI model in the
+decision, on purpose. The author chose the problem, the scope
 and the limits, and answers for the result.
 
-**Prior work.** The display wiring and panel settings (`firmware/include/lgfx_panel.h` and the display pins in `pins.h`) come
-from an earlier personal project. The rest was started for this hackathon in December 2026.
+**Prior work.** The author already had reference notes on this board and its screen: the pinout, the panel driver and the settings that keep
+the picture the right way up. From there come the pins of the box in `pins.h` and one short settings file, `lgfx_panel.h`, reused
+from an earlier personal project. The rest of the firmware, and everything in QNX and on the web, was written for this hackathon from
+December 2026.
 
 ## License
 
