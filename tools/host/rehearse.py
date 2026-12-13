@@ -206,7 +206,7 @@ class Rehearsal:
         ok = self.wait(boards) and (not ask_qnx or self.wait(in_qnx))
         self.result(ok, name, f"{who} ({reason}); box {box or who}; motors {motors}")
         if not ok:
-            for line in self.car.lines[-2:] + self.box.lines[-1:] + [self.qnx("cat /dev/chaka/decision")[1]]:
+            for line in self.car.lines[-2:] + self.box.lines[-2:] + [self.qnx("cat /dev/chaka/decision")[1]]:
                 print("      " + line.replace("\n", "\n      "))
 
     def type(self, *lines):
