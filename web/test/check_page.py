@@ -85,7 +85,8 @@ def check(ok, name, why=""):
 
 def serve(*more, port=8021):
     p = subprocess.Popen([sys.executable, SERVER, "--port", str(port), *more], stdout=subprocess.PIPE)
-    p.stdout.readline()
+    if not p.stdout.readline():
+        sys.exit(f"check_page: port {port} is taken, so nothing here would count")
     return p
 
 
@@ -332,6 +333,11 @@ DRAWER = """() => {
   return bad; }"""
 
 
+# What has the focus, and whether the drawer covers any of it.
+FOCUS = """() => { const e = document.activeElement, r = e.getBoundingClientRect(), d = document.querySelector('.drawer').getBoundingClientRect();
+  return [e === document.body ? 'nobody' : e.textContent.trim() || e.ariaLabel, e !== document.body && !e.closest('.drawer') && (r.bottom > d.top + 1 || r.top < 0)]; }"""
+
+
 def data(browser, name, shots):
     """The record of the demo: the drawer with the steps of one case, the jump to each one, the keyboard, and the two files."""
     errors = []
@@ -360,6 +366,20 @@ def data(browser, name, shots):
     page.click("[data-part=close]")
     check(focus() == ["record", "false", False], f"{name} record: and so does its cross", focus())
     page.click("#record")
+    page.focus(".steps li:last-child button")
+    page.evaluate("document.querySelector('#cases button:nth-child(1)').click()")  # as when the replay gets there by itself
+    check(page.evaluate("document.activeElement.matches('.steps li:first-child [aria-current=step]')"), f"{name} record: the focus goes to the step of the next case, and is not lost", page.evaluate("document.activeElement.outerHTML.slice(0, 80)"))
+    page.evaluate("document.querySelector('#play').click()")  # still, so that only Tab moves the page
+    for size in [(320, 640), (375, 812)]:
+        page.set_viewport_size(dict(zip(("width", "height"), size)))
+        page.focus(".home")
+        seen, behind = set(), []
+        for _ in range(20):
+            page.keyboard.press("Tab")
+            what, hidden = page.evaluate(FOCUS)
+            seen.add(what)
+            behind += [what] if hidden else []
+        check(not behind and {"Obstacle", "Driver steps in"} <= seen, f"{name} record: Tab takes nobody behind the sheet, {size[0]}", behind or seen)
     for size in [(256, 500), (320, 640), (375, 812), (759, 900), (768, 1024), (800, 691), *ONE_SCREEN]:
         page.set_viewport_size(dict(zip(("width", "height"), size)))
         bad = []
@@ -407,7 +427,7 @@ def recording(browser):
         errors = [e for e in errors if "ERR_CONNECTION" not in e]
         check(not errors, "live data: no errors in the console", errors)
         page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
-        waiting = {"state": "live", "label": "Live from QNX", "note": "Waiting.", "source": None, "last": 0, "events": [], "step": STEPS[0]}
+        waiting = {"server": 1, "state": "live", "label": "Live from QNX", "note": "Waiting.", "source": None, "last": 0, "events": [], "step": STEPS[0]}
         page.route("**/live.json*", lambda r: r.fulfill(json=waiting))
         page.route("**/viewer?mode=live", lambda r: r.fulfill(path=os.path.join(HERE, "..", "site", "viewer.html")))
         page.route(re.compile(r"/(js|data|assets)/|\.css"), lambda r: r.fulfill(path=os.path.join(HERE, "..", "site", r.request.url.removeprefix(URL))))
@@ -660,6 +680,89 @@ def connect(browser, name, shots):
     page.context.close()
 
 
+def answer_of(step, server=1):
+    """What live_server.py says when this step is all that happened."""
+    source, step = {"kind": "simulated", "label": "Simulated source"}, {"confidence": None, **step}
+    return {"server": server, "state": "live", "label": "Simulated source", "note": "Connected.", "date": "Simulated", "source": source, "step": step, "last": 1, "events": [{"n": 1, "source": source, "step": step}]}
+
+
+def ways(browser, name):
+    """The ways in and out of the card: what each tab calls itself, Back and Forward, and an answer that comes late."""
+    asked, held, slow = [], [], True
+    page = public_page(browser, asked)
+    titles = [page.click(f"#tab-{tab}") or page.inner_text("#connect-title") for tab in ("own", "run")]
+    check(titles == ["Live from QNX", "Recorded from QNX"], f"{name} card: only the tab of this computer says live", titles)
+    page.click("[data-part=play]")
+    for way, want in ((page.go_back, "#connect"), (page.go_forward, "#cases"), (page.go_back, "#connect")):
+        way()
+        try:
+            page.wait_for_selector(want, timeout=5000)
+        except Error:
+            pass
+        both = [page.is_visible("#connect"), page.is_visible("#cases")]
+        check(both == [want == "#connect", want == "#cases"], f"{name} card: {way.__name__} shows {want}, and nothing else", both)
+    page.route(LOCAL + "**", lambda r: held.append(r) if slow else r.fulfill(**answer))
+    answer = {"json": answer_of(STEPS[0]), "headers": {"Access-Control-Allow-Origin": PUBLIC[:-1]}}
+
+    def late():
+        for _ in range(50):
+            if held:
+                return held.pop()
+            page.wait_for_timeout(100)
+
+    page.click("#tab-own")
+    page.click("[data-part=connect]")
+    first = late()
+    if not first:
+        return print("NOTE", name, "does not let the public page read from this computer", flush=True) or page.context.close()
+    page.click("#tab-run")
+    first.fulfill(**answer)
+    page.wait_for_timeout(1000)
+    check(page.is_visible("#connect") and page.is_visible("#panel-run") and not page.is_visible("#show"), f"{name} card: who went back to the recorded run stays there, although QNX answers late")
+    slow = False
+    page.click("#tab-own")
+    try:
+        page.wait_for_selector("#show.live", timeout=8000)
+    except Error:
+        pass
+    check(page.is_visible("#show") and not page.is_visible("#connect"), f"{name} card: and the same answer opens it for who waits")
+    page.context.close()
+
+
+def dead(browser, shots):
+    """The record open, the car in AUTO, and then nobody answers: the page may not say AUTO any more, and UNSURE can be read."""
+    said, page = {"now": answer_of(STEPS[0])}, browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+
+    def answer(route):
+        if not said["now"]:
+            return route.abort()
+        after = int(re.search(r"after=(\d+)", route.request.url)[1])
+        route.fulfill(json={**said["now"], "events": [e for e in said["now"]["events"] if e["n"] > after]})
+
+    page.route("**/live.json*", answer)
+    page.goto(LIVE)
+    page.click("#record")
+    marked = page.locator(".steps [aria-current]")
+    looks = """() => { const seen = (e) => { const r = e.getBoundingClientRect(); return r.height > 0 && e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); };
+      const says = [...document.querySelectorAll('#word, .verdict b')].filter(seen).map((e) => e.textContent), rest = document.querySelector('main').innerText + document.querySelector('.source').innerText;
+      return [says.includes('UNSURE'), /AUTO|Path clear/.test(rest + document.querySelector('#live').textContent), document.querySelector('.device').dataset.word, document.querySelector('#count').textContent]; }"""
+    for size in ((1440, 900), (375, 812), (1024, 768), (320, 640), (256, 500)):
+        page.set_viewport_size(dict(zip(("width", "height"), size)))
+        said["now"] = answer_of(STEPS[0])
+        expect(page.locator("[data-part=link]")).to_have_text("Connected")
+        check((marked.count() and marked.inner_text().split("\n")[1], page.is_visible(".verdict"), page.text_content("#count")) == ("AUTO", False, "Simulated source"), f"dead {size[0]}: while QNX answers the record marks AUTO, and nobody hears Live from QNX", page.text_content("#count"))
+        said["now"] = None
+        expect(page.locator("[data-part=link]")).to_have_text("Not connected")
+        got = [marked.count(), *page.evaluate(looks), page.evaluate(DRAWER)]
+        check(got == [0, True, False, "UNSURE", "Live: no connection", []], f"dead {size[0]}: no step is marked, nothing says AUTO and UNSURE can be read", got)
+        if shots:
+            page.screenshot(path=os.path.join(shots, f"dead-{size[0]}.png"))
+    said["now"] = answer_of(STEPS[FAULT - 1], server=2)  # it started again, and its count is the same
+    expect(page.locator("[data-part=link]")).to_have_text("Connected")
+    check(rows(page)[-1][1:] == ["DRIVER", "The sensors disagree"] and marked.count() == 1, "dead: a server that starts again loses no event", rows(page))
+    page.context.close()
+
+
 class Other(http.server.BaseHTTPRequestHandler):
     """Another program on the port of live_server.py, that answers everybody."""
 
@@ -696,6 +799,10 @@ def address(browser):
     page.goto(URL + "viewer")
     page.wait_for_selector("#cases button")
     check(page.get_attribute("#demo-link", "aria-current") == "page", "without a mode it is the demo")
+    page.goto(URL)
+    page.click(".hero a[href$='#run']")
+    page.wait_for_selector("#show:not([hidden])")
+    check(page.inner_text("#source") == REAL["source"]["label"], "on this computer too, See the real run opens the recorded run", page.inner_text("#source"))
 
     page.context.close()
 
@@ -799,6 +906,7 @@ def main():
                 if name != "webkit":  # the one of Playwright has no depth here: there the picture stays whole
                     picture(browser)
                 connect(browser, name, shots if name == "chromium" else None)
+                ways(browser, name)
                 if name == "chromium":
                     story(browser)
                     film(browser)
@@ -813,6 +921,10 @@ def main():
             server.kill()
             server.wait()
         browser = p.chromium.launch()
+        server = serve()
+        dead(browser, shots)
+        server.kill()
+        server.wait()
         live(browser)
         recording(browser)
         browser.close()
