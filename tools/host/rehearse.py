@@ -54,6 +54,7 @@ class SerialLink:
         self.s.port, self.s.baudrate, self.s.timeout = port, 115200, 0.2
         self.s.dtr = self.s.rts = False  # before open(): otherwise opening the port could reset the board
         self.s.open()
+        self.one = threading.Lock()  # the cases and the typed phone write from two threads: at once, Windows says "Write timeout"
 
     def power(self, on):
         self.s.rts = not on
@@ -63,7 +64,8 @@ class SerialLink:
         return self.s.read(self.s.in_waiting or 1)
 
     def write(self, data):
-        self.s.write(data)
+        with self.one:
+            self.s.write(data)
 
     def close(self):
         self.power(True)
