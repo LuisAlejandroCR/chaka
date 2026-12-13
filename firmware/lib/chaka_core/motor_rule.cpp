@@ -53,6 +53,7 @@ void MotorRule::decision(const TakeoverDecision& d, uint32_t now_ms) {
   last_ = d.decision;
   fresh_.seen(now_ms);
   if (d.decision == Takeover::Stop) cut();
+  if (d.decision == Takeover::TakeOver && !warned_) warned_ = true, warned_since_ = now_ms;
   if (!untold_ && (d.decision == Takeover::Auto || d.decision == Takeover::Driver)) met_obstacle_ = near_;
   allowed_ = moves && !met_obstacle_;
   if (d.decision == Takeover::Auto && handed_over_) drove_ = true;
@@ -62,7 +63,7 @@ void MotorRule::driver(DriverRequest r) {
   stop_test();
   handed_over_ = r == DriverRequest::GiveBack;
   if (!handed_over_) allowed_ = false;  // moving again takes a new AUTO, not the one from before the press
-  drove_ = unanswered_ = false;
+  drove_ = unanswered_ = warned_ = false;
 }
 
 void MotorRule::silence(bool silenced) {
@@ -106,6 +107,7 @@ Speeds MotorRule::update(uint32_t now_ms) {
   notice_loss(now_ms);
   // Nobody watches the road. As with the decisions, sensors that come back do not move the car again: a person does.
   if (blind_) allowed_ = handed_over_ = false;
+  if (warned_ && now_ms - warned_since_ >= kWarningMaxMs) allowed_ = handed_over_ = false;
   const bool fresh = fresh_.alive(now_ms);
   if (drove_ && (!fresh || blind_ || last_ == Takeover::Driver || last_ == Takeover::TakeOver)) unanswered_ = true;
 

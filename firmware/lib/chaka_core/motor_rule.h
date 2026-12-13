@@ -13,6 +13,9 @@ namespace chaka {
 constexpr uint32_t kMotorDecisionMs = 600;  // decision every 200 ms: two lost in a row and the AUTO is no longer one
 constexpr uint32_t kWheelTestMs = 3000;     // a wheel test ends by itself after this
 constexpr uint32_t kSlowDownMs = 1500;      // from any speed to standing still, in a straight line. Adjust it on the floor
+// The car's own limit for a warning: TAKEOVER_WARN_MS and TAKEOVER_TELL_MS of the guard, and half a second for its DRIVER
+// to arrive. So it only counts when QNX goes on saying TAKEOVER; the test of the guard checks the numbers together.
+constexpr uint32_t kWarningMaxMs = 11000;
 constexpr uint32_t kLoopLostMs = 200;       // with no order for this long, the timer of motors.cpp stops the wheels
 constexpr uint16_t kObstacleMm = 300;       // TAKEOVER_STOP_MM of the guard in QNX; its test checks that they are equal
 constexpr uint8_t kSpeedStartPct = 40;      // of the PWM. Bench guesses, to be adjusted with the car on the floor
@@ -55,6 +58,9 @@ const char* motor_state_name(MotorState s);
 //
 // It is the same when the decisions stop arriving after the first one, even if QNX noticed nothing and goes on saying
 // AUTO: the hand-over is forgotten, and no AUTO counts until QNX said DRIVER, which the car asks for (decisions_lost).
+//
+// And a warning that goes on for longer than kWarningMaxMs ends the same way, whatever QNX says: only a press starts
+// another one.
 //
 // The one exception is the wheel test: one side at a time with the wheels in the air, for kWheelTestMs. It exists
 // only until the first decision heard from QNX; from then on, and until the next reset, only the rule above counts.
@@ -102,6 +108,8 @@ class MotorRule {
   bool near_ = false;        // the sensors of the car see an obstacle
   bool blind_ = true;        // none of them answers, or nobody asked them yet
   bool met_obstacle_ = false;  // since the last AUTO: no TAKEOVER moves the car after that
+  bool warned_ = false;        // since the last press, for the first time at warned_since_
+  uint32_t warned_since_ = 0;
   bool untold_ = false;        // and QNX may not know: the decisions that arrive may be from before it
   bool telling_ = false;       // the CarStatus frames from first_told_ to last_told_ said so
   uint8_t first_told_ = 0, last_told_ = 0;

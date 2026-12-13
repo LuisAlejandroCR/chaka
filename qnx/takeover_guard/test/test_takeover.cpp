@@ -1073,6 +1073,8 @@ static void a_decision_on_its_way_does_not_know_the_obstacle() {
 
 static void reads_the_frames_of_the_firmware() {
     CHECK(chaka::kObstacleMm == TAKEOVER_STOP_MM);      // the car cuts by itself where this rule says STOP
+    // and ends a warning by itself only when this rule did not: its DRIVER has half a second to arrive
+    CHECK(chaka::kWarningMaxMs == TAKEOVER_WARN_MS + TAKEOVER_TELL_MS + 500);
     chaka::CarStatus in;
     in.laser_mm = 0x1234;
     in.ultrasonic_mm = 0xABCD;

@@ -607,6 +607,31 @@ static void test_the_car_drives_while_qnx_warns() {
   }
 }
 
+// Row 5, if QNX never ends its warning: the board does, gently, and the next TAKEOVER or AUTO does not start it again.
+static void test_the_board_ends_a_warning_that_never_ends() {
+  MotorRule r = moving_car();
+  uint32_t now = 1000;
+  for (int warning = 0; warning < 2; ++warning) {
+    const uint32_t since = now + 200;
+    for (uint32_t t = since; t < since + 30000; t += 10) {
+      const uint32_t warned_ms = t - since;
+      const bool gap = warned_ms % 3000 >= 2800;  // a decision lost now and then does not start the count again
+      if (t % 200 == 0 && !gap) r.decision(says(warned_ms > 20000 && warned_ms % 400 ? Takeover::Auto : Takeover::TakeOver), t);
+      const Speeds s = r.update(t);
+      TEST_ASSERT_EQUAL(warned_ms < kWarningMaxMs, r.state() == MotorState::Running);
+      TEST_ASSERT_EQUAL(warned_ms < kWarningMaxMs + kSlowDownMs, s.any());
+      if (warned_ms == kWarningMaxMs + 750) TEST_ASSERT_UINT8_WITHIN(1, kSpeedStartPct / 2, s.left);
+      TEST_ASSERT_TRUE(r.hazard());
+      now = t;
+    }
+    r.driver(DriverRequest::Take);
+    r.driver(DriverRequest::GiveBack);
+    r.decision(says(Takeover::Auto), now);
+    runs(r, now);
+    now -= now % 200;
+  }
+}
+
 // Row 1 and row 8: the car's own sensors cut, without waiting for QNX, whatever it says.
 static void test_an_obstacle_cuts_at_once() {
   const int seen[][2] = {{kClose, kClear}, {kClear, kClose}, {kClose, kMissing}, {kMissing, kClose}, {0, 0}};
@@ -1540,6 +1565,7 @@ int main(int, char**) {
   RUN_TEST(test_a_late_frame_moves_nothing);
   RUN_TEST(test_each_side_keeps_its_speed);
   RUN_TEST(test_motors_stop_on_silence);
+  RUN_TEST(test_the_board_ends_a_warning_that_never_ends);
   RUN_TEST(test_a_loop_that_was_held_up_starts_no_gentle_stop);
   RUN_TEST(test_only_a_decision_that_knows_the_obstacle_moves_the_car);
   RUN_TEST(test_a_late_stop_does_not_make_a_late_auto_new);
