@@ -420,8 +420,34 @@ class Rehearsal:
             time.sleep(0.3)
             phone.hand(brake=1)  # the finger leaves and HOLD stays: kShowDriveMs later QNX is asked
         self.when(mark, "qnx", "AUTO", 10)
-        phone.hand()
+        phone.hand()  # the page lets HOLD go when it hears AUTO
         self.clear(name)
+
+    def brake_first(self):
+        """T18: with a phone at the controls, either button gives the car only with the brake on, until QNX says AUTO."""
+        phone = self.phone
+        phone.hand()
+        self.waits("T18")
+        time.sleep(0.4)  # the car stands still for kStandStillMs: before that, a press takes it instead
+        mark = len(self.car.lines)
+        phone.say("b")
+        self.result(bool(self.wait(lambda: self.car.last(r"^driver: refused, the brake first", mark), 2)), "T18",
+                    "the button of the phone without the brake: refused, the brake first")
+        self.stays("T18", "and the car stays with the person")
+        mark = len(self.car.lines)
+        self.type("driver")
+        self.result(bool(self.wait(lambda: self.car.last(r"^driver: refused, the brake first", mark), 2)), "T18",
+                    "the button of the car, with a phone at the controls and no brake: the same")
+        self.stays("T18", "and the car stays with the person, too")
+        phone.hand(brake=1)
+        time.sleep(0.2)
+        mark = len(self.car.lines)
+        phone.say("b")
+        time.sleep(0.1)
+        phone.hand()  # the brake let go before QNX could say AUTO
+        self.result(bool(self.wait(lambda: self.car.last(r"^driver: the brake was let go before QNX said AUTO", mark), 3)), "T18",
+                    "HOLD let go before AUTO: the car is taken back")
+        self.stays("T18", "and it does not set off")
 
     def by_hand(self):
         """The rows of the table in firmware/lib/chaka_core/manual_drive.h."""
@@ -440,6 +466,7 @@ class Rehearsal:
         phone.hand(throttle=50)
         self.expect("row 5: throttle", "DRIVER", "driver took over", BY_HAND)
         self.turns("row 5: throttle", "it goes on, with the power of the pedal", lambda l, r: l == r == 20)
+        self.brake_first()
         self.give_back_by_phone("row 8")
         held = len(self.car.lines)
         phone.hand(brake=1)
@@ -463,7 +490,7 @@ class Rehearsal:
         self.expect("row 8", "DRIVER", "driver took over, still sensor missing", NOT_AUTO)
         self.type("laser 900")
         self.waits("row 8")
-        self.stays("row 8", "the button of the phone during a fault is not kept for later")
+        self.stays("row 8", "the button of the phone during a fault is not kept for later, even with HOLD on")
         phone.hand()
 
         phone.vanish()
