@@ -13,3 +13,6 @@ __pycache__/
 /qnx/*/echo_client
 /qnx/*/build/
 *.o
+# Local storage and keys of wrangler.
+.wrangler/
+.dev.vars*
