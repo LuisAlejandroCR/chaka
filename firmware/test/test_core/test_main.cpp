@@ -835,22 +835,27 @@ static void test_without_the_clips_the_words_stay() {
 static void test_one_bad_frame_does_not_stop_the_clips() {
   Shot frame, black;
   black.light = 0;
+  ClipHealth fade;
+  for (int i = 0; i < 5; ++i) fade.painted(frame, false);  // a fade that starts on the bad frame
+  TEST_ASSERT_TRUE(fade.good());
   ClipHealth once;
   for (int i = 0; i < 50; ++i) {  // the same bad frame, every time the clip goes round
     once.painted(frame, false);
-    TEST_ASSERT_TRUE(once.good());
+    ++frame.frame;
     once.painted(frame, false);
-    TEST_ASSERT_TRUE(once.good());
+    TEST_ASSERT_TRUE(once.good());  // two in a row pass too
+    ++frame.frame;
     once.painted(frame, true);
   }
   ClipHealth gone;
   for (int i = 1; i <= kBadReadsToStop; ++i) {
     TEST_ASSERT_TRUE(gone.good());
     gone.painted(black, true);  // the blackout between two clips reads nothing: it does not count as a good frame
+    ++frame.frame;
     gone.painted(frame, false);
   }
   TEST_ASSERT_FALSE(gone.good());
-  for (int i = 0; i < 300; ++i) gone.painted(frame, false);  // the count does not wrap
+  for (int i = 0; i < 300; ++i) ++frame.frame, gone.painted(frame, false);  // the count does not wrap
   TEST_ASSERT_FALSE(gone.good());
 }
 

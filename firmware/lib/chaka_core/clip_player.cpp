@@ -82,7 +82,14 @@ bool may_wait(const Shot& shown, const ClipInput& now) { return !shown.word || s
 
 void ClipHealth::painted(const Shot& s, bool ok) {
   if (s.light == 0 || !good()) return;
-  bad_ = ok ? 0 : bad_ + 1;
+  if (ok) {
+    bad_ = 0;
+    return;
+  }
+  if (bad_ > 0 && s.clip == clip_ && s.frame == frame_) return;
+  clip_ = s.clip;
+  frame_ = s.frame;
+  ++bad_;
 }
 
 void ClipPlayer::restart() {

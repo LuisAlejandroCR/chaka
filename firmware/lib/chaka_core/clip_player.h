@@ -61,7 +61,8 @@ Shot text_shot(const ClipInput& in);
 bool may_wait(const Shot& shown, const ClipInput& now);
 
 // Whether the clips are still worth reading. One bad read passes: the words cover that frame and the clip goes on. With
-// kBadReadsToStop in a row the flash is gone, and the words stay until the next reset.
+// kBadReadsToStop in a row the flash is gone, and the words stay until the next reset. A fade reads one frame several
+// times: those count as one.
 constexpr uint8_t kBadReadsToStop = 3;
 
 class ClipHealth {
@@ -71,6 +72,8 @@ class ClipHealth {
 
  private:
   uint8_t bad_ = 0;
+  ClipId clip_ = ClipId::Intro;  // the last bad frame
+  uint16_t frame_ = 0;
 };
 
 class ClipPlayer {
