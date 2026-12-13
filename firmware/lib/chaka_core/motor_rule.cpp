@@ -3,6 +3,9 @@
 
 namespace chaka {
 
+// Of two counters that go up by one and wrap around.
+static bool later(uint8_t a, uint8_t b) { return static_cast<int8_t>(a - b) > 0; }
+
 uint8_t limit_speed(int pct) {
   if (pct < 0) return 0;
   return pct > kSpeedMaxPct ? kSpeedMaxPct : static_cast<uint8_t>(pct);
@@ -32,19 +35,25 @@ void MotorRule::notice_loss(uint32_t now_ms) {
 
 void MotorRule::decision(const TakeoverDecision& d, uint32_t now_ms) {
   notice_loss(now_ms);  // this one may be the first after a silence that update() did not see
+  const bool newer = !heard_ || later(d.counter, counter_);
+  // QNX started again and counts from zero: it says DRIVER, and it heard the car later than any decision before. It waits
+  // for a person, and so does the car: an AUTO of the guard before could still arrive.
+  const bool restarted = !newer && d.decision == Takeover::Driver && (lost_ || later(d.heard, heard_car_));
+  if (restarted) handed_over_ = false;
   if (d.decision == Takeover::Driver) lost_ = false;
+  const uint8_t since_told = d.heard - first_told_, told = last_told_ - first_told_;  // the counter wraps around
+  if (telling_ && since_told <= told) untold_ = telling_ = false;
   // A repeated counter is a stuck sender, and an older one a frame that arrived late: they may still stop the car, but
   // they do not move it. And after a loss an AUTO only says that QNX does not know yet.
-  const bool newer = !heard_ || static_cast<int8_t>(d.counter - counter_) > 0;
   heard_ = true;
   stop_test();
   const bool moves = d.decision == Takeover::Auto || d.decision == Takeover::TakeOver;
   if (moves && (!newer || lost_)) return;
-  counter_ = d.counter;
+  if (newer || restarted) counter_ = d.counter, heard_car_ = d.heard;  // a late STOP does not make a late AUTO new
   last_ = d.decision;
   fresh_.seen(now_ms);
   if (d.decision == Takeover::Stop) cut();
-  if (d.decision == Takeover::Auto || d.decision == Takeover::Driver) met_obstacle_ = near_;
+  if (!untold_ && (d.decision == Takeover::Auto || d.decision == Takeover::Driver)) met_obstacle_ = near_;
   allowed_ = moves && !met_obstacle_;
   if (d.decision == Takeover::Auto && handed_over_) drove_ = true;
 }
@@ -63,15 +72,23 @@ void MotorRule::silence(bool silenced) {
 }
 
 bool MotorRule::sees(const Distance& laser, const Distance& ultrasonic) {
-  const bool open = !near_ && !blind_;
+  const bool open = !near_ && !blind_, was_near = near_;
   blind_ = !laser.valid && !ultrasonic.valid;
   near_ = (laser.valid && laser.mm < kObstacleMm) || (ultrasonic.valid && ultrasonic.mm < kObstacleMm);
   if (near_) {
     cut();
-    allowed_ = false;  // once it is gone, moving again takes a new AUTO: QNX may have seen it too
+    allowed_ = false;  // once it is gone, moving again takes an AUTO from after QNX heard of it
     met_obstacle_ = true;
+    if (!was_near) untold_ = true, telling_ = false;  // a new one: what QNX knows is about the one before
   }
   return open && (near_ || blind_);
+}
+
+bool MotorRule::tells_obstacle(uint8_t car_counter) {
+  if (!untold_) return false;
+  if (!telling_) telling_ = true, first_told_ = car_counter;
+  last_told_ = car_counter;
+  return true;
 }
 
 bool MotorRule::start_test(Wheels w, uint32_t now_ms) {

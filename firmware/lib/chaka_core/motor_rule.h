@@ -46,6 +46,9 @@ const char* motor_state_name(MotorState s);
 // So a reset always stops the car, and it stays stopped until a person presses the button: without that, the next AUTO
 // would move it again by itself.
 //
+// After an obstacle, a decision counts only if QNX took it knowing of that obstacle, however long the decision was on its
+// way. The car says kObstacleCut in every CarStatus until a decision comes back with the counter of one of those.
+//
 // When that ends, the car slows down to a stop in kSlowDownMs, watching its own sensors. STOP, or an obstacle that those
 // sensors see, cuts at once, also in the middle of slowing down.
 //
@@ -65,6 +68,8 @@ class MotorRule {
   // Each reading of the car's own sensors. True when the road has just closed: an obstacle, or no sensor left. QNX has
   // to hear that now, not in the next period.
   bool sees(const Distance& laser, const Distance& ultrasonic);
+  // For each CarStatus that leaves, with its counter. True: it has to say kObstacleCut.
+  bool tells_obstacle(uint8_t car_counter);
 
   bool start_test(Wheels w, uint32_t now_ms);  // false if it is not allowed
   void stop_test() { test_ = Wheels::None; }
@@ -95,9 +100,13 @@ class MotorRule {
   bool near_ = false;        // the sensors of the car see an obstacle
   bool blind_ = true;        // none of them answers, or nobody asked them yet
   bool met_obstacle_ = false;  // since the last AUTO: no TAKEOVER moves the car after that
+  bool untold_ = false;        // and QNX may not know: the decisions that arrive may be from before it
+  bool telling_ = false;       // the CarStatus frames from first_told_ to last_told_ said so
+  uint8_t first_told_ = 0, last_told_ = 0;
   bool drove_ = false;       // the autopilot had the car since the last press
   bool unanswered_ = false;
-  uint8_t counter_ = 0;
+  uint8_t counter_ = 0;      // of the newest decision, and the CarStatus it had heard
+  uint8_t heard_car_ = 0;
   Wheels test_ = Wheels::None;
   uint32_t test_since_ = 0;
   MotorState state_ = MotorState::NoFreshDecision;

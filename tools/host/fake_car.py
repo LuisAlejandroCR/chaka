@@ -57,12 +57,12 @@ class Car:
 
     @staticmethod
     def understands(data):
-        """As unpack() in firmware/lib/chaka_core/takeover_frames.cpp: a fourth byte only where it says something."""
-        if len(data) not in (3, 4) or data[0] not in BOX or data[1] not in REASONS:
+        """As unpack() in firmware/lib/chaka_core/takeover_frames.cpp: the fourth byte is 0 where it says nothing."""
+        if len(data) != 5 or data[0] not in BOX or data[1] not in REASONS:
             return False
         if BOX[data[0]] == "TAKEOVER":
-            return len(data) == 4 and data[1] in FAULTS and data[3] & ~RAISED != 0
-        return len(data) == 3 or BOX[data[0]] == "DRIVER" and data[3] in FAULTS
+            return data[1] in FAULTS and data[3] & ~RAISED != 0
+        return data[3] == 0 or BOX[data[0]] == "DRIVER" and data[3] in FAULTS
 
     def car_status(self, now):
         if self.heard_at is not None and now - self.heard_at >= CAR_WINDOW:  # it asks for the driver by itself

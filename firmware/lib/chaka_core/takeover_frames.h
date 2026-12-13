@@ -17,6 +17,9 @@ constexpr uint32_t kIdTakeoverDecision = 0x230;  // QNX (through the gateway) ->
 constexpr uint8_t kLaserValid = 0x01;
 constexpr uint8_t kUltrasonicValid = 0x02;
 constexpr uint8_t kFromSensors = 0x04;  // real sensors; clear means the test knobs or typed distances
+// The car cut its wheels for an obstacle and no decision has shown yet that QNX heard of it. It repeats in every frame
+// until then, so an obstacle that came and went between two frames, or in a lost one, is not missed (see MotorRule).
+constexpr uint8_t kObstacleCut = 0x08;
 
 // What the driver last asked for. It repeats in several frames, so a lost one loses nothing (DriverRequests in
 // car_inputs.h); None after a reset changes nothing, so a car that restarts never hands the control back by accident.
@@ -52,17 +55,19 @@ enum class TakeoverReason : uint8_t {
   NobodyTook = 9,  // the warning ran out with no answer
 };
 
-// Three bytes: decision, reason, counter. A fourth one travels only when there is something to put in it:
+// Five bytes: decision, reason, counter, one more, and the counter of the last CarStatus that QNX had heard when it
+// decided: with it the car knows which decisions are older than what it has just seen. The one before it is 0 or:
 //   TakeOver            always: the seconds left in the low 7 bits, 1 or more, and kRaised once the warning gets stronger.
 //   Driver              only with DriverTook or NobodyTook while something is still wrong: that fault. Without it, a press
 //                       of the button gives the car back.
-// A firmware from before TakeOver refuses every frame it does not know, hears no fresh decision and stops.
+// Boards and guards from before this length refuse each other's decisions: the car hears none and stops.
 constexpr uint8_t kRaised = 0x80;
 
 struct TakeoverDecision {
   Takeover decision = Takeover::Driver;
   TakeoverReason reason = TakeoverReason::None;
   uint8_t counter = 0;
+  uint8_t heard = 0;                                    // the counter of that CarStatus
   uint8_t seconds_left = 0;                             // only TakeOver
   bool raised = false;                                  // only TakeOver
   TakeoverReason still_wrong = TakeoverReason::None;    // only Driver
