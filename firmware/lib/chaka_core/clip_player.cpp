@@ -12,7 +12,7 @@ constexpr uint8_t kFadeSteps = sizeof(kFade);
 constexpr uint16_t kNameIn = 35, kNameFull = 55, kNameFade = 350, kNameOut = 380;
 
 ClipId loop_of(Scene s) {
-  return s == Scene::Auto ? ClipId::AutoLoop : s == Scene::Stop ? ClipId::StopLoop : ClipId::HomeLoop;
+  return s == Scene::Auto ? ClipId::AutoLoop : s == Scene::Stop ? ClipId::StopLoop : s == Scene::Unsure ? ClipId::UnsureLoop : ClipId::HomeLoop;
 }
 
 // The scene where a clip ends. For a loop, its own.
@@ -20,16 +20,18 @@ Scene ends_at(ClipId c) {
   switch (c) {
     case ClipId::HomeToAuto: case ClipId::AutoLoop: case ClipId::StopToAuto: return Scene::Auto;
     case ClipId::AutoToStop: case ClipId::StopLoop: return Scene::Stop;
+    case ClipId::ToUnsure: case ClipId::UnsureLoop: return Scene::Unsure;
     default: return Scene::Home;
   }
 }
 
-bool is_loop(ClipId c) { return c == ClipId::HomeLoop || c == ClipId::AutoLoop || c == ClipId::StopLoop; }
+bool is_loop(ClipId c) { return c == ClipId::HomeLoop || c == ClipId::AutoLoop || c == ClipId::StopLoop || c == ClipId::UnsureLoop; }
 
 // The clip that joins two scenes. False: there is none, so it takes a blackout.
 bool bridge(Scene from, const ClipInput& to, ClipId& c) {
   if (from == Scene::Home && to.scene == Scene::Auto) return c = ClipId::HomeToAuto, true;
   if (from == Scene::Auto && to.scene == Scene::Stop) return c = ClipId::AutoToStop, true;
+  if (from == Scene::Auto && to.scene == Scene::Unsure) return c = ClipId::ToUnsure, true;
   if (from == Scene::Auto && to.scene == Scene::Home) return c = to.warning ? ClipId::Warning : ClipId::AutoToDriver, true;
   if (from == Scene::Stop && to.scene == Scene::Auto) return c = ClipId::StopToAuto, true;
   if (from == Scene::Stop && to.scene == Scene::Home) return c = ClipId::StopToDriver, true;
@@ -39,11 +41,10 @@ bool bridge(Scene from, const ClipInput& to, ClipId& c) {
 }  // namespace
 
 void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& d, ClipInput& out) {
-  out.scene = Scene::Home;
-  out.warning = true;
+  out.scene = Scene::Unsure;
+  out.warning = false;
   out.caption = Caption::GuardSilent;
   if (!qnx_alive || !decision_fresh) return;
-  out.warning = false;
   if (d.decision == Takeover::Auto) {
     out.scene = Scene::Auto, out.caption = Caption::PathClear;
     return;
@@ -52,6 +53,7 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
     out.scene = Scene::Stop, out.caption = Caption::ObstacleAhead;
     return;
   }
+  out.scene = Scene::Home;
   switch (d.reason) {
     case TakeoverReason::CarSilent: out.caption = Caption::CarSilent; break;
     case TakeoverReason::SensorMissing: out.caption = Caption::SensorMissing; break;
@@ -63,10 +65,12 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
   out.warning = out.caption != Caption::YouAreDriving;
 }
 
-void name_cause(ClipInput& in, bool qnx_ever) {
+void name_cause(ClipInput& in, bool decided_ever) {
   if (in.caption != Caption::GuardSilent) return;
-  if (!qnx_ever) in.caption = !in.can_up ? Caption::WaitCan : !in.wifi_up ? Caption::WaitWifi : Caption::WaitQnx;
-  else if (!in.wifi_up) in.caption = Caption::NoWifi;
+  if (!decided_ever) {
+    in.scene = Scene::Home;
+    in.caption = !in.can_up ? Caption::WaitCan : !in.wifi_up ? Caption::WaitWifi : Caption::WaitQnx;
+  } else if (!in.wifi_up) in.caption = Caption::NoWifi;
   else if (!in.qnx_up) in.caption = Caption::QnxLost;
 }
 

@@ -51,6 +51,7 @@ const TextMask& word_of(Caption c) {
   switch (c) {
     case Caption::PathClear: return kWordAuto;
     case Caption::ObstacleAhead: return kWordStop;
+    case Caption::GuardSilent: case Caption::NoWifi: case Caption::QnxLost: return kWordUnsure;
     default: return kWordDriver;
   }
 }

@@ -33,7 +33,7 @@ NO_DECISION = "stopped, no fresh decision"
 SILENT = "stopped, car silent"
 
 CAR_STAT = re.compile(r"stat (\w+) laser (\w+) ultra (\w+) conf (\d+) driver \d qnx (\w+) \((.+?)\) tx")
-BOX_STAT = re.compile(r"stat bus \d+ .* qnx (up|down) bms \w+ car (up|down) .* shows (.+)")
+BOX_STAT = re.compile(r"stat bus \d+ .* qnx (up|down) bms \w+ car (up|down) .* word (\w+) shows (.+)")
 
 
 class SerialLink:
@@ -190,21 +190,24 @@ class Rehearsal:
         if not self.result(self.wait(test, seconds), name, what):
             raise SystemExit(f"rehearse: {hint}")
 
-    def expect(self, name, who, reason, motors, box=None, ask_qnx=True):
-        """Waits until the car, the box and QNX agree on the answer. Only lines newer than this call count."""
+    def expect(self, name, who, reason, motors, box=None, word=None, ask_qnx=True):
+        """Waits until the car, the box and QNX agree on the answer. Only lines newer than this call count.
+        box is the state behind its screen; word, what the person reads there."""
+        box = box or who
+        word = word or ("UNSURE" if box == "QNX LOST" else box)
         car_mark, box_mark = len(self.car.lines), len(self.box.lines)
 
         def boards():
             c, m = self.car.last(CAR_STAT, car_mark), self.car.last(r"^motors (.+), speed", car_mark)
             b = self.box.last(BOX_STAT, box_mark)
-            return (c and m and b and (c[5], c[6]) == (who, reason) and m[1] == motors and b[3] == (box or who))
+            return (c and m and b and (c[5], c[6]) == (who, reason) and m[1] == motors and (b[3], b[4]) == (word, box))
 
         def in_qnx():
             _, text = self.qnx("cat /dev/chaka/decision")
             return f"decision: {who}" in text.split("\n") and f"reason: {reason}" in text.split("\n")
 
         ok = self.wait(boards) and (not ask_qnx or self.wait(in_qnx))
-        self.result(ok, name, f"{who} ({reason}); box {box or who}; motors {motors}")
+        self.result(ok, name, f"{who} ({reason}); box {word}; motors {motors}")
         if not ok:
             for line in self.car.lines[-2:] + self.box.lines[-2:] + [self.qnx("cat /dev/chaka/decision")[1]]:
                 print("      " + line.replace("\n", "\n      "))
@@ -275,7 +278,7 @@ class Rehearsal:
 
     def cases(self):
         print("== the bus is a path in QNX")
-        self.expect("no guard yet", "UNSURE", "no fresh decision", NO_DECISION, ask_qnx=False)
+        self.expect("no guard yet", "UNSURE", "no fresh decision", NO_DECISION, word="DRIVER", ask_qnx=False)
         mark = len(self.box.lines)
         self.box.type("dump")
         self.wait(lambda: self.box.last("^dump on", mark))

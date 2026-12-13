@@ -589,11 +589,17 @@ static void test_the_names_of_the_states() {
   TEST_ASSERT_EQUAL_STRING("DRIVER", announce_name(Announce::Driver));
 }
 
-// The box says what its screen says: without a decision the person drives.
+// The box says what its screen says. At power-on the person is at the wheel; once QNX has decided, losing the link and losing the
+// decision are one word, UNSURE.
 static void test_the_voice_says_what_the_screen_says() {
-  for (Announce a : {Announce::Unsure, Announce::Lost, Announce::Driver}) TEST_ASSERT_EQUAL(Announce::Driver, spoken(a));
-  TEST_ASSERT_EQUAL(Announce::Auto, spoken(Announce::Auto));
-  TEST_ASSERT_EQUAL(Announce::Stop, spoken(Announce::Stop));
+  for (Announce a : {Announce::Unsure, Announce::Lost}) {
+    TEST_ASSERT_EQUAL(Announce::Driver, spoken(a, false));
+    TEST_ASSERT_EQUAL(Announce::Unsure, spoken(a, true));
+  }
+  for (Announce a : {Announce::Auto, Announce::Stop, Announce::Driver}) {
+    TEST_ASSERT_EQUAL(a, spoken(a, false));
+    TEST_ASSERT_EQUAL(a, spoken(a, true));
+  }
 }
 
 static void test_announce_debounce() {
@@ -710,6 +716,13 @@ static int until(ClipPlayer& player, const ClipInput& in, ClipId c, int limit = 
   return -1;
 }
 
+// The clip plays, and soon enough. until() gives -1 when it never does, and that is below any limit.
+static void plays_within(int limit, ClipPlayer& player, const ClipInput& in, ClipId c) {
+  const int frames = until(player, in, c);
+  TEST_ASSERT_GREATER_THAN(0, frames);
+  TEST_ASSERT_LESS_OR_EQUAL(limit, frames);
+}
+
 static void test_intro_never_stops() {
   static TestPack t;
   ClipPack p;
@@ -729,7 +742,7 @@ static void test_intro_never_stops() {
     TEST_ASSERT_FALSE(s.word);  // only the name of the project
     TEST_ASSERT_EQUAL(Caption::None, s.caption);
   }
-  s = player.next(in);  // it ends in DRIVER, without a blackout, and names what is missing
+  s = player.next(in);  // it ends in DRIVER, without a blackout: the person is at the wheel and the box waits for QNX
   TEST_ASSERT_TRUE(s.clip == ClipId::HomeLoop && s.frame == 0 && s.light == 255);
   TEST_ASSERT_TRUE(s.word);
   TEST_ASSERT_EQUAL(Caption::WaitQnx, s.caption);
@@ -751,6 +764,21 @@ static void test_the_cause_names_the_missing_link() {
   TEST_ASSERT_EQUAL(Caption::NoWifi, cause_without_decision(true, false, false, true));
   TEST_ASSERT_EQUAL(Caption::NoWifi, cause_without_decision(true, false, true, true));      // QNX still counts as up for a moment
   TEST_ASSERT_EQUAL(Caption::GuardSilent, cause_without_decision(true, true, true, true));  // QNX answers but no decision came
+}
+
+// At power-on nobody has decided: DRIVER, waiting. Once QNX has decided, the same silence is UNSURE.
+static void test_waiting_is_driver_and_losing_is_unsure() {
+  for (int links = 0; links < 8; ++links) {
+    ClipInput in;
+    in.can_up = links & 1, in.wifi_up = links & 2, in.qnx_up = links & 4;
+    ClipInput later = in;
+    name_cause(in, false);
+    TEST_ASSERT_TRUE(in.scene == Scene::Home && !in.warning);
+    TEST_ASSERT_TRUE(in.caption == Caption::WaitCan || in.caption == Caption::WaitWifi || in.caption == Caption::WaitQnx);
+    name_cause(later, true);
+    TEST_ASSERT_TRUE(later.scene == Scene::Unsure);
+    TEST_ASSERT_TRUE(later.caption == Caption::NoWifi || later.caption == Caption::QnxLost || later.caption == Caption::GuardSilent);
+  }
 }
 
 static void test_a_fresh_decision_keeps_its_own_cause() {
@@ -817,7 +845,7 @@ static void test_auto_is_left_within_half_a_second() {
     for (int i = 0; i < wait; ++i) player.next(kAuto);
     Shot s = player.next(kStop);
     TEST_ASSERT_EQUAL(Caption::ObstacleAhead, s.caption);  // the words never wait for the clip
-    if (s.clip != ClipId::AutoToStop) TEST_ASSERT_LESS_OR_EQUAL(11, until(player, kStop, ClipId::AutoToStop));
+    if (s.clip != ClipId::AutoToStop) plays_within(11, player, kStop, ClipId::AutoToStop);
   }
 }
 
@@ -852,25 +880,27 @@ static void test_long_clip_is_cut_when_the_decision_changes() {
   until(player, kAuto, ClipId::AutoLoop);
   until(player, kFault, ClipId::Warning);
   TEST_ASSERT_LESS_THAN(255, player.next(kAuto).light);  // 3 s of warning do not outlive their cause
-  TEST_ASSERT_LESS_OR_EQUAL(9, until(player, kAuto, ClipId::AutoLoop));
+  plays_within(9, player, kAuto, ClipId::AutoLoop);
 }
 
-// Nobody decides, so the person drives: the same picture and the same word as when the guard takes the wheel.
-static void test_without_a_decision_the_driver_drives() {
+// Nobody decides: UNSURE, with its own picture from any other state, and back to the one of QNX when it answers again.
+static void test_without_a_decision_the_box_is_unsure() {
   static TestPack t;
   ClipPack p;
   p.open(t.bytes, t.len);
   const ClipInput lost;
-  for (const ClipInput* from : {&kAuto, &kStop}) {
+  const struct { const ClipInput* from; ClipId loop; } starts[] = {{&kAuto, ClipId::AutoLoop}, {&kStop, ClipId::StopLoop}, {&kButton, ClipId::HomeLoop}};
+  for (const auto& start : starts) {
     ClipPlayer player(p);
     player.skip_intro();
-    until(player, *from, from == &kAuto ? ClipId::AutoLoop : ClipId::StopLoop);
+    until(player, *start.from, start.loop);
     Shot s = player.next(lost);
     TEST_ASSERT_TRUE(s.word);
     TEST_ASSERT_EQUAL(Caption::GuardSilent, s.caption);  // the words change at once
-    if (s.clip != (from == &kAuto ? ClipId::Warning : ClipId::StopToDriver))
-      TEST_ASSERT_LESS_OR_EQUAL(from == &kAuto ? 11 : 35, until(player, lost, from == &kAuto ? ClipId::Warning : ClipId::StopToDriver));
-    TEST_ASSERT_GREATER_THAN(0, until(player, lost, ClipId::HomeLoop));
+    if (start.from == &kAuto && s.clip != ClipId::ToUnsure) plays_within(11, player, lost, ClipId::ToUnsure);
+    TEST_ASSERT_GREATER_THAN(0, until(player, lost, ClipId::UnsureLoop));
+    for (int i = 0; i < 200; ++i) TEST_ASSERT_TRUE(player.next(lost).clip == ClipId::UnsureLoop);  // and it stays there
+    TEST_ASSERT_GREATER_THAN(0, until(player, kFault, ClipId::HomeLoop));  // QNX is back and says DRIVER
   }
 }
 
@@ -881,7 +911,14 @@ static void test_stale_decision_is_never_shown() {
   d.reason = TakeoverReason::PathClear;
   for (int i = 0; i < 3; ++i) {
     read_decision(i & 1, i >> 1, d, in);
-    TEST_ASSERT_TRUE(in.scene == Scene::Home && in.warning && in.caption == Caption::GuardSilent);
+    TEST_ASSERT_TRUE(in.scene == Scene::Unsure && !in.warning && in.caption == Caption::GuardSilent);
+  }
+  // A fault that QNX does answer is DRIVER with its cause, not UNSURE.
+  d.decision = Takeover::Driver;
+  for (TakeoverReason why : {TakeoverReason::CarSilent, TakeoverReason::SensorMissing, TakeoverReason::SensorsDisagree, TakeoverReason::PilotSilent}) {
+    d.reason = why;
+    read_decision(true, true, d, in);
+    TEST_ASSERT_TRUE(in.scene == Scene::Home && in.warning);
   }
 }
 
@@ -1119,6 +1156,7 @@ int main(int, char**) {
   RUN_TEST(test_clip_pack_refuses_damage);
   RUN_TEST(test_intro_never_stops);
   RUN_TEST(test_the_cause_names_the_missing_link);
+  RUN_TEST(test_waiting_is_driver_and_losing_is_unsure);
   RUN_TEST(test_a_fresh_decision_keeps_its_own_cause);
   RUN_TEST(test_the_words_wait_for_the_end_of_the_intro);
   RUN_TEST(test_clip_routes);
@@ -1126,7 +1164,7 @@ int main(int, char**) {
   RUN_TEST(test_blackout_when_there_is_no_clip);
   RUN_TEST(test_long_clip_is_cut_when_the_decision_changes);
   RUN_TEST(test_stale_decision_is_never_shown);
-  RUN_TEST(test_without_a_decision_the_driver_drives);
+  RUN_TEST(test_without_a_decision_the_box_is_unsure);
   RUN_TEST(test_strip_packs_and_clips_a_block);
   RUN_TEST(test_strip_mask_blends_across_two_strips);
   RUN_TEST(test_pacer_skips_late_frames);

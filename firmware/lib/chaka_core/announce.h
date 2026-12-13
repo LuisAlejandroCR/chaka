@@ -19,8 +19,9 @@ Announce announce_state(bool qnx_alive, bool qnx_ever, bool decision_fresh, Take
 
 const char* announce_name(Announce a);
 
-// What the speaker says for a state. The screen never says UNSURE: without a decision the person drives, so it is DRIVER.
-Announce spoken(Announce a);
+// What the speaker says for a state, the same word as the screen. Until QNX decides for the first time the person is at the
+// wheel, so it is DRIVER; after that, losing the decision or the link is UNSURE.
+Announce spoken(Announce a, bool decided_ever);
 
 // Reports a new state once it held for hold_ms. The first state seen is the baseline and is never reported,
 // so power-on is silent.
