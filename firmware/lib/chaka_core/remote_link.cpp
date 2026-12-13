@@ -39,10 +39,10 @@ bool parse_phone(const char* text, PhoneMessage& out) {
       }
     return false;
   }
-  int throttle, steering, brake, touched, level;
+  int throttle, steering, brake, touched, level, cuts;
   const char* p = text + 1;
   if (*text != 'c' || !number(p, 0, 100, throttle) || !number(p, -100, 100, steering) || !number(p, 0, 1, brake) ||
-      !number(p, 0, 1, touched) || !number(p, 1, kLevels, level) || *p != 0)
+      !number(p, 0, 1, touched) || !number(p, 1, kLevels, level) || !number(p, 0, 255, cuts) || *p != 0)
     return false;
   out.kind = PhoneMessage::Kind::Controls;
   out.controls.throttle = static_cast<uint8_t>(throttle);
@@ -50,6 +50,7 @@ bool parse_phone(const char* text, PhoneMessage& out) {
   out.controls.brake = brake != 0;
   out.controls.touched = touched != 0;
   out.controls.level = static_cast<uint8_t>(level);
+  out.controls.cuts_seen = static_cast<uint8_t>(cuts);
   return true;
 }
 
@@ -81,7 +82,7 @@ void Phones::closed(int who, ManualDrive& drive) {
 
 CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const ManualDrive& drive) {
   CarView v = {takeover_name(d.decision), takeover_reason_name(d.reason), "", d.seconds_left, d.raised,
-               drive.gear(),              drive.moving(),                 false};
+               drive.gear(),              drive.moving(),                 false, drive.cuts()};
   if (!fresh) {
     v.state = ever_heard ? "UNSURE" : takeover_name(Takeover::Driver);
     v.why = ever_heard ? "no fresh decision" : "waiting for QNX";
@@ -101,8 +102,8 @@ CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const M
 }
 
 void write_view(char* out, size_t size, const CarView& v) {
-  snprintf(out, size, "{\"s\":\"%s\",\"w\":\"%s\",\"f\":\"%s\",\"t\":%u,\"r\":%u,\"g\":\"%c\",\"m\":%u,\"b\":%u}", v.state, v.why,
-           v.still_wrong, v.seconds_left, v.raised, gear_letter(v.gear), v.moving, v.gives_back);
+  snprintf(out, size, "{\"s\":\"%s\",\"w\":\"%s\",\"f\":\"%s\",\"t\":%u,\"r\":%u,\"g\":\"%c\",\"m\":%u,\"b\":%u,\"k\":%u}", v.state,
+           v.why, v.still_wrong, v.seconds_left, v.raised, gear_letter(v.gear), v.moving, v.gives_back, v.cuts);
 }
 
 void make_password(char (&out)[kPasswordSize], uint32_t (*random)()) {

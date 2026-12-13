@@ -26,6 +26,7 @@ struct Controls {
   bool brake = false;
   bool touched = false;   // a finger rests on the wheel, the throttle or the brake, even if it asks for nothing yet
   uint8_t level = 1;      // 1 to kLevels
+  uint8_t cuts_seen = 0;  // the last ManualDrive::cuts() this phone heard of
 };
 
 // What each side turns at, in % of the PWM; negative is backwards. At zero, the wheels are held or they roll freely.
@@ -41,7 +42,8 @@ struct Turning {
 //   4  Brake                          it stops at once, whoever was driving
 //   5  A hand on wheel, throttle or brake while the autopilot has the car: the person takes it (takes_the_car)
 //   6  No message for kRemoteLostMs   it stops at once, in P
-//   7  Obstacle, in D                 it stops at once, and only R moves. Once it is gone, the throttle has to be released
+//   7  Obstacle, in D                 it stops at once, and only R moves. Once it is gone, the throttle has to be released,
+//                                     in a message sent after the cut: an older one that arrives late moves nothing forward
 //   8  The button of the phone        not here: it is the button of the car (press_driver_button in test_bench)
 // The gear changes only with the car standing still and the brake held. While the autopilot has the car, it is D.
 // Nothing here can give the car to the autopilot.
@@ -62,6 +64,7 @@ class ManualDrive {
   MotorState state() const { return state_; }      // of the wheels, whoever drives
   bool moving() const { return moving_; }          // the wheels have power
   bool by_hand() const { return power_ != 0; }     // and it is the person who gives it
+  uint8_t cuts() const { return cuts_; }           // obstacles so far: the phone sends back the last one it knows
   bool blocked() const { return state_ == MotorState::Obstacle && !autopilot_has_it_; }  // row 7: only R gets out
 
  private:
@@ -78,7 +81,9 @@ class ManualDrive {
   bool moving_ = false;
   bool rolls_ = false;          // the power was cut at stopped_ms_, less than kStandStillMs ago
   uint32_t stopped_ms_ = 0;
-  bool release_first_ = false;  // an obstacle stopped the car with the throttle pressed
+  bool release_first_ = false;  // since an obstacle, until a phone that knows of it has the throttle released
+  bool near_ = false;
+  uint8_t cuts_ = 0;
   bool autopilot_has_it_ = false;
   MotorState state_ = MotorState::NoFreshDecision;
 };

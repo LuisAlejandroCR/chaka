@@ -12,7 +12,7 @@
 namespace chaka {
 
 // Phone to car, 20 times per second the first one:
-//   c <throttle 0-100> <steering -100 to 100> <brake 0|1> <touched 0|1> <level 1-3>
+//   c <throttle 0-100> <steering -100 to 100> <brake 0|1> <touched 0|1> <level 1-3> <the last "k" it heard>
 //   g P|R|N|D   the lever was moved there
 //   b           the button was pressed
 //   x           goodbye: the page is hidden, the phone is locked or turned
@@ -53,11 +53,12 @@ struct CarView {
   Gear gear;
   bool moving;
   bool gives_back;          // a press of the button would give the car to the autopilot
+  uint8_t cuts;             // ManualDrive::cuts()
 };
 // Driving by hand towards something in the way is STOP here: QNX calls it DRIVER, because it is not the one who drives.
 CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const ManualDrive& drive);
 
-// Car to phone: {"s":state,"w":why,"f":still wrong,"t":seconds,"r":raised,"g":gear,"m":moving,"b":gives back}
+// Car to phone: {"s":state,"w":why,"f":still wrong,"t":seconds,"r":raised,"g":gear,"m":moving,"b":gives back,"k":cuts}
 constexpr size_t kViewSize = 160;
 void write_view(char* out, size_t size, const CarView& v);
 

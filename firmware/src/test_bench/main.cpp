@@ -346,6 +346,11 @@ void loop() {
     last_state = manual.state();
     Serial.printf("at %lu motors %s\n", (unsigned long)now, chaka::motor_state_name(last_state));
   }
+  static uint8_t last_cut = 0;
+  if (manual.cuts() != last_cut) {
+    last_cut = manual.cuts();
+    Serial.printf("at %lu cut %u\n", (unsigned long)now, last_cut);
+  }
   static chaka::Gear last_gear = chaka::Gear::P;
   if (manual.gear() != last_gear) {
     last_gear = manual.gear();

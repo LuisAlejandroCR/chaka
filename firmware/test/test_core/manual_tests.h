@@ -27,6 +27,7 @@ struct HandCar {
   TakeoverDecision qnx;
   Distance laser{900, true}, ultrasonic{900, true};
   bool phone_talks = true, qnx_talks = true;
+  bool phone_is_late = false;  // its messages were sent before it knew of the last cut
   uint32_t now = 5000;
   int takes = 0;  // how many times a hand on the controls took the car
 
@@ -47,7 +48,10 @@ struct HandCar {
       ++qnx.counter;
       autopilot.decision(qnx, now);
     }
-    if (phone_talks && now % 50 == 0) manual.controls(phone, now);
+    if (phone_talks && now % 50 == 0) {
+      if (!phone_is_late) phone.cuts_seen = manual.cuts();  // the car says it ten times per second
+      manual.controls(phone, now);
+    }
     if (manual.takes_the_car(autopilot, qnx, now)) {
       autopilot.driver(DriverRequest::Take);
       if (requests.take(now)) ++takes;
@@ -360,6 +364,44 @@ void test_row_7_an_obstacle_cuts_forward_and_lets_r_out() {
   TEST_ASSERT_TRUE(blind.is(20, 20));
 }
 
+void test_a_message_from_before_the_cut_does_not_move_the_car_forward() {
+  for (const bool by_hand : {true, false}) {
+    for (const int before : {0, 100}) {  // what the throttle was when the obstacle came
+      HandCar c;
+      if (by_hand) c.put_in(Gear::D);
+      else c.drive_alone();
+      c.phone.throttle = static_cast<uint8_t>(by_hand ? before : 0);
+      c.run(100);
+      c.phone_is_late = true;
+      c.laser.mm = 100;
+      c.run(40);
+      c.laser.mm = 900;  // it was there for a moment only
+      c.autopilot.driver(DriverRequest::Take);
+      for (const int old : {100, 0, 100}) {  // sent before, pressed, released and pressed again: all of it late
+        c.phone.throttle = static_cast<uint8_t>(old);
+        c.run(200);
+        TEST_ASSERT_TRUE(c.still());
+      }
+      c.phone_is_late = false;  // the phone knows, and the throttle is still pressed
+      c.run(200);
+      TEST_ASSERT_TRUE(c.still());
+      c.phone.throttle = 0;
+      c.run(100);
+      c.phone.throttle = 100;
+      c.run(100);
+      TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+    }
+  }
+  HandCar c;  // backwards it does not matter
+  c.put_in(Gear::R);
+  c.phone_is_late = true;
+  c.laser.mm = 100;
+  c.run(40);
+  c.phone.throttle = 100;
+  c.run(100);
+  TEST_ASSERT_TRUE(c.is(-kLevelMaxPct[0], -kLevelMaxPct[0]));
+}
+
 void test_gears_change_standing_still_with_the_brake() {
   HandCar c;
   for (const Gear g : {Gear::R, Gear::N, Gear::D}) TEST_ASSERT_FALSE(c.manual.shift(g, c.now));  // no brake
@@ -429,17 +471,17 @@ void test_a_silenced_car_does_not_move_by_hand() {
 
 void test_phone_messages() {
   PhoneMessage m;
-  TEST_ASSERT_TRUE(parse_phone("c 60 -35 0 1 2", m));
+  TEST_ASSERT_TRUE(parse_phone("c 60 -35 0 1 2 255", m));
   TEST_ASSERT_EQUAL(PhoneMessage::Kind::Controls, m.kind);
   TEST_ASSERT_TRUE(m.controls.throttle == 60 && m.controls.steering == -35 && !m.controls.brake && m.controls.touched &&
-                   m.controls.level == 2);
-  TEST_ASSERT_TRUE(parse_phone("c 0 0 1 0 3", m) && m.controls.brake && !m.controls.touched);
+                   m.controls.level == 2 && m.controls.cuts_seen == 255);
+  TEST_ASSERT_TRUE(parse_phone("c 0 0 1 0 3 0", m) && m.controls.brake && !m.controls.touched);
   TEST_ASSERT_TRUE(parse_phone("g R", m) && m.kind == PhoneMessage::Kind::Shift && m.gear == Gear::R);
   TEST_ASSERT_TRUE(parse_phone("b", m) && m.kind == PhoneMessage::Kind::Button);
   TEST_ASSERT_TRUE(parse_phone("x", m) && m.kind == PhoneMessage::Kind::Goodbye);
-  for (const char* bad : {"", "c", "c 60", "c 60 0 0 1", "c 101 0 0 0 1", "c -1 0 0 0 1", "c 0 101 0 0 1", "c 0 -101 0 0 1",
-                          "c 0 0 2 0 1", "c 0 0 0 2 1", "c 0 0 0 0 0", "c 0 0 0 0 4", "c 0 0 0 0 1 9", "c 99999999999 0 0 0 1",
-                          "g", "g X", "g RR", "g  R", "bb", "x ", "C 0 0 0 0 1", "c a 0 0 0 1"}) {
+  for (const char* bad : {"", "c", "c 60", "c 60 0 0 1", "c 101 0 0 0 1 0", "c -1 0 0 0 1 0", "c 0 101 0 0 1 0", "c 0 -101 0 0 1 0",
+                          "c 0 0 2 0 1 0", "c 0 0 0 2 1 0", "c 0 0 0 0 0 0", "c 0 0 0 0 4 0", "c 0 0 0 0 1", "c 0 0 0 0 1 256", "c 0 0 0 0 1 -1", "c 0 0 0 0 1 0 9", "c 99999999999 0 0 0 1 0",
+                          "g", "g X", "g RR", "g  R", "bb", "x ", "C 0 0 0 0 1", "c a 0 0 0 1 0"}) {
     m.kind = PhoneMessage::Kind::Button;
     TEST_ASSERT_FALSE_MESSAGE(parse_phone(bad, m), bad);
     TEST_ASSERT_EQUAL(PhoneMessage::Kind::Button, m.kind);  // and nothing was written
@@ -452,9 +494,9 @@ void test_one_phone_drives_and_the_others_watch() {
   Phones phones;
   const auto says = [&](int who, const char* text, uint32_t now) { return phones.message(who, text, now, manual); };
   TEST_ASSERT_EQUAL(Phones::kNobody, phones.driver());
-  says(1, "c 0 0 1 1 1", 1000);
+  says(1, "c 0 0 1 1 1 0", 1000);
   TEST_ASSERT_EQUAL_INT(1, phones.driver());
-  says(2, "c 0 0 0 0 1", 1010);  // the second one changes nothing: the brake of the first is still pressed
+  says(2, "c 0 0 0 0 1 0", 1010);  // the second one changes nothing: the brake of the first is still pressed
   says(2, "x", 1015);
   TEST_ASSERT_EQUAL_INT(1, phones.driver());
   manual.update(autopilot, 1020);
@@ -465,16 +507,16 @@ void test_one_phone_drives_and_the_others_watch() {
   TEST_ASSERT_EQUAL(PhoneAsks::Press, says(1, "b", 1030));
   TEST_ASSERT_EQUAL(PhoneAsks::Nothing, says(1, "rubbish", 1030));
 
-  says(2, "c 100 0 0 1 1", 1025);  // it arrived a little before the last one of the first phone: it takes nothing
+  says(2, "c 100 0 0 1 1 0", 1025);  // it arrived a little before the last one of the first phone: it takes nothing
   TEST_ASSERT_EQUAL_INT(1, phones.driver());
 
   // A moment of silence stops the car and keeps the place; a long one gives it to the other phone, and that one finds P.
-  says(2, "c 0 0 0 0 1", 1030 + kSeatMs - 1);
+  says(2, "c 0 0 0 0 1 0", 1030 + kSeatMs - 1);
   TEST_ASSERT_EQUAL_INT(1, phones.driver());
-  says(2, "c 0 0 1 1 1", 1030 + kSeatMs);
+  says(2, "c 0 0 1 1 1 0", 1030 + kSeatMs);
   TEST_ASSERT_EQUAL_INT(2, phones.driver());
   TEST_ASSERT_EQUAL(Gear::P, manual.gear());
-  says(1, "c 100 0 0 1 1", 1031 + kSeatMs);
+  says(1, "c 100 0 0 1 1 0", 1031 + kSeatMs);
   TEST_ASSERT_EQUAL_INT(2, phones.driver());
   TEST_ASSERT_EQUAL(PhoneAsks::Nothing, says(2, "g D", 1031 + kSeatMs));
 
@@ -482,7 +524,7 @@ void test_one_phone_drives_and_the_others_watch() {
   TEST_ASSERT_TRUE(phones.driver() == 2 && manual.gear() == Gear::D);
   phones.closed(2, manual);  // the one who drives leaves
   TEST_ASSERT_TRUE(phones.driver() == Phones::kNobody && manual.gear() == Gear::P);
-  says(3, "c 0 0 1 1 1", 9000);
+  says(3, "c 0 0 1 1 1 0", 9000);
   TEST_ASSERT_EQUAL(PhoneAsks::Nothing, says(3, "g D", 9000));
   says(3, "x", 9001);  // goodbye: the page is hidden, locked or turned
   TEST_ASSERT_TRUE(phones.driver() == Phones::kNobody && manual.gear() == Gear::P);
@@ -495,22 +537,22 @@ void test_what_the_phone_shows() {
     write_view(text, sizeof(text), car_view(c.qnx, fresh, true, c.manual));
     TEST_ASSERT_EQUAL_STRING(expected, text);
   };
-  shows(true, "{\"s\":\"DRIVER\",\"w\":\"driver took over\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":1}");
+  shows(true, "{\"s\":\"DRIVER\",\"w\":\"driver took over\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":1,\"k\":0}");
   c.qnx.still_wrong = TakeoverReason::SensorsDisagree;
-  shows(true, "{\"s\":\"DRIVER\",\"w\":\"driver took over\",\"f\":\"sensors disagree\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0}");
-  shows(false, "{\"s\":\"UNSURE\",\"w\":\"no fresh decision\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0}");
+  shows(true, "{\"s\":\"DRIVER\",\"w\":\"driver took over\",\"f\":\"sensors disagree\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0}");
+  shows(false, "{\"s\":\"UNSURE\",\"w\":\"no fresh decision\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0}");
   write_view(text, sizeof(text), car_view(c.qnx, false, false, c.manual));  // QNX never spoke: not a loss
-  TEST_ASSERT_EQUAL_STRING("{\"s\":\"DRIVER\",\"w\":\"waiting for QNX\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0}", text);
+  TEST_ASSERT_EQUAL_STRING("{\"s\":\"DRIVER\",\"w\":\"waiting for QNX\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0}", text);
   c.qnx = TakeoverDecision{};
   c.qnx.decision = Takeover::TakeOver, c.qnx.reason = TakeoverReason::SensorMissing;
   c.qnx.seconds_left = 6, c.qnx.raised = true;
-  shows(true, "{\"s\":\"TAKEOVER\",\"w\":\"sensor missing\",\"f\":\"\",\"t\":6,\"r\":1,\"g\":\"P\",\"m\":0,\"b\":0}");
+  shows(true, "{\"s\":\"TAKEOVER\",\"w\":\"sensor missing\",\"f\":\"\",\"t\":6,\"r\":1,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0}");
 
   c.says(Takeover::Driver, TakeoverReason::DriverTook);  // by hand, in front of something: STOP, whatever QNX calls it
   c.put_in(Gear::D);
   c.laser.mm = 100;
   c.run(50);
-  shows(true, "{\"s\":\"STOP\",\"w\":\"obstacle ahead\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"D\",\"m\":0,\"b\":0}");
+  shows(true, "{\"s\":\"STOP\",\"w\":\"obstacle ahead\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"D\",\"m\":0,\"b\":0,\"k\":1}");
   c.put_in(Gear::R);
   c.run(50);
   TEST_ASSERT_EQUAL_STRING("DRIVER", car_view(c.qnx, true, true, c.manual).state);
@@ -540,6 +582,7 @@ void run_manual_tests() {
   RUN_TEST(test_row_6_a_lost_phone_stops_the_car);
   RUN_TEST(test_a_lost_phone_does_not_touch_the_autopilot);
   RUN_TEST(test_row_7_an_obstacle_cuts_forward_and_lets_r_out);
+  RUN_TEST(test_a_message_from_before_the_cut_does_not_move_the_car_forward);
   RUN_TEST(test_gears_change_standing_still_with_the_brake);
   RUN_TEST(test_row_8_the_phone_never_grants_auto);
   RUN_TEST(test_a_silenced_car_does_not_move_by_hand);

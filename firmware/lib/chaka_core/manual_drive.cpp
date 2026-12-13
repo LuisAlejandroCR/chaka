@@ -21,7 +21,7 @@ void ManualDrive::controls(const Controls& c, uint32_t now_ms) {
 
 void ManualDrive::lost() {
   c_ = Controls{};
-  heard_ = release_first_ = false;
+  heard_ = false;
   power_ = 0;
   gear_ = Gear::P;  // while the autopilot has the car, the next update says D again
 }
@@ -30,7 +30,6 @@ bool ManualDrive::shift(Gear wanted, uint32_t now_ms) {
   if (wanted == gear_) return true;
   if (!here(now_ms) || autopilot_has_it_ || !c_.brake || moving_ || rolls_) return false;
   gear_ = wanted;
-  release_first_ = false;
   return true;
 }
 
@@ -66,10 +65,11 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
   else if (!heard_) gear_ = Gear::P;
   state_ = autopilot.state();
 
-  const bool near = autopilot.sees_obstacle();
-  if (near && gear_ == Gear::D && c_.throttle != 0) release_first_ = true;
-  if (!near && c_.throttle == 0) release_first_ = false;
-  const bool closed = gear_ == Gear::D && !autopilot_has_it_ && (near || release_first_);
+  if (autopilot.sees_obstacle() && !near_) ++cuts_;
+  near_ = autopilot.sees_obstacle();
+  if (near_) release_first_ = true;
+  else if (heard_ && c_.throttle == 0 && c_.cuts_seen == cuts_) release_first_ = false;
+  const bool closed = gear_ == Gear::D && !autopilot_has_it_ && release_first_;
   const bool pressed = c_.throttle != 0 && (gear_ == Gear::D || gear_ == Gear::R) && !autopilot_has_it_;
 
   Turning out;
