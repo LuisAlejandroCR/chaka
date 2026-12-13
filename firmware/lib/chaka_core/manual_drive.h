@@ -51,13 +51,16 @@ struct Turning {
 //   7  Obstacle, in D                 it stops at once, and only R moves. Once it is gone, the throttle has to be released,
 //                                     in a message sent after the cut: an older one that arrives late moves nothing forward
 //   8  The button of the phone        not here: it is the button of the car (press_driver_button in test_bench). But with a
-//                                     phone at the controls and the lever in P, R or N, the car is given in two steps: the
-//                                     lever goes to D, and kShowDriveMs later QNX is asked (start_giving, goes_on_giving)
+//                                     phone at the controls, either button gives the car only with the brake on, by HOLD or by
+//                                     a finger, until QNX says AUTO: releasing the throttle does not stop a car, and nothing on
+//                                     board measures that its wheels stopped. And with the lever in P, R or N, or a finger
+//                                     still on the brake, it is given in two steps: the lever goes to D, and kShowDriveMs
+//                                     after that, or after the finger left, QNX is asked (start_giving, goes_on_giving)
 //   9  The paddles                    only in D: R always goes at speed 1, and each time that the lever gets to D it starts
 //                                     at 1 too, whatever the phone says, until the phone says 1 and then another one
 // The gear changes only with the car standing still, the brake held and the throttle released: HOLD keeps the brake by itself,
 // so a thumb can rest on the throttle in P, and the new gear would set the car off. While the autopilot has the car, it is D.
-// The button of row 8 is the other way to D, and it needs no brake: the car stands still and the throttle moves nothing.
+// The button of row 8 is the other way to D, and it needs the brake too.
 // Nothing here can give the car to the autopilot. And what moves, gives or shifts needs a fresh order, while what stops
 // does not: a brake, or a hand that takes the car, counts however late it arrives.
 class ManualDrive {
@@ -79,10 +82,13 @@ class ManualDrive {
   // warning that ran out, and to a car that stopped by itself.
   bool takes_the_car(const MotorRule& autopilot, const TakeoverDecision& last_heard, uint32_t now_ms) const;
 
-  // Row 8. False, and nothing changes, if the car does not stand still or sees something in the way.
+  bool braked(uint32_t now_ms) const { return here(now_ms) && c_.brake; }  // by the phone that drives: HOLD or a finger
+  bool hand() const;                                                       // a finger is on a control, in its last message
+
+  // Row 8. False, and nothing changes, if the car does not stand still with the brake on, or sees something in the way.
   bool start_giving(const MotorRule& autopilot, uint32_t now_ms);
   // Ask it in each loop after the messages of the phone, while giving(). False: the car stays with the person, in D, because of
-  // an obstacle, a hand, a phone that is gone or something wrong (fine is what QNX and the caller know). And the throttle that
+  // an obstacle, a brake let go, a hand (but the finger that was on the brake at the press is waited for, until it leaves), a phone that is gone or something wrong (fine is what QNX and the caller know). And the throttle that
   // ended it moves nothing until it is released by a phone that knows.
   bool goes_on_giving(const MotorRule& autopilot, bool fine, uint32_t now_ms);
   bool shown(uint32_t now_ms) const { return giving_ && now_ms - giving_since_ >= kShowDriveMs; }  // now QNX may be asked
@@ -121,6 +127,7 @@ class ManualDrive {
   bool release_first_ = false;  // since an obstacle, until a phone that knows of it has the throttle released
   bool giving_ = false;
   uint32_t giving_since_ = 0;
+  bool foot_ = false;           // and the finger that was on the brake when it began has not left
   bool let_go_first_ = false;   // since it ended, at kept_ms_, until a phone that knows has the throttle released
   uint32_t kept_ms_ = 0;
   bool near_ = false;

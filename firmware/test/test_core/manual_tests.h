@@ -556,6 +556,9 @@ void test_row_8_the_lever_goes_to_d_before_the_car_is_given() {
       c.run(51);
     }
     c.phone.steering = 60;  // HOLD and a turned wheel are not a hand
+    c.phone.brake = false;
+    c.run(50);
+    TEST_ASSERT_TRUE(!c.manual.start_giving(c.autopilot, c.now) && c.manual.gear() == from);  // without the brake, nothing
     c.phone.brake = true;
     c.run(50);
     TEST_ASSERT_TRUE(c.manual.start_giving(c.autopilot, c.now));
@@ -569,6 +572,7 @@ void test_row_8_the_lever_goes_to_d_before_the_car_is_given() {
   }
   HandCar near;
   near.put_in(Gear::R);
+  near.phone.brake = true;
   near.laser.mm = near.ultrasonic.mm = 100;
   near.run(21);
   TEST_ASSERT_TRUE(!near.manual.start_giving(near.autopilot, near.now) && near.manual.gear() == Gear::R);
@@ -579,11 +583,12 @@ void test_row_8_the_lever_goes_to_d_before_the_car_is_given() {
 }
 
 void test_whatever_happens_in_the_middle_leaves_the_car_with_the_person() {
-  enum What { Throttle, Brake, Wheel, LateHand, Obstacle, Gone, Wrong, Silenced, Lever, kAll };
+  enum What { Throttle, Brake, NoBrake, Wheel, LateHand, Obstacle, Gone, Wrong, Silenced, Lever, kAll };
   for (int what = 0; what < kAll; ++what) {
     for (const uint32_t after : {1u, 250u, kShowDriveMs - 60}) {
       HandCar c;
       c.put_in(Gear::R);
+      c.phone.brake = true;
       c.run(400);
       TEST_ASSERT_TRUE(c.manual.start_giving(c.autopilot, c.now));
       bool kept = false, fine = true;
@@ -598,6 +603,7 @@ void test_whatever_happens_in_the_middle_leaves_the_car_with_the_person() {
       if (what == Wrong) fine = false;
       if (what == Throttle) c.phone.throttle = 100;
       if (what == Brake) c.phone.brake = c.phone.touched = true;
+      if (what == NoBrake) c.phone.brake = false;
       if (what == Wheel) c.phone.touched = true;
       if (what == LateHand) { Controls late; late.touched = true; c.manual.late(late); kept = !c.manual.goes_on_giving(c.autopilot, true, c.now); }
       if (what == Obstacle) c.laser.mm = c.ultrasonic.mm = 100;
@@ -732,12 +738,13 @@ void test_what_the_phone_shows() {
   c.put_in(Gear::D);
   c.laser.mm = 100;
   c.run(50);
-  shows(true, "{\"s\":\"STOP\",\"w\":\"obstacle ahead\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"D\",\"m\":0,\"b\":0,\"k\":1,\"n\":4294967295}");
+  shows(true, "{\"s\":\"STOP\",\"w\":\"obstacle ahead\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"D\",\"m\":0,\"b\":3,\"k\":1,\"n\":4294967295}");
   c.put_in(Gear::R);
   c.run(50);
   TEST_ASSERT_EQUAL_STRING("DRIVER", car_view(c.qnx, true, true, c.manual, 0).state);
 
   TEST_ASSERT_FALSE(car_view(c.qnx, true, true, c.manual, 0).gives_back);  // the button is off with something in the way,
+  TEST_ASSERT_TRUE(car_view(c.qnx, true, true, c.manual, 0).near);        // and the page knows why, also with the brake on
   c.laser.mm = 900;
   c.run(50);
   TEST_ASSERT_TRUE(car_view(c.qnx, true, true, c.manual, 0).gives_back);
@@ -887,7 +894,7 @@ void test_the_longest_view_fits() {
   ManualDrive drive;
   char text[kViewSize + 40];
   for (int why = 0; why <= 9; ++why) {
-    CarView v = {"TAKEOVER", takeover_reason_name(static_cast<TakeoverReason>(why)), "sensors disagree", 127, true, Gear::D, true, true, true, 255, 4294967295u};
+    CarView v = {"TAKEOVER", takeover_reason_name(static_cast<TakeoverReason>(why)), "sensors disagree", 127, true, Gear::D, true, true, true, true, 255, 4294967295u};
     write_view(text, sizeof(text), v);
     TEST_ASSERT_LESS_THAN(kViewSize, strlen(text));
   }

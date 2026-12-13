@@ -51,6 +51,7 @@ chaka::ManualDrive manual;      // has the last word on the wheels
 chaka::Phones phones;
 constexpr int kTypedPhone = 1000;  // the one of the serial command "phone": no real one has this number
 bool given_by_phone = false;    // a phone gave the car to the autopilot, which has not set off yet
+bool given_braked = false;      // it was given with a phone at the controls, by either button, and QNX has not said AUTO yet
 bool giving_by_phone = false;   // while manual.giving(): whose press it was
 chaka::DriverRequests driver_requests;
 uint32_t last_frame = 0, last_log = 0, last_watch = 0;
@@ -141,17 +142,21 @@ void press_driver_button(uint32_t now, bool by_phone = false) {
   // A car that still rolls is never given back: that press is the late answer to the warning, or to whatever stopped it.
   const bool gives = (qnx_says_driver(now) || wheels_wait()) && manual.still();
   const bool answers = decision.reason == chaka::TakeoverReason::NobodyTook;  // that press gives nothing
-  const bool lever_first = manual.here(now) && manual.gear() != chaka::Gear::D;
-  if (gives && !answers && (lever_first || (by_phone && motor_rule.sees_obstacle()))) {
-    giving_by_phone = by_phone;
-    const bool starts = lever_first && qnx_can_obey() && manual.start_giving(motor_rule, now);
-    Serial.println(starts ? "driver: gives the car, and the lever goes to D first"
-                          : "driver: refused, something is wrong or in the way");
-    return;
+  const bool with_phone = by_phone || manual.here(now);
+  if (gives && !answers && with_phone) {  // row 8 of manual_drive.h
+    const bool braked = manual.braked(now), in_steps = manual.gear() != chaka::Gear::D || manual.hand();
+    const bool starts = braked && in_steps && qnx_can_obey() && manual.start_giving(motor_rule, now);
+    if (starts) giving_by_phone = by_phone;
+    if (starts || !braked || in_steps || motor_rule.sees_obstacle()) {
+      Serial.println(starts ? "driver: gives the car, and the lever goes to D first"
+                            : braked ? "driver: refused, something is wrong or in the way" : "driver: refused, the brake first");
+      return;
+    }
   }
   const chaka::DriverRequest asked = driver_requests.press(gives, qnx_can_obey(), now);
   motor_rule.driver(asked);
   given_by_phone = by_phone && asked == chaka::DriverRequest::GiveBack;
+  given_braked = with_phone && asked == chaka::DriverRequest::GiveBack;
   send_car(now);  // at once: a driver does not wait for the next period
   Serial.printf("driver: %s\n", asked == chaka::DriverRequest::Take ? "takes the control" : "asks QNX to give it back");
 }
@@ -181,15 +186,17 @@ void poll_phones(uint32_t now) {
   }
   // The autopilot sets off some time after the press. If the phone is gone by then, nobody is there who wants it to.
   if (motor_rule.state() == chaka::MotorState::Running) given_by_phone = false;
-  if (given_by_phone && !manual.here(now)) {
-    given_by_phone = false;
+  if (!qnx_says_driver(now)) given_braked = false;  // the page lets HOLD go when it hears AUTO
+  const bool gone = given_by_phone && !manual.here(now), let_go = given_braked && manual.here(now) && !manual.braked(now);
+  if (gone || let_go) {
+    given_by_phone = given_braked = false;
     motor_rule.driver(chaka::DriverRequest::Take);
     driver_requests.withdraw(now);
     send_car(now);
-    Serial.println("driver: the phone that gave the car back is gone before it started");
+    Serial.println(gone ? "driver: the phone that gave the car back is gone before it started" : "driver: the brake was let go before QNX said AUTO");
   }
   if (!manual.takes_the_car(motor_rule, decision, now)) return;
-  given_by_phone = false;
+  given_by_phone = given_braked = false;
   motor_rule.driver(chaka::DriverRequest::Take);
   if (!driver_requests.take(now)) return;
   send_car(now);
