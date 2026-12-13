@@ -53,16 +53,20 @@ const load = async (src) => {
 };
 
 /** The same picture in parts: the desk, the road, the car and what stands in its way. @returns the road, when they are all here. */
-async function takeApart(table, scene, props, rider, follow) {
+async function takeApart(table, scene, { pulse, props, rider, follow }) {
   const [desk, car] = await Promise.all([scene.desk, scene.car.src, scene.road.tile].map(load));
   const [x, y, w, h] = scene.car.box, under = box("ride", car), road = box("road");
   Object.assign(car.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
   table.src = desk.src;
-  table.after(box("world", road, under, ...props));
+  table.after(box("world", road, pulse, under, ...props));
   const made = createRoad({ road, riders: [under, rider], data: scene.road, follow, still: calm.matches });
   calm.addEventListener("change", () => made.setStill(calm.matches));
   return made;
 }
+
+// A fault that starts: the light of its state breathes twice on the road, around the car, and that is all.
+const BREATH = [{ opacity: [0, .7, 0], easing: "ease-in-out" }, { duration: 1500, iterations: 2 }];
+const faultOf = (state) => (state.fault ? `${state.word}: ${state.cause}` : "");
 
 let frames = 0;
 
@@ -89,16 +93,17 @@ export function buildScene(frame, scene) {
   const lost = el("path", { class: "lost off", d: LOST, transform: `translate(${scene.lost}) scale(4.5) translate(-12 -12)` });
   svg.append(sound, laser, leader, lost);
   const screen = scene.screen && buildScreen(scene), rider = box("ride", ...(screen?.layers ?? []));
-  frame.append(...props, svg, box("world", rider));
+  const pulse = box("pulse");
+  frame.append(pulse, ...props, svg, box("world", rider));
   // .world is in pixels of the picture, as the road and the screen are, and one scale puts it on the frame.
   new ResizeObserver(() => frame.style.setProperty("--fit", frame.clientWidth / w)).observe(frame);
 
-  let state, name, road;
+  let state, name, road, breath;
   const beams = (place) => {
     drawBeam(laser, scene.laser, state.laser, name, scene.reach, place);
     drawBeam(sound, scene.sound, state.sound, name, scene.reach, place);
   };
-  if (deep && scene.road) takeApart(table, scene, props, rider, (place) => beams(place)).then((made) => {
+  if (deep && scene.road) takeApart(table, scene, { pulse, props, rider, follow: beams }).then((made) => {
     road = made;
     for (const p of props) if (p.classList.contains("on")) road.arrive(p, scene.props[p.dataset.prop].foot);
     if (state) road.set(MOTION[state.tone] ?? "settle");
@@ -106,7 +111,12 @@ export function buildScene(frame, scene) {
 
   // The only place where a state reaches the picture, so the card, the small screen and the road always say the same.
   return (now, where) => {
+    const changes = state && faultOf(now) !== faultOf(state);  // the page that opens on a fault stays calm
     [state, name] = [now, where];
+    if (changes) {
+      breath?.cancel();
+      if (state.fault && !calm.matches) breath = pulse.animate(...BREATH);
+    }
     lost.classList.toggle("off", !state.lost.includes("wifi"));
     screen?.show(state);
     beams();

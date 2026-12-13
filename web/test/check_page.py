@@ -183,6 +183,11 @@ PICTURE = """() => {
     touches: Math.abs(r.left + line.getAttribute('x2') * r.width / 2000 - b.left - b.width * .09) < 3 }; }"""
 
 
+# How many lights of a fault breathe now, and in which colour.
+PULSE = """() => document.getAnimations().filter((a) => a.effect.target?.className === 'pulse')
+  .map((a) => getComputedStyle(a.effect.target).getPropertyValue('--tone') === getComputedStyle(document.documentElement).getPropertyValue('--' + a.effect.target.closest('[data-tone]').dataset.tone))"""
+
+
 def picture(browser):
     """The small screen, the road and the card say the same; without depth or without files the page stays as it was."""
     errors = []
@@ -194,7 +199,9 @@ def picture(browser):
     for i, step in enumerate(STEPS):
         if i:
             page.click("#next")
-            at_once = page.evaluate(PICTURE)
+            at_once, light = page.evaluate(PICTURE), page.evaluate(PULSE)
+            fault = step["decision"] is None or step["reason"] in ("sensors disagree", "car silent")
+            check(light == [True] * fault, f"picture: step {i + 1}, {'the fault starts with its light' if fault else 'no fault and no light'}", light)
             if step["scene"] == "block":
                 coming.append((at_once["away"] > 20, at_once["touches"]))
             ok = at_once["card"] == at_once["small"]
@@ -307,6 +314,11 @@ def recording(browser):
         page.goto(LIVE)
         expect(page.locator("[data-part=link]")).to_have_text("Connected")
         check(page.is_visible(".empty") and page.is_disabled("[data-part=csv]") and not page.is_visible(".steps"), "live data: before the first frame of the car there is nothing to download")
+        waiting["step"] = STEPS[FAULT - 1]
+        expect(page.locator("#cause")).to_have_text("The sensors disagree")
+        begins = page.evaluate(PULSE)
+        page.wait_for_timeout(4000)
+        check((begins, page.evaluate(PULSE)) == ([True], []), "live data: the light of a fault breathes when it starts, and not at every answer", begins)
         page.context.close()
     finally:
         p.kill()

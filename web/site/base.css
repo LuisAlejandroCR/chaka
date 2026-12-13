@@ -57,6 +57,7 @@ code { font: 500 .875rem/1.5 ui-monospace, Consolas, Menlo, monospace; overflow-
 .device { transform-origin: 0 0; opacity: 0; }  /* data-clip: the clip on screen, when there is one */
 .device[data-clip*="_"] { opacity: 1; }
 .device[data-clip*="_"] + .screen { opacity: 0; }
+.frame .pulse { position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen; background: radial-gradient(ellipse 30% 42% at 22% 64%, var(--tone), transparent 70%); }
 .beam.off, .lost.off { opacity: 0; }
 .halo { stroke: var(--tone); stroke-width: 13; stroke-linecap: round; opacity: .75; }
 .core { stroke: color-mix(in srgb, var(--tone) 30%, var(--light)); stroke-width: 4; stroke-linecap: round; }
