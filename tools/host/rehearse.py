@@ -393,6 +393,12 @@ class Rehearsal:
         self.result(not self.changes(mark) or all(w == "phone" for _, w, _ in self.changes(mark)), "row 5",
                     "a phone that nobody touches takes nothing from the autopilot")
         mark = len(self.car.lines)
+        phone.hand(brake=1)
+        time.sleep(2)
+        self.result(not self.changes(mark), "row 5", "nor does a brake that stays pressed with no finger on it: still AUTO")
+        phone.hand()
+        self.turns("row 5", "and without it the autopilot goes on", lambda l, r: l > 0 and r > 0)
+        mark = len(self.car.lines)
         phone.hand(brake=1, touched=1)  # the page says so for every finger; a brake alone is HOLD, and takes nothing
         self.expect("row 5: brake", "DRIVER", "driver took over", NOT_AUTO)
         self.stop_is("row 4", False, mark, "the brake, in AUTO")
