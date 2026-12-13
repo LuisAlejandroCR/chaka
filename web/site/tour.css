@@ -34,6 +34,7 @@
 .laptop i { color: var(--mute); font-style: normal; }
 
 .words { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: min(100% - 24px, 133cqh - 100px); padding: 0; list-style: none; }
+@container (min-aspect-ratio: 4/3) { .words { grid-template-columns: repeat(3, 1fr); width: min(100% - 24px, 200cqh - 64px); } }  /* five words: two rows where it is wide */
 .words li { position: relative; overflow: hidden; border-radius: 8px; background: var(--night); }
 .words img { display: block; width: 100%; height: auto; }
 .words b { position: absolute; left: 10px; bottom: 6px; font-size: 1.125rem; }

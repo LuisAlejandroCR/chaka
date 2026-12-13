@@ -33,9 +33,10 @@ FITS = """() => {
   const w = box($('.rc-rotor')), a = box($('.rc-accel-well') ?? $('.rc-accel'));
   if (w.width < 60 || a.height < 60) bad.push('the control is too small');
   return bad; }"""
+# The WebKit of Playwright on Windows plays no film: there the first picture of each one stands for it, so plays says only that it shows.
 NOW = """() => { const t = (s) => document.querySelector(s)?.textContent, f = document.querySelector('#show .film'), v = f.querySelector('.loop.on'), d = document.querySelector('.device');
   return { word: t('#word'), cause: t('#cause'), more: t('#more'), control: t('.rc-title'), small: d?.dataset.word, left: d?.dataset.left, tone: document.querySelector('#show').dataset.tone,
-    film: f.dataset.film, loop: f.dataset.loop, plays: !v.paused, rate: v.playbackRate }; }"""
+    film: f.dataset.film, loop: f.dataset.loop, plays: v.src ? !v.paused : f.dataset.film === 'drive', has: Boolean(v.src), rate: v.playbackRate }; }"""
 WEIGHT = "() => performance.getEntriesByType('resource').map((e) => [e.name.split('/').pop(), e.encodedBodySize])"
 
 
@@ -134,7 +135,7 @@ def to_auto(page, hand, name):
     until(page, f"{name}: the throttle moves it, in blue", "s.word === 'DRIVER' && s.loop === 'driver' && s.film === 'drive' && s.plays")
     check("is-off" in page.get_attribute(".rc-give", "class"), f"{name}: it is not given back while it rolls")
     hand.gas(False)
-    until(page, f"{name}: the throttle up, and it stands still where it was", "!s.plays && s.film === 'drive' && s.loop === 'driver'")
+    until(page, f"{name}: the throttle up, and it stands still where it was", "(!s.plays || !s.has) && s.film === 'drive' && s.loop === 'driver'")
     page.wait_for_selector(".rc-give:not(.is-off)")
     page.click(".rc-give")
     until(page, f"{name}: given to the autopilot, standing still: AUTO, in green", "s.word === 'AUTO' && s.loop === 'auto' && s.plays")
@@ -149,15 +150,16 @@ def thirty_seconds(browser, name, shots, with_hand=Keys, size=(1440, 900)):
     to_auto(page, hand, name)
     same_word(page, name)
     page.click("[data-id=laser]")
-    until(page, f"{name}: the laser breaks: TAKE OVER, in amber, with its seconds, and the car goes on",
-          "s.word === 'TAKE OVER' && s.tone === 'takeover' && s.loop === 'takeover' && s.plays && s.cause === 'A sensor is missing' && /^10 s/.test(s.more) && ['10', undefined].includes(s.left)")
+    until(page, f"{name}: the laser breaks: TAKE OVER at once, with its seconds",
+          "s.word === 'TAKE OVER' && s.tone === 'takeover' && s.cause === 'A sensor is missing' && /^10 s/.test(s.more) && ['10', undefined].includes(s.left)", 1000)
     same_word(page, name)
-    until(page, f"{name}: the seconds go down", "/^8 s/.test(s.more)")
+    until(page, f"{name}: the car goes on, in amber", "s.word === 'TAKE OVER' && s.loop === 'takeover' && s.plays", 4000)
+    until(page, f"{name}: the seconds go down", "/^[76] s/.test(s.more)")
     if shots:
         page.screenshot(path=os.path.join(shots, f"drive-take-over-{size[0]}.png"))
     hand.wheel(True)
-    until(page, f"{name}: a hand on the wheel: DRIVER at once, and it slows down in blue", "s.word === 'DRIVER' && s.loop === 'driver' && s.plays && s.rate < .9 && /laser|sensor/.test(s.more)", 2500)
-    until(page, f"{name}: and it stands still", "!s.plays")
+    until(page, f"{name}: a hand on the wheel: DRIVER at once, and it slows down in blue", "s.word === 'DRIVER' && s.plays && (s.rate < .9 || !s.has) && /sensor/.test(s.more)", 2500)
+    until(page, f"{name}: and it stands still, with its beams as they are", "!s.plays && s.film === 'off'")
     hand.wheel(False)
     hand.gas(True)
     until(page, f"{name}: the person drives, with the laser still out", "s.word === 'DRIVER' && s.plays && s.loop === 'driver'")

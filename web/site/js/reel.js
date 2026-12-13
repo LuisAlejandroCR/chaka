@@ -3,6 +3,8 @@
 // frames, so a change of colour is a change of film at the same frame, and nobody sees a jump. The film goes as fast as the wheels.
 // Each one comes when it is needed, in one format. A car that stands still for an obstacle or a fault is the picture below,
 // which is where the two clips that brake end. With reduced motion, data saving or a missing file there are only still pictures.
+// The four loops have a key frame each second (ffmpeg -g 24), so that a film is found at any frame at once; driver-back is driver-loop
+// with ffmpeg -vf reverse.
 // Differs from film.js, the single film of the landing, which also has what both share. Which state drives is in state.js.
 import { calm, file, quiet, ready } from "./film.js";
 
@@ -13,7 +15,7 @@ const POSTERS = { takeover: "assets/take-over-loop-poster.webp", driver: "assets
 const OF_TONE = { unsure: "takeover" };  // amber too
 const FPS = 24, ROUND = 192 / FPS, REST = 18 / FPS;  // the two clips and the still picture end where the loops are at frame 18
 const STOPPED = 1.5;   // seconds of both clips: from here the car stands still
-const LEAD = .2, MOST = .8;  // seconds: what the next film gets to be ready before the one on screen reaches its frame. A slow computer needs more
+const LEAD = .2, MOST = 1.5;  // seconds: what the next film gets to be ready before the one on screen reaches its frame
 const SLOWEST = .1, FASTEST = 2;
 
 /** Fills the box, which can carry the poster already. data-film says what it shows: drive, brake, or off, when the picture below
@@ -106,14 +108,18 @@ export function createReel(box, { poster, below = Promise.resolve() }) {
     const next = quiet() ? null : await load("loop", key), gone = () => mine !== turns;
     if (gone()) return;
     if (!next) { look(key); return void run(); }  // its first frame, still
-    for (let lead = LEAD; ; lead *= 2) {
+    for (let lead = LEAD, again = false; ; again = true) {
+      const since = performance.now();
       const now = loops[on], running = !now.paused && mode === "drive";
       const at = (place(on) + (running ? lead * now.playbackRate * (on === "back" ? -1 : 1) : 0) + ROUND) % ROUND;
       await seek(next, timeAt(key, Math.floor(at * FPS) / FPS + .5 / FPS));
+      const took = performance.now() - since;
       if (gone()) return;
       const left = () => (((on === "back" ? -1 : 1) * (Math.floor(at * FPS) - Math.floor(place(on) * FPS)) + 288) % 192) - 96;  // frames to go; below zero it is past
       while (running && !now.paused && left() > 1) { await frame(now); if (gone()) return; }
-      if (!running || left() > -3 || lead >= MOST) break;  // a film that came too late tries again, and the last time it stays
+      // One that came too late tries again, with the time that this computer took. After that the colour matters more than the road.
+      if (!running || left() > -3 || again) break;
+      lead = Math.min(MOST, (took / 1000) * 1.3);
     }
     const before = loops[on];
     look(key);
