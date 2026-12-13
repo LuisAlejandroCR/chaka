@@ -278,7 +278,11 @@ static void a_fixed_fault_waits_for_the_button() {
         CHECK(b.waits_for_the_button());
         b.step(100);
         CHECK(b.waits_for_the_button());                // it never comes back by itself
-        b.press();
+        b.car.driver = DRIVER_GIVE_BACK;
+        b.step(5);
+        CHECK(b.waits_for_the_button());                // not the fault that is already fixed
+        b.car.driver = DRIVER_NONE;
+        b.step();
         CHECK(b.drives());                              // one press is enough
         b.step(20);
         CHECK(b.drives());
@@ -391,7 +395,18 @@ static void an_obstacle_does_not_need_the_button() {
     b.car.laser_mm = b.car.ultrasonic_mm = kFar;
     b.step(20);
     CHECK(b.waits_for_the_button());
-    b.car.laser_mm = b.car.ultrasonic_mm = kNear;       // given back in front of an obstacle: the autopilot brakes
+    b.car.laser_mm = b.car.ultrasonic_mm = kNear;       // the fault and the press arrive together: still a fault
+    b.step(10);
+    b.pilot.confidence_pct = 40;
+    b.pilot.counter++;
+    takeover_on_pilot(&b.t, &b.pilot, b.now);
+    b.car.driver = DRIVER_GIVE_BACK;
+    b.car.counter++;
+    takeover_on_car(&b.t, &b.car, b.now);
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_LOW_CONFIDENCE));
+    b.car.driver = DRIVER_NONE;
+    b.pilot.confidence_pct = 90;
+    b.step(20);                                         // given back in front of an obstacle: the autopilot brakes
     b.step();
     CHECK(b.waits_for_the_button());
     b.press();

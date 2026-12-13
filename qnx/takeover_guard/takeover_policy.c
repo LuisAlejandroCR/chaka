@@ -9,15 +9,9 @@
 
 static takeover_verdict_t answer(takeover_decision_t d, takeover_reason_t why) { return (takeover_verdict_t){d, why}; }
 
-// From here on the car has to be heard without a GIVE_BACK first: one it was already repeating is not a press.
-static void driver_takes(takeover_policy_t *t) {
-    t->driver_has_control = true;
-    t->give_back_spent = true;
-}
-
 void takeover_init(takeover_policy_t *t) {
     memset(t, 0, sizeof *t);
-    driver_takes(t);
+    t->driver_has_control = true;
     t->refused = answer(TAKEOVER_DRIVER, REASON_CAR_SILENT);
 }
 
@@ -93,7 +87,7 @@ bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now
     t->last_car = *car;
     // Latched here and not in the car: a car that restarts says NONE, and that must not give the control back.
     if (car->driver == DRIVER_TAKE) {
-        driver_takes(t);
+        t->driver_has_control = true;
         t->refused = answer(TAKEOVER_DRIVER, REASON_DRIVER_TOOK);
     }
     const bool pressed = car->driver == DRIVER_GIVE_BACK && !t->give_back_spent;
@@ -108,7 +102,7 @@ bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now
 
 takeover_verdict_t takeover_decide(takeover_policy_t *t, uint64_t now_ms) {
     const takeover_verdict_t v = judge(t, now_ms);
-    if (v.decision == TAKEOVER_DRIVER && !t->driver_has_control) driver_takes(t);
+    if (v.decision == TAKEOVER_DRIVER) t->driver_has_control = true;
     if (v.reason != REASON_PATH_CLEAR && v.reason != REASON_DRIVER_TOOK) {
         t->settling = false;
         t->refused = v;
