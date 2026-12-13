@@ -1,6 +1,6 @@
 // viewer.js: the viewer. It draws the state and moves the replay, event by event; it waits at every press of the driver button,
 // because that is the rule it tells. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
-// reads. What each state says is in state.js, the picture in scene.js, and the table with its two files in panel.js.
+// reads; anywhere else it replays the run that was recorded there, data/real-run.json. What each state says is in state.js, the picture in scene.js, and the table with its two files in panel.js.
 import { addEvents, newRecording, toRun } from "./data.js";
 import { createPanel } from "./panel.js";
 import { buildScene, el } from "./scene.js";
@@ -10,7 +10,8 @@ const $ = (id) => document.getElementById(id);
 const STEP_PAUSE = 4200;  // reading pace of the page, nothing measured
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const params = new URLSearchParams(location.search);
-const live = params.get("mode") === "live", here = ["localhost", "127.0.0.1"].includes(location.hostname);
+const mode = params.get("mode") === "live" ? "live" : "demo";
+const watching = mode === "live" && ["localhost", "127.0.0.1"].includes(location.hostname);
 
 const getJson = async (path, options) => {
   const r = await fetch(path, { cache: "no-cache", ...options });
@@ -79,7 +80,7 @@ function render(say = true) {
 function go(to) {
   if (!all[to]) return;
   at = to;
-  history.replaceState(null, "", `?mode=demo&step=${at + 1}`);
+  history.replaceState(null, "", `?mode=${mode}&step=${at + 1}`);
   render();
   plan();
 }
@@ -137,6 +138,8 @@ function startReplay() {
   calm.addEventListener("change", () => { if (calm.matches) stop(); });
   render(false);
   plan();
+  $("elsewhere").hidden = mode !== "live";
+  $("show").hidden = false;
 }
 
 // ---- live, on the computer that runs QNX ----
@@ -173,17 +176,14 @@ async function watch() {
   }
 }
 
-if (live) {
-  $("show").hidden = true;  // until there is an answer: what the HTML carries is the demo
+if (mode === "live") {
+  $("show").hidden = true;  // until there is something to show: what the HTML carries is the demo
   $("demo-link").removeAttribute("aria-current");
   $("live-link").setAttribute("aria-current", "page");
 }
-if (live && !here) $("away").hidden = false;
+drawScene = buildScene($("frame"), await getJson("data/scene.json"));
+if (watching) watch();
 else {
-  drawScene = buildScene($("frame"), await getJson("data/scene.json"));
-  if (live) watch();
-  else {
-    run = await getJson("data/run.json");
-    startReplay();
-  }
+  run = await getJson(mode === "live" ? "data/real-run.json" : "data/run.json");
+  startReplay();
 }

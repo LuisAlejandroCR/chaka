@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """check_page.py: the pages in a real browser: the landing and every step of the viewer at every width, keyboard, reduced
-motion, the wait for the button, a changed line of the record, the two files of the data, and the live view with a made-up QNX. Starts and stops its own
-server.
+motion, the wait for the button, a changed line of the record, the two files of the data, the run recorded from the real QNX,
+and the live view with a made-up one. Starts and stops its own server.
 Run: python web/test/check_page.py [folder for screenshots]   Needs Playwright with Chromium, Firefox and WebKit.
 """
 import csv
@@ -16,7 +16,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER, URL = os.path.join(HERE, "..", "live_server.py"), "http://127.0.0.1:8021/"
 VIEWER, LIVE = URL + "viewer?mode=demo", URL + "viewer?mode=live"
-RUN = json.load(open(os.path.join(HERE, "..", "site", "data", "run.json"), encoding="utf-8"))
+RUN, REAL = (json.load(open(os.path.join(HERE, "..", "site", "data", name), encoding="utf-8")) for name in ("run.json", "real-run.json"))
 STEPS = [s for c in RUN["cases"] for s in c["steps"]]
 TOTAL = len(STEPS)
 FAULT = next(i for i, s in enumerate(STEPS, 1) if s["reason"] == "sensors disagree")
@@ -147,8 +147,8 @@ def story(browser):
         page.click(f".links a:text-is('{link}')")
         check(page.evaluate("document.querySelector(location.hash).getBoundingClientRect().top") >= 64, f"landing: {link} stops under the bar")
     links = page.eval_on_selector_all("main a, .top .pill", "(all) => all.map((a) => [a.textContent, a.getAttribute('href')])")
-    want = {"Open viewer": "demo", "Try demo": "demo", "Connect live ESP32": "live", "Enter demo": "demo", "Connect ESP32": "live"}
-    check(dict(map(tuple, links)) == {text: f"/viewer?mode={mode}" for text, mode in want.items()}, "landing: every button goes to its mode", links)
+    want = {"Open viewer": "demo", "Try demo": "demo", "See the real run": "live", "Enter demo": "demo"}
+    check(dict(map(tuple, links)) == {text: f"/viewer?mode={mode}" for text, mode in want.items()} and len(links) == 5, "landing: every button goes to its mode", links)
     page.context.close()
 
     page = open_page(browser, (1440, 900), errors, URL)
@@ -397,7 +397,7 @@ def behavior(browser):
 
 
 def address(browser):
-    """step= and mode= in the address. chaka.test is this computer under another name, as the public page is."""
+    """step= and mode= in the address."""
     errors = []
     page = open_page(browser, (1280, 800), errors)
     count = lambda: page.inner_text("#count")
@@ -418,15 +418,6 @@ def address(browser):
     page.wait_for_selector("#cases button")
     check(page.get_attribute("#demo-link", "aria-current") == "page", "without a mode it is the demo")
 
-    for size in ((256, 500), (375, 812), (1440, 900)):
-        page.set_viewport_size(dict(zip(("width", "height"), size)))
-        page.goto(LIVE.replace("127.0.0.1", "chaka.test"))
-        expect(page.locator("#away")).to_be_visible()
-        shown = page.inner_text("main")
-        check(not any(w in shown for w in ("AUTO", "STOP", "DRIVER", "UNSURE", "mm")) and page.get_attribute("#live-link", "aria-current") == "page"
-              and page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"live in public, {size[0]}: no reading, only where it works", shown)
-    page.click("#away a")
-    check(page.url.endswith("/viewer?mode=demo"), "and a way back to the demo")
     page.context.close()
 
     page = browser.new_context(reduced_motion="reduce").new_page()
@@ -438,8 +429,52 @@ def address(browser):
         page.wait_for_selector("#cases button")
         check(page.inner_text("#word") == "UNSURE" and page.evaluate(MEASURE) == [], f"the other word of a fault fits too, {size[0]}", page.evaluate(MEASURE))
     page.context.close()
-    errors = [e for e in errors if "chaka.test" not in e]
     check(not errors, "no errors in the console", errors)
+
+
+def real_run(browser, shots):
+    """Live in public: the run that was recorded from the real QNX. chaka.test is this computer under another name."""
+    errors, public = [], LIVE.replace("127.0.0.1", "chaka.test")
+    steps = [s for c in REAL["cases"] for s in c["steps"]]
+    page = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce").new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    for size in ((256, 500), (375, 812), (768, 1024), (800, 691), (1024, 768), (1440, 900)):
+        page.set_viewport_size(dict(zip(("width", "height"), size)))
+        page.goto(public)
+        page.wait_for_selector("#cases button")
+        bad, words = [], []
+        for i in range(len(steps)):
+            bad += [f"step {i + 1}: {b}" for b in page.evaluate(MEASURE)]
+            if size in ONE_SCREEN and page.evaluate("document.documentElement.scrollHeight > innerHeight"):
+                bad.append(f"step {i + 1}: more than one screen")
+            words.append(page.inner_text("#word"))
+            if shots and size[0] in (375, 1440) and i in (0, 4, 18):
+                page.screenshot(path=os.path.join(shots, f"real-{size[0]}-{i + 1}.png"))
+            if i < len(steps) - 1:
+                page.click("#next")
+        want = [s["decision"] if s["decision"] and "wifi" not in s["lost"] else "UNSURE" for s in steps]
+        check(not bad and words == want, f"real run {size[0]}x{size[1]}, {len(steps)} steps", bad[:4] or words)
+    page.goto(public)
+    page.wait_for_selector("#cases button")
+    shown = page.inner_text("main")
+    check(page.inner_text("#source") == REAL["source"]["label"] and "On the computer that runs QNX, this tab reads it live." in shown and "Simulated replay" not in shown
+          and page.get_attribute("#live-link", "aria-current") == "page", "real run: it says what was real, what was typed, and where it is live", shown)
+    page.click(".data summary")
+    (as_csv, table), (as_json, text) = download(page, "csv"), download(page, "json")
+    rows_of = list(csv.DictReader(table.splitlines()))
+    check([t.count(REAL["date"]) for t in (page.inner_text("body"), table, text)] == [1, 1, 1] and rows_of[0]["date"] == REAL["date"] == json.loads(text)["date"],
+          "real run: the date is there once, in the header and in both files", page.text_content(".data summary"))
+    check((as_csv, as_json) == ("chaka-recorded.csv", "chaka-recorded.json") and json.loads(text)["cases"] == REAL["cases"] and len(rows(page)) == len(rows_of) == len(steps),
+          "real run: the table and both files have every step as it was recorded")
+    check(not TIME.search((table + text + page.inner_text("main")).replace(REAL["date"], "")), "real run: no times, in the page or in the files")
+    page.click("#next")
+    check(page.url == public + "&step=2", "real run: the address follows the step", page.url)
+    page.reload()
+    page.wait_for_selector("#cases button")
+    check("step 2 of 3" in page.inner_text("#count") and page.inner_text("#word") == "STOP", "real run: and opens it again")
+    page.context.close()
+    check(not errors, "real run: no errors in the console", errors)
 
 
 def live(browser):
@@ -489,6 +524,7 @@ def main():
                 browser.close()
             browser = p.chromium.launch(args=["--host-resolver-rules=MAP chaka.test 127.0.0.1"])
             address(browser)
+            real_run(browser, shots)
             browser.close()
         finally:
             server.kill()
