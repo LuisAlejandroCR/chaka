@@ -1,16 +1,21 @@
-// viewer.js: the viewer. It draws the state and moves the replay, event by event; it waits at every press of the driver button,
-// because that is the rule it tells. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
-// reads. What each state says is in state.js, the picture in scene.js, and the table with its two files in panel.js.
+// viewer.js: the viewer. It draws the state and moves the replay, event by event; at every press of the driver button it gives
+// the person time to be the driver, because that is the rule it tells, and then goes on. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
+// reads; anywhere else it replays the run that was recorded there, data/real-run.json. The parts of the path that can fail are
+// buttons of the replay, as the cards are. What each state says is in state.js, the picture in scene.js, and the table with its two files in panel.js.
 import { addEvents, newRecording, toRun } from "./data.js";
 import { createPanel } from "./panel.js";
 import { buildScene, el } from "./scene.js";
 import { allSteps, buttonAt, readState } from "./state.js";
 
 const $ = (id) => document.getElementById(id);
-const STEP_PAUSE = 4200;  // reading pace of the page, nothing measured
+const BREAKS = { can: "can", bridge: "wifi", qnx: "qnx" };  // the case where each part of the path fails
+// The reading pace of the page, nothing measured: a step, a press that the person can do first, and the clear road that opens
+// a case, which is short because it looks the same in all of them.
+const STEP_PAUSE = 4200, PRESS_PAUSE = 8000, OPENING = 600;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const params = new URLSearchParams(location.search);
-const live = params.get("mode") === "live", here = ["localhost", "127.0.0.1"].includes(location.hostname);
+const mode = params.get("mode") === "live" ? "live" : "demo";
+const watching = mode === "live" && ["localhost", "127.0.0.1"].includes(location.hostname);
 
 const getJson = async (path, options) => {
   const r = await fetch(path, { cache: "no-cache", ...options });
@@ -52,7 +57,7 @@ function draw(step) {
 
 // ---- the replay ----
 
-let run, all, at = 0, timer = 0, playing = false;
+let run, all, at = 0, timer = 0, playing = false, opening = false;  // opening: it came to the start of a case, and not with the page
 const isLast = () => at === all.length - 1;
 
 function render(say = true) {
@@ -79,21 +84,29 @@ function render(say = true) {
 function go(to) {
   if (!all[to]) return;
   at = to;
-  history.replaceState(null, "", `?mode=demo&step=${at + 1}`);
+  opening = all[to].s === 0;
+  history.replaceState(null, "", `?mode=${mode}&step=${at + 1}`);
   render();
   plan();
 }
 
-// While it plays, the next step comes by itself, unless it is a press: a person has to do that one.
+// While it plays, the next step comes by itself.
 function plan() {
   clearTimeout(timer);
   if (isLast()) playing = false;
-  if (playing && !all[at + 1].step.press) timer = setTimeout(go, STEP_PAUSE, at + 1);
+  if (playing) timer = setTimeout(go, opening ? OPENING : all[at + 1].step.press ? PRESS_PAUSE : STEP_PAUSE, at + 1);
   $("play").classList.toggle("on", playing);
   setText($("play-label"), playing ? "Pause" : isLast() ? "Play again" : "Play");
 }
 
 function stop() { playing = false; plan(); }
+
+/** Plays the case i from its clear road, where the person can see it: on a phone the picture and the card are above the buttons. */
+function play(i) {
+  playing = true;
+  go(all.findIndex((e) => e.c === i));
+  if ($("what").getBoundingClientRect().top < 0 || $("word").getBoundingClientRect().bottom > innerHeight) $("show").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
+}
 
 function startReplay() {
   all = allSteps(run);
@@ -107,19 +120,26 @@ function startReplay() {
     icon.append(el("use", { href: `#i-${c.id}` }));
     b.append(icon, c.title);
     b.dataset.tone = c.steps.map((s) => readState(s).tone).find((t) => t !== "auto");
-    b.addEventListener("click", () => go(all.findIndex((e) => e.c === i)));
+    b.addEventListener("click", () => play(i));
     return b;
   }));
+  for (const li of $("chain").children) {
+    const i = run.cases.findIndex((c) => c.id === BREAKS[li.dataset.node]);
+    if (i < 0) continue;  // the car is not a link: it is who waits for the answer
+    const b = Object.assign(document.createElement("button"), { type: "button" });
+    b.setAttribute("aria-label", `${li.textContent}: play ${run.cases[i].title}`);
+    b.append(...li.childNodes);
+    b.addEventListener("click", () => play(i));
+    li.append(b);
+    $("break").hidden = false;
+  }
   const move = (by) => { stop(); go(at + by); };
   $("back").addEventListener("click", () => move(-1));
   $("next").addEventListener("click", () => move(1));
   $("play").addEventListener("click", () => {
     if (playing) return stop();
     playing = true;
-    if (isLast()) return go(0);
-    if (all[at + 1].step.press) $("press").focus();
-    else if (all[at].s > 0) return go(at + 1);
-    plan();
+    go(isLast() ? 0 : at + 1);
   });
   $("press").addEventListener("click", () => {
     const b = buttonAt(all[at].step, all[at + 1]?.step);
@@ -137,6 +157,8 @@ function startReplay() {
   calm.addEventListener("change", () => { if (calm.matches) stop(); });
   render(false);
   plan();
+  $("elsewhere").hidden = mode !== "live";
+  $("show").hidden = false;
 }
 
 // ---- live, on the computer that runs QNX ----
@@ -173,17 +195,14 @@ async function watch() {
   }
 }
 
-if (live) {
-  $("show").hidden = true;  // until there is an answer: what the HTML carries is the demo
+if (mode === "live") {
+  $("show").hidden = true;  // until there is something to show: what the HTML carries is the demo
   $("demo-link").removeAttribute("aria-current");
   $("live-link").setAttribute("aria-current", "page");
 }
-if (live && !here) $("away").hidden = false;
+drawScene = buildScene($("frame"), await getJson("data/scene.json"));
+if (watching) watch();
 else {
-  drawScene = buildScene($("frame"), await getJson("data/scene.json"));
-  if (live) watch();
-  else {
-    run = await getJson("data/run.json");
-    startReplay();
-  }
+  run = await getJson(mode === "live" ? "data/real-run.json" : "data/run.json");
+  startReplay();
 }

@@ -6,15 +6,16 @@ import { test } from "node:test";
 import { FAULT, NO_ANSWER, allSteps, buttonAt, readState, recordLine } from "../site/js/state.js";
 
 const read = (path) => readFileSync(new URL(`../site/${path}`, import.meta.url), "utf8");
-const text = read("data/run.json"), run = JSON.parse(text), landing = read("index.html"), viewer = read("viewer.html");
+const text = read("data/run.json"), run = JSON.parse(text), realText = read("data/real-run.json"), real = JSON.parse(realText);
+const landing = read("index.html"), viewer = read("viewer.html");
 const ok = { scene: "clear", decision: "AUTO", reason: "path clear", laser: 900, sound: 900, lost: [] };
 
 test("every case starts driving and ends driving", () => {
-  for (const c of run.cases) for (const s of [c.steps[0], c.steps.at(-1)]) assert.equal(readState(s).word, "AUTO", c.id);
+  for (const c of [...run.cases, ...real.cases]) for (const s of [c.steps[0], c.steps.at(-1)]) assert.equal(readState(s).word, "AUTO", c.id);
 });
 
 test("after DRIVER, AUTO only comes back with a press; after STOP it needs none; after a fault, DRIVER first", () => {
-  for (const c of run.cases) c.steps.slice(1).forEach((step, i) => {
+  for (const c of [...run.cases, ...real.cases]) c.steps.slice(1).forEach((step, i) => {
     const before = readState(c.steps[i]), now = readState(step);
     if (now.word !== "AUTO") return;
     assert.equal(before.fault, false, `${c.id}: a press during a fault does not count`);
@@ -29,6 +30,12 @@ test("without a fresh answer it says so, whatever the line says", () => {
   assert.deepEqual(said({ ...ok, lost: ["qnx"] }), [NO_ANSWER.word, NO_ANSWER.tone, "QNX lost"]);
   assert.deepEqual(said({ ...ok, decision: "PROCEED" }), [NO_ANSWER.word, NO_ANSWER.tone, "The guard is not answering"]);
   assert.deepEqual(said({}), [NO_ANSWER.word, NO_ANSWER.tone, "The guard is not answering"]);
+});
+
+test("a guard that is gone is marked on the path as a lost link is", () => {
+  const tags = (more) => readState({ ...ok, ...more }).tags;
+  assert.deepEqual([tags({ decision: null }), tags({ decision: null, waiting: true }), tags({})], [{ qnx: "no answer" }, {}, {}]);
+  assert.deepEqual([tags({ lost: ["wifi"] }), tags({ lost: ["qnx"] }), tags({ lost: ["can"] })], [{ bridge: "no Wi-Fi" }, { qnx: "lost" }, { can: "silent" }]);
 });
 
 test("before the first answer the person is at the wheel and nothing is a fault; an answer is never hidden by it", () => {
@@ -83,7 +90,7 @@ test("the picture has a place for everything that a line can name, and nothing s
   const scene = JSON.parse(read("data/scene.json")), files = [scene.table, scene.desk, scene.car.src, scene.road.tile, ...Object.values(scene.props).map((p) => p.src)];
   for (const file of files) assert.ok(existsSync(new URL(`../site/${file}`, import.meta.url)), file);
   assert.equal(scene.screen.length, 4);
-  for (const { scene: name, decision } of run.cases.flatMap((c) => c.steps)) {
+  for (const { scene: name, decision } of [...run.cases, ...real.cases].flatMap((c) => c.steps)) {
     assert.ok(name in scene.laser.to && name in scene.sound.to, name);
     if (decision === "AUTO") assert.equal(name in scene.props, false, "the road runs: it would go through it");
   }
@@ -104,10 +111,21 @@ test("the button is ready only where the record has a press", () => {
 });
 
 test("nothing published carries a time", () => {
-  for (const s of run.cases.flatMap((c) => c.steps))
-    assert.deepEqual(Object.keys(s).filter((k) => !["what", "press", "scene", "decision", "reason", "laser", "sound", "lost"].includes(k)), []);
+  for (const s of [...run.cases, ...real.cases].flatMap((c) => c.steps))
+    assert.deepEqual(Object.keys(s).filter((k) => !["what", "press", "scene", "decision", "reason", "laser", "sound", "confidence", "lost"].includes(k)), []);
   const files = ["index.html", "viewer.html", "404.html", "js/state.js", "js/scene.js", "js/viewer.js", "js/landing.js", "js/player.js", "js/panel.js", "data/hardware.json"];
-  for (const page of [text, ...files.map(read)]) assert.doesNotMatch(page, /\d\s*(ms|milliseconds?|seconds?|s)\b|\d\d:\d\d|latency/i);
+  for (const page of [text, realText, ...files.map(read)]) assert.doesNotMatch(page, /\d\s*(ms|milliseconds?|seconds?|s)\b|\d\d:\d\d|latency/i);
+});
+
+test("the real run says what was real and what was typed, has its date once, and only words that the guard of QNX can say", () => {
+  assert.deepEqual([real.source, real.date], [{ kind: "recorded", label: "Recorded on the real boards and QNX, distances typed by hand" }, "2026-12-13"]);
+  assert.equal(realText.split(real.date).length, 2);
+  assert.deepEqual([real.stop_mm, real.range_mm, real.cases.map((c) => c.id)], [run.stop_mm, run.range_mm, run.cases.map((c) => c.id)]);
+  const policy = readFileSync(new URL("../../qnx/takeover_guard/takeover_policy.c", import.meta.url), "utf8");
+  for (const s of real.cases.flatMap((c) => c.steps)) {
+    if (s.decision === null) { assert.equal(s.reason, null); continue; }
+    assert.ok(policy.includes(`"${s.decision}"`) && policy.includes(`"${s.reason}"`), s.reason);
+  }
 });
 
 test("a simulated run says so, and the viewer is right before the script runs", () => {
