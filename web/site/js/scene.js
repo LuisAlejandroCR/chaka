@@ -1,5 +1,10 @@
-// scene.js: draws the picture of the car: what stands on the table, the two beams, the line to the card, the mark of
-// a lost Wi-Fi and the icon on the small screen. Where each thing goes is in data/scene.json. Both pages use it; what a state says is in state.js.
+// scene.js: the picture of the car: what stands on the table, the two beams, the line to the card, the mark of a lost Wi-Fi, the
+// small screen (screen.js) and the cardboard that runs under the car (road.js). Where each thing goes is in data/scene.json. Both
+// pages use it; what a state says is in state.js.
+import { quadTransform } from "./quad.js";
+import { createRoad } from "./road.js";
+import { createScreen } from "./screen.js";
+
 const SVG = "http://www.w3.org/2000/svg";
 
 const ICONS = {
@@ -16,6 +21,48 @@ const put = (e, attributes) => {
   return e;
 };
 export const el = (name, attributes) => put(document.createElementNS(SVG, name), attributes);
+
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const deep = matchMedia("(-webkit-transform-3d)").matches;  // without perspective, the picture stays whole and the screen shows an icon
+const MOTION = { auto: "drive", stop: "brake" };  // the road runs in AUTO and in nothing else: every other state settles
+
+const box = (className, ...inside) => {
+  const e = Object.assign(document.createElement("div"), { className });
+  e.append(...inside);
+  return e;
+};
+
+/** The small screen on its four corners: an icon until its clips are here, and then what the board shows, with the same words. */
+function buildScreen({ size: [w, h], screen: corners }) {
+  const [a, b, , d] = corners, icon = el("svg", { class: "screen", viewBox: `0 0 ${w} ${h}` });
+  const g = el("g", { transform: `matrix(${[b[0] - a[0], b[1] - a[1], d[0] - a[0], d[1] - a[1]].map((n) => n / 100).join(" ")} ${a.join(" ")})` });
+  g.append(el("rect", { width: 100, height: 100 }), ...Object.entries(ICONS).map(([tone, path]) => el("path", { d: path, "data-icon": tone })));
+  icon.append(g);
+  if (!deep) return { layers: [icon], show() {} };
+  const canvas = Object.assign(document.createElement("canvas"), { className: "device", width: 220, height: 240 });
+  canvas.style.transform = quadTransform(220, 240, corners);
+  const { show, setStill } = createScreen(canvas, { still: calm.matches });
+  calm.addEventListener("change", () => setStill(calm.matches));
+  return { layers: [canvas, icon], show };
+}
+
+const load = async (src) => {
+  const img = Object.assign(new Image(), { src, alt: "" });
+  await img.decode();
+  return img;
+};
+
+/** The same picture in parts: the desk, the road, the car and what stands in its way. @returns the road, when they are all here. */
+async function takeApart(table, scene, props, rider, follow) {
+  const [desk, car] = await Promise.all([scene.desk, scene.car.src, scene.road.tile].map(load));
+  const [x, y, w, h] = scene.car.box, under = box("ride", car), road = box("road");
+  Object.assign(car.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+  table.src = desk.src;
+  table.after(box("world", road, under, ...props));
+  const made = createRoad({ road, riders: [under, rider], data: scene.road, follow, still: calm.matches });
+  calm.addEventListener("change", () => made.setStill(calm.matches));
+  return made;
+}
 
 let frames = 0;
 
@@ -41,31 +88,48 @@ export function buildScene(frame, scene) {
   leader.append(el("polyline", { points: scene.leader.join(" ") }), el("circle", { cx: dx, cy: dy, r: 8 }));
   const lost = el("path", { class: "lost off", d: LOST, transform: `translate(${scene.lost}) scale(4.5) translate(-12 -12)` });
   svg.append(sound, laser, leader, lost);
-  if (scene.screen) {
-    const [a, b, c] = scene.screen;
-    const m = [(b[0] - a[0]) / 100, (b[1] - a[1]) / 100, (c[0] - a[0]) / 100, (c[1] - a[1]) / 100, a[0], a[1]];
-    const g = el("g", { class: "screen", transform: `matrix(${m.join(" ")})` });
-    g.append(el("rect", { width: 100, height: 100 }), ...Object.entries(ICONS).map(([tone, d]) => el("path", { d, "data-icon": tone })));
-    svg.append(g);
-  }
-  frame.append(...props, svg);
-  // The only place where a state reaches the picture: the road and the clips of the small screen are told here too.
-  return (state, name) => {
+  const screen = scene.screen && buildScreen(scene), rider = box("ride", ...(screen?.layers ?? []));
+  frame.append(...props, svg, box("world", rider));
+  // .world is in pixels of the picture, as the road and the screen are, and one scale puts it on the frame.
+  new ResizeObserver(() => frame.style.setProperty("--fit", frame.clientWidth / w)).observe(frame);
+
+  let state, name, road;
+  const beams = (place) => {
+    drawBeam(laser, scene.laser, state.laser, name, scene.reach, place);
+    drawBeam(sound, scene.sound, state.sound, name, scene.reach, place);
+  };
+  if (deep && scene.road) takeApart(table, scene, props, rider, (place) => beams(place)).then((made) => {
+    road = made;
+    for (const p of props) if (p.classList.contains("on")) road.arrive(p, scene.props[p.dataset.prop].foot);
+    if (state) road.set(MOTION[state.tone] ?? "settle");
+  }, () => {});  // a part is missing: the whole picture stays
+
+  // The only place where a state reaches the picture, so the card, the small screen and the road always say the same.
+  return (now, where) => {
+    [state, name] = [now, where];
     lost.classList.toggle("off", !state.lost.includes("wifi"));
-    for (const p of props) p.classList.toggle("on", p.dataset.prop === name);
-    drawBeam(laser, scene.laser, state.laser, name, scene.reach);
-    drawBeam(sound, scene.sound, state.sound, name, scene.reach);
+    screen?.show(state);
+    beams();
+    for (const p of props) {
+      const on = p.dataset.prop === name;
+      if (on === p.classList.contains("on")) continue;
+      p.classList.toggle("on", on);
+      if (on) road?.arrive(p, scene.props[name].foot);
+      else road?.leave(p);
+    }
+    road?.set(MOTION[state.tone] ?? "settle");
   };
 }
 
 // Each beam is as long as its reading, and where something stands it ends there. The oval is the echo: no bounce, no oval.
-function drawBeam(g, { from: [fx, fy], to }, mm, name, reach) {
-  const end = to[name];
+// place: while what stands there still comes with the road, where a point of it is now.
+function drawBeam(g, { from: [fx, fy], to }, mm, name, reach, place = (p) => p) {
+  const end = to[name], [ex, ey] = end.echo ? place(end.at) : end.at;
   g.classList.toggle("off", mm === null);
   g.classList.toggle("echo", Boolean(end.echo) && mm !== null);
   if (mm === null) return;
   const k = Math.max(.12, Math.min(mm / end.mm, end.echo ? 1 : reach / end.mm));
-  const dx = (end.at[0] - fx) * k, dy = (end.at[1] - fy) * k, x = fx + dx, y = fy + dy;
+  const dx = (ex - fx) * k, dy = (ey - fy) * k, x = fx + dx, y = fy + dy;
   for (const line of g.querySelectorAll("line")) put(line, { x1: fx, y1: fy, x2: x, y2: y });
   if (!end.r) return;
   const r = end.r * k, d = Math.hypot(dx, dy), ox = dy / d * r, oy = dx / d * r;

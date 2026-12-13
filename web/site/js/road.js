@@ -82,7 +82,8 @@ function slices({ size: [w, h], fade: [from, to], length, tile }, matrix) {
   return { canvas, draw };
 }
 
-export function createRoad({ road, riders, data, still = false }) {
+/** `follow` hears where a point of the obstacle is, at every frame while it comes. */
+export function createRoad({ road, riders, data, follow, still = false }) {
   const [w, h] = data.size, matrix = homography(w, h, data.quad), px = (n) => `${n}px`;
   const back = inverse(matrix), plane = document.createElement("div"), strip = document.createElement("div");
   Object.assign(road.style, { position: "absolute", inset: "0", overflow: "hidden", pointerEvents: "none",
@@ -124,7 +125,8 @@ export function createRoad({ road, riders, data, still = false }) {
     nods = riders.map((r) => r.animate({ transform: NODS[mode][0], easing: "ease-in-out" }, { duration: NODS[mode][1], composite: "add" }));
   }
   function stand(gap) {
-    const [x, y, size] = approach(matrix, back, guest.foot, gap);
+    const [x, y, size] = approach(matrix, back, guest.foot, gap), [fx, fy] = guest.foot;
+    follow?.(([px, py]) => [fx + x + (px - fx) * size, fy + y + (py - fy) * size]);
     guest.element.style.transform = gap > .01 ? `translate(${x}px,${y}px) scale(${size})` : "";
   }
   function go(next, hold = 0) {
@@ -179,10 +181,10 @@ export function createRoad({ road, riders, data, still = false }) {
   function arrive(element, foot = [element.offsetLeft + element.offsetWidth * .4, element.offsetTop + element.offsetHeight * .55]) {
     guest = { element, foot };
     element.style.transformOrigin = `${foot[0] - element.offsetLeft}px ${foot[1] - element.offsetTop}px`;
+    if (!still) element.animate({ opacity: [0, 1] }, 200);
     if (still || !drive.speed) { mode = "brake"; return; }
     go("brake", LEAD * drive.speed / SPEED);
     stand(drive.gap);
-    element.animate({ opacity: [0, 1] }, 200);
   }
   /** Someone takes it away. The promise ends when it is gone: the page hides it with the same call, without a transition. */
   function leave(element) {

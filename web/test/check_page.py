@@ -34,6 +34,8 @@ MEASURE = """() => {
   const card = box(document.querySelector('.card')), stage = document.querySelector('.stage');
   for (const s of ['.word', '.cause', '.press', '.hint']) { const r = document.createRange(); r.selectNodeContents(document.querySelector(s));
     const b = r.getBoundingClientRect(); if (b.right > card.right || b.bottom > card.bottom) bad.push(s + ' out of the card'); }
+  for (const d of document.querySelectorAll('.device')) for (const s of ['word', 'cause'])
+    if (d.dataset[s] !== document.getElementById(s).textContent) bad.push('the small screen says ' + d.dataset[s]);
   if (getComputedStyle(stage).display !== 'contents' && card.top < box(stage).top) bad.push('card out of the stage');
   return bad; }"""
 
@@ -122,6 +124,8 @@ def story(browser):
     said, pressed = page.locator("#said"), page.locator(".state[aria-pressed=true] b")
     expect(said).to_contain_text("STOP")
     page.wait_for_timeout(6000)
+    small = page.eval_on_selector_all(".device", "(all) => all.map((d) => d.dataset.word + ': ' + d.dataset.cause + ' ' + d.dataset.clip)")
+    check(small == ["DRIVER: The sensors disagree home_loop", "STOP: Obstacle ahead stop_loop"], "landing: the two small screens say what is beside them", small)
     check(pressed.inner_text() == "STOP" and page.evaluate("document.getAnimations().length") == 0, "landing: with reduced motion the player waits")
     for i, (word, line) in enumerate((("STOP", "QNX 8.0 · STOP · obstacle ahead · 200 mm / 210 mm"), ("DRIVER", "QNX 8.0 · DRIVER · sensors disagree · 900 mm / 200 mm"),
                                       ("UNSURE", "No answer from QNX · Wi-Fi lost"))):
@@ -165,6 +169,66 @@ def story(browser):
           "landing without JavaScript: the picture, the three rules and the links", page.evaluate(LANDING))
     page.context.close()
     check(not errors, "landing: no errors in the console", errors)
+
+
+# What moves: the word and the cause of the card and of the small screen, what shows on it, and the road.
+PICTURE = """() => {
+  const $ = (s) => document.querySelector(s), d = $('#show .device'), seen = (e) => Boolean(e) && getComputedStyle(e).opacity === '1';
+  const block = $('[data-prop=block]'), line = $('#show .laser .core'), r = line.ownerSVGElement.getBoundingClientRect(), b = block.getBoundingClientRect();
+  return { card: [$('#word').textContent, $('#cause').textContent], small: d && [d.dataset.word, d.dataset.cause], clip: seen(d) ? d.dataset.clip : null,
+    icon: seen($('#show .screen')) && [...document.querySelectorAll('#show .screen path')].filter(seen).map((p) => p.dataset.icon).join(), table: $('#table').src.split('/').pop(),
+    road: $('.road')?.dataset.motion, block: seen(block), away: new DOMMatrix(getComputedStyle(block).transform).m41,
+    touches: Math.abs(r.left + line.getAttribute('x2') * r.width / 2000 - b.left - b.width * .09) < 3 }; }"""
+
+
+def picture(browser):
+    """The small screen, the road and the card say the same; without depth or without files the page stays as it was."""
+    errors = []
+    page = open_page(browser, (1440, 900), errors, VIEWER + "&step=1")
+    page.wait_for_selector(".road[data-motion=moving]")
+    page.wait_for_selector(".device[data-clip=auto_loop]")
+    page.wait_for_timeout(1500)  # the road at its full speed
+    coming = []
+    for i, step in enumerate(STEPS):
+        if i:
+            page.click("#next")
+            at_once = page.evaluate(PICTURE)
+            if step["scene"] == "block":
+                coming.append((at_once["away"] > 20, at_once["touches"]))
+            ok = at_once["card"] == at_once["small"]
+            page.wait_for_function("({word}) => document.querySelector('.device').dataset.clip === word && (document.querySelector('.road').dataset.motion === 'moving') === (word === 'auto_loop')",
+                                   arg={"word": {"AUTO": "auto_loop", "STOP": "stop_loop", "DRIVER": "home_loop"}.get(page.inner_text("#word"), "unsure_loop")}, timeout=8000)
+            rest = page.evaluate(PICTURE)
+            check(ok and rest["card"] == rest["small"] and rest["block"] == (step["scene"] == "block") and (not rest["block"] or (rest["away"] == 0 and rest["touches"])),
+                  f"picture: step {i + 1}, {' / '.join(rest['card'])}: one word and one cause, and the road {rest['road']}", (at_once, rest))
+    check(coming and all(all(c) for c in coming), "picture: the obstacle comes with the road, and the beam ends on it all the way", coming)
+    page.context.close()
+    check(not errors, "picture: no errors in the console", errors)
+
+    for name, size in (("out of sight", (375, 500)), ("out of sight, reduced motion", (375, 500))):
+        page = open_page(browser, size, errors, VIEWER + "&step=1", reduced_motion="reduce" if "reduced" in name else "no-preference")
+        page.wait_for_selector(".device[data-clip=auto_loop]")
+        page.evaluate("scrollTo(0, 5000)")
+        page.wait_for_timeout(1500)
+        page.evaluate("document.querySelector('#cases button:nth-child(4)').click(); document.querySelector('#next').click()")
+        page.wait_for_timeout(1500)
+        clip = page.get_attribute(".device", "data-clip")
+        check(clip == "unsure_loop", f"picture: {name}, the small screen does not keep the old picture", clip)
+        page.context.close()
+
+    flat = "const m = matchMedia; matchMedia = (q) => q.includes('transform-3d') ? { matches: false } : m(q);"
+    for name, script, block in (("without depth", flat, None), ("without the clips", "", "**/*.clip"), ("without a part of the picture", "", "**/car.webp")):
+        page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+        page.add_init_script(script)
+        if block:
+            page.route(block, lambda r: r.fulfill(status=404))
+        page.goto(VIEWER + f"&step={FAULT}")
+        page.wait_for_timeout(2000)
+        got = page.evaluate(PICTURE)
+        want = {"without depth": (None, "driver", "table.webp", None), "without the clips": (None, "driver", "desk.webp", "still"),
+                "without a part of the picture": ("home_loop", False, "table.webp", None)}[name]
+        check((got["clip"], got["icon"], got["table"], got.get("road")) == want and got["card"] == ["DRIVER", "The sensors disagree"], f"picture: {name}, what was there stays", got)
+        page.context.close()
 
 
 def behavior(browser):
@@ -314,6 +378,8 @@ def main():
                     continue
                 landing(browser, name, shots if name == "chromium" else None)
                 every_step(browser, name, shots if name == "chromium" else None)
+                if name != "webkit":  # the one of Playwright has no depth here: there the picture stays whole
+                    picture(browser)
                 if name == "chromium":
                     story(browser)
                     behavior(browser)

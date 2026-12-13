@@ -58,8 +58,20 @@ test("the colours are in one place", () => {
   const base = read("base.css"), root = base.match(/:root \{[^}]*\}/)[0];
   for (const css of [base.replace(root, ""), read("viewer.css"), read("landing.css")])
     assert.doesNotMatch(css, /:[^;{}]*(#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|white|black)\b)/i);
+  for (const js of ["scene", "screen", "road", "player", "state", "data", "viewer", "landing"])
+    assert.doesNotMatch(read(`js/${js}.js`), /["'`](#(?!000["'`])[0-9a-f]{3,8}\b|rgba?\(|hsla?\()/i, js);
   const night = root.match(/--night: (#\w+)/)[1];
   for (const page of [landing, viewer]) assert.ok(page.includes(`name="theme-color" content="${night}"`));
+});
+
+test("the picture has a place for everything that a line can name, and nothing stands in the way in AUTO", () => {
+  const scene = JSON.parse(read("data/scene.json")), files = [scene.table, scene.desk, scene.car.src, scene.road.tile, ...Object.values(scene.props).map((p) => p.src)];
+  for (const file of files) assert.ok(existsSync(new URL(`../site/${file}`, import.meta.url)), file);
+  assert.equal(scene.screen.length, 4);
+  for (const { scene: name, decision } of run.cases.flatMap((c) => c.steps)) {
+    assert.ok(name in scene.laser.to && name in scene.sound.to, name);
+    if (decision === "AUTO") assert.equal(name in scene.props, false, "the road runs: it would go through it");
+  }
 });
 
 test("a missing reading is not a zero", () => {
