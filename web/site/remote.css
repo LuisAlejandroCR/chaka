@@ -130,6 +130,10 @@
   opacity: 0; visibility: hidden; transform: scale(0.9) translateY(10px); pointer-events: none;
   transition: opacity 280ms cubic-bezier(.22, 1, .36, 1), transform 280ms cubic-bezier(.22, 1, .36, 1), visibility 0s 280ms;
 }
+/* After shifting to D it goes by itself, slowly: first faint, then gone. With the throttle it goes at once. */
+.rc-screen .rc-shifter.is-hidden.is-fading {
+  transition: opacity 1000ms cubic-bezier(.3, .6, .5, 1), transform 1000ms ease-in, visibility 0s 1000ms;
+}
 .rc-shifter.is-refused { animation: rc-no 360ms; }
 @keyframes rc-no { 20%, 60% { transform: translateX(-9px); } 40%, 80% { transform: translateX(9px); } }
 .rc-shifter svg { width: 78px; height: 142px; display: block; filter: drop-shadow(0 12px 16px rgba(0, 0, 0, 0.78)); cursor: ns-resize; }
@@ -149,6 +153,9 @@
   color: var(--state); background: rgba(255, 255, 255, 0.05); border-color: rgb(var(--c) / 0.55); box-shadow: 0 0 12px rgb(var(--c) / 0.26);
 }
 .rc .rc-gear.is-suggested { color: #FCA5A5; border-color: rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.08); }
+/* In STOP the gear that gets the car out is the one to see, not the one that is engaged. */
+.rc .rc-gear.is-active.is-behind { color: #71717A; border-color: #33333B; background: transparent; box-shadow: none; }
+.rc-knob text.is-active.is-behind { fill: #63636E; }
 .rc-gear.is-suggested::after {
   content: ""; position: absolute; inset: -1px; border-radius: 8px; background: rgba(239, 68, 68, 0.15);
   box-shadow: 0 0 14px rgba(239, 68, 68, 0.45); animation: rc-in 1.2s ease-in-out infinite;
