@@ -170,7 +170,8 @@ decision_has '^decision: DRIVER$' || fail "guard alive" "it does not say DRIVER"
 start_bridge; hands_back "bridge back"
 say "gateway off"; check "gateway lost" "/dev/chaka/status: link down" status_has '^link: down$'
 decision_has '^decision: DRIVER$' && pass "gateway lost" "/dev/chaka/decision: DRIVER" || fail "gateway lost" "not DRIVER"
-say "gateway on"; hands_back "gateway back"
+say "gateway on"; expect "gateway back" DRIVER "$BUTTON"; stays "gateway back" "the link came back by itself, AUTO did not"
+hands_back "gateway back"
 
 echo "-- cat /dev/chaka/status"; qnx 'cat /dev/chaka/status'
 echo "-- guard log in QNX (last lines)"; qnx 'tail -8 /tmp/guard.log'

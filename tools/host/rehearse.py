@@ -356,6 +356,7 @@ class Rehearsal:
         self.box.link.power(True)
         self.wait(lambda: self.status("link: up"), 60)
         self.waits("box back")
+        self.stays("box back", "the link came back by itself, AUTO did not")
         self.press("given back")
 
         print("== the rule of the motors, in every second of the rehearsal")
