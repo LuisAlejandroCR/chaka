@@ -36,8 +36,8 @@ flowchart LR
 | `DRIVER` | The driver took the car, nobody answered the warning, or nobody is left to watch. The car slows down gently to a stop. `AUTO` returns only when the fault is gone **and** the driver presses the button. If nobody answered the warning, the first press only answers it, and the second one gives the car back |
 
 The order is the one of UN Regulation No. 157 for automated lane keeping: warn, keep driving, and stop gently if nobody
-answers. chaka follows that order; it is a toy car, and it is neither certified nor compliant. Nobody steers it by hand: to
-take over is to make it stop.
+answers. chaka follows that order; it is a toy car, and it is neither certified nor compliant. To take
+over is to make it stop, or to drive it [from a phone](#5-drive-it-from-a-phone).
 
 The person starts at the wheel: at power-on the box shows `DRIVER` and waits for QNX. If QNX was deciding and its answers stop, because
 the Wi-Fi or QNX is down, the car slows down to a stop by itself, still braking for what its own sensors see, and the box shows
@@ -52,6 +52,7 @@ Last run on 2026-12-12.
 | Bridge and guard in QNX 8.0, with simulated boards | Runs | `tools/qemu/run_takeover_test.sh` |
 | The two real boards, the CAN bus, Wi-Fi and QNX, with **typed distances** instead of sensors | Ran before `TAKEOVER` existed: 82 of 82 checks. **Pending** with it | `tools/host/rehearse.py` |
 | Laser and ultrasonic sensors, motors and the small car | **Pending**: the code builds, the parts have not arrived | — |
+| Driving by hand from a phone | Runs on the PC: the real firmware, and its page in Chromium and WebKit. **Pending** on the board, with motors and a real phone | `tools/host/check_remote_page.py` |
 | Web page and video | **Pending** | — |
 
 ## Where QNX is
@@ -124,6 +125,23 @@ motors have power they turn: wheels off the ground first.
 pip install pyserial
 python tools/host/rehearse.py        # from Windows or Linux; --stay leaves QNX running to go on by hand
 ```
+
+### 5. Drive it from a phone
+
+The car opens its own Wi-Fi, so this needs no router, no internet, no app and no QNX.
+
+1. On the serial port of the car, type `wifi`. It prints the network, its password and the address. The board makes the
+   password once, by itself.
+2. On the phone, join `chaka-remote` with that password. If the phone says that there is no internet, stay on it.
+3. Open `http://192.168.4.1` and turn the phone sideways.
+4. Hold the brake, move the lever to `D`, release the brake and press the throttle. `−` and `+` on the wheel change the top
+   speed: 40, 60 or 80 % of the power.
+
+Touching the wheel or a pedal takes the car from the autopilot, and `Give to autopilot` does the same as the button on the car.
+The brake always stops the car at once. It also stops if the phone is locked, leaves the page or loses the network; and for an
+obstacle while it goes forward, and then only `R` moves it. One phone drives and the others watch.
+
+To try the page with no board, run `python3 tools/host/fake_remote.py` in WSL2 and open `http://localhost:8090`.
 
 ## Hardware
 

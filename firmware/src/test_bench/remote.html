@@ -1,4 +1,394 @@
 <!doctype html>
-<!-- remote.html: the page to drive the car by hand, served by the car itself (remote.cpp). -->
+<!-- remote.html: the page that drives the car from a phone: wheel, pedals, gear lever and three speeds. The car serves it
+     (remote.cpp), so everything is in this file. It only sends what the fingers do (remote_link.h) and shows what the car
+     answers: every rule, also "this gear is refused", is in manual_drive.cpp. Try it with tools/host/fake_remote.py. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#09090A">
+<link rel="icon" href="data:,">
 <title>chaka remote</title>
-<p>The page comes in the next change.</p>
+<style>
+:root{--u:3.9px;--bg:#09090A;--card:#131316;--line:#26262A;--auto:#22C55E;--stop:#EF4444;--driver:#3B82F6;--amber:#F5B800;
+ --c:#8A8A93;--l:max(12px,env(safe-area-inset-left));--r:max(12px,env(safe-area-inset-right))}
+*{box-sizing:border-box;margin:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+ -webkit-tap-highlight-color:transparent;touch-action:none}
+html,body{position:fixed;inset:0;overflow:hidden;background:var(--bg);color:#E8E8EC;overscroll-behavior:none;
+ font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body>*{position:absolute}
+body::after{content:"";position:absolute;inset:0;pointer-events:none;border:2px solid transparent;transition:.2s}
+[data-s=AUTO]{--c:var(--auto)}[data-s=STOP]{--c:var(--stop)}[data-s=DRIVER]{--c:var(--driver)}
+[data-s=TAKEOVER],[data-s=UNSURE]{--c:var(--amber)}
+[data-s=TAKEOVER]::after{border-color:var(--amber);box-shadow:inset 0 0 calc(12*var(--u)) #F5B80055;animation:pulse 1s infinite}
+[data-s=TAKEOVER].raised::after{animation-duration:.4s}
+@keyframes pulse{50%{opacity:.35}}
+
+#top{left:0;right:0;top:calc(4*var(--u));text-align:center;pointer-events:none}
+#state{font-size:calc(11*var(--u));line-height:1;font-weight:800;letter-spacing:-.02em;color:var(--c)}
+#why{margin-top:calc(1.4*var(--u));font-size:max(12px,calc(3.9*var(--u)));color:#A1A1AA;white-space:nowrap}
+#link{right:calc(var(--r) + 3*var(--u));top:calc(6*var(--u));font-size:max(11px,calc(3.5*var(--u)));color:#71717A;
+ pointer-events:none}
+#link::before{content:"";display:inline-block;width:.6em;height:.6em;border-radius:50%;background:currentColor;margin-right:.45em}
+#link.on{color:var(--auto)}#link.see{color:var(--amber)}
+
+#wheel{left:calc(var(--l) + 3*var(--u));top:calc(23*var(--u));width:calc(64*var(--u));height:calc(64*var(--u));overflow:visible}
+#turn{transition:transform .18s ease-out}.held #turn{transition:none}
+#level{font-size:30px;font-weight:700;fill:#F4F4F5;text-anchor:middle}
+.ring{fill:none;stroke:var(--c);stroke-width:3;opacity:0;transition:opacity .2s}
+[data-s=STOP] .ring{opacity:.55}[data-s=TAKEOVER] .ring{opacity:1}
+.pad path{fill:#46474D;stroke:#6B6C74;stroke-width:1.2}.pad text{font-size:17px;font-weight:600;fill:#D4D4D8;text-anchor:middle}
+.pad.hit path{fill:var(--driver);stroke:#93C5FD}.pad.no{opacity:.4}
+.touch{fill:transparent}
+
+#gas{right:calc(var(--r) + 2*var(--u));top:calc(34*var(--u));width:calc(22*var(--u));height:calc(53*var(--u));overflow:visible}
+#brake{right:calc(var(--r) + 27*var(--u));top:calc(50*var(--u));width:calc(30*var(--u));height:calc(37*var(--u));overflow:visible}
+.body{fill:url(#metal);stroke:#4A4B52;stroke-width:2.5;transition:stroke .2s,fill .12s}
+.rib{stroke:#55565D;stroke-width:3;stroke-linecap:round;transition:stroke .2s}
+#fill{fill:var(--driver)}#pct{font-size:15px;font-weight:700;fill:#fff;text-anchor:middle}
+.idle #fill{fill:#3F3F46}
+#hatch,#locked{display:none}#locked{font-size:12.5px;font-weight:700;fill:#FCA5A5;text-anchor:middle;letter-spacing:.06em}
+.on #gas .body{stroke:var(--driver)}.idle #gas .body{stroke:#4A4B52}
+.locked #hatch,.locked #locked{display:block}.locked #gas .body{stroke:var(--stop)}.locked #gas .rib{opacity:.25}
+.need #brake .body{stroke:var(--stop)}.need #brake .rib{stroke:#B93A3A}
+.need #brake{filter:drop-shadow(0 0 calc(2.6*var(--u)) #EF4444AA);animation:need 1.4s infinite}
+@keyframes need{50%{filter:drop-shadow(0 0 calc(.8*var(--u)) #EF444455)}}
+.braking #brake .body{fill:var(--stop);stroke:#FCA5A5}.braking #brake .rib{stroke:#FECACA}
+[data-s=TAKEOVER] .body{stroke:var(--amber)}
+
+/* The centre: one thing at a time, and it never moves the wheel or the pedals. What is hidden cannot be touched. */
+.mid{left:50%;transform:translateX(-50%);opacity:0;visibility:hidden;pointer-events:none;
+ transition:opacity .28s,visibility 0s .28s}
+.lever #lever,.pill #pill,[data-s=TAKEOVER] #ring{opacity:1;visibility:visible;transition:opacity .28s}
+.lever.mine #lever{pointer-events:auto}
+#lever{top:calc(25*var(--u));width:calc(44*var(--u));height:calc(54*var(--u));overflow:visible}
+#stick{transition:transform .16s}
+#lever text{font-size:15px;font-weight:700;fill:#71717A;text-anchor:middle;transition:fill .15s}
+#lever rect.led{fill:#34343A;transition:fill .15s}
+#lever .at text{fill:#fff}#lever .at rect.led{fill:var(--driver)}#lever .at rect.back{fill:#3B82F62E;stroke:#3B82F6}
+#lever .ask text{fill:var(--amber)}#lever .hint text{fill:#FCA5A5}
+#lever .hint rect.back{fill:#EF444422;stroke:var(--stop);animation:pulse 1s infinite}
+rect.back{fill:transparent;stroke:transparent;stroke-width:1.2}
+.no #lever{animation:no .36s}@keyframes no{20%,60%{margin-left:calc(-2.4*var(--u))}40%,80%{margin-left:calc(2.4*var(--u))}}
+#pill{top:calc(25*var(--u));padding:calc(1*var(--u)) calc(3*var(--u));border-radius:9em;background:var(--card);
+ border:1px solid var(--line);font-size:calc(4.4*var(--u));font-weight:700;color:#D4D4D8}
+#pill::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--c);margin-right:.5em;
+ vertical-align:.08em}
+#ring{top:calc(26*var(--u));width:calc(50*var(--u));height:calc(50*var(--u))}
+#ring circle{fill:none;stroke-width:5}#left{stroke:var(--amber);transition:stroke-dashoffset 1s linear}
+#secs{font-size:29px;font-weight:800;fill:var(--amber);text-anchor:middle}
+
+#give{left:50%;transform:translateX(-50%);bottom:max(calc(3.5*var(--u)),calc(env(safe-area-inset-bottom)*.6));
+ height:max(40px,calc(11.5*var(--u)));width:calc(48*var(--u));border-radius:calc(3*var(--u));font-family:inherit;font-weight:600;
+ font-size:max(13px,calc(4*var(--u)));background:transparent;border:1px solid var(--line);color:#52525B;transition:.2s}
+#give.can{background:#1C1C20;border-color:#3F3F46;color:#F4F4F5}#give.auto{background:#22C55E1F;border-color:#22C55E88;color:var(--auto)}
+#give.hit{filter:brightness(1.5)}
+[data-s=AUTO] :is(#wheel,#gas,#brake),.out :is(#wheel,#gas,#brake),.watch :is(#wheel,#gas,#brake){opacity:.38}
+#wheel,#gas,#brake{transition:opacity .28s}
+#sideways{inset:0;display:none;place-content:center;text-align:center;background:var(--bg);font-size:20px;font-weight:600;
+ line-height:1.5;z-index:9}
+@media (orientation:portrait){#sideways{display:grid}}
+</style>
+</head>
+<body data-s="" class="out">
+<svg width="0" height="0" aria-hidden="true"><defs>
+<linearGradient id="metal" x2="0" y2="1"><stop stop-color="#303136"/><stop offset="1" stop-color="#1A1A1D"/></linearGradient>
+<linearGradient id="rim" x2="0" y2="1"><stop stop-color="#4A4B51"/><stop offset=".5" stop-color="#26272B"/><stop offset="1" stop-color="#34353A"/></linearGradient>
+<linearGradient id="chrome" x2="1" y2="1"><stop stop-color="#E4E5E9"/><stop offset=".5" stop-color="#85878F"/><stop offset="1" stop-color="#C4C6CC"/></linearGradient>
+<radialGradient id="hub" cy=".3"><stop stop-color="#3A3B41"/><stop offset="1" stop-color="#1B1B1F"/></radialGradient>
+<linearGradient id="knob"><stop stop-color="#0C0C0E"/><stop offset=".35" stop-color="#3B3C42"/><stop offset=".6" stop-color="#17171A"/><stop offset="1" stop-color="#2A2B30"/></linearGradient>
+<radialGradient id="base" cy=".35"><stop stop-color="#45464C"/><stop offset=".7" stop-color="#1F1F23"/><stop offset="1" stop-color="#0E0E10"/></radialGradient>
+</defs></svg>
+
+<div id="top"><div id="state">chaka</div><div id="why">Looking for the car</div></div>
+<div id="link">Offline</div>
+
+<svg id="wheel" viewBox="-100 -100 200 200">
+ <circle class="ring" r="104"/>
+ <g id="turn">
+  <circle class="touch" r="106"/>
+  <g class="pad" id="slower"><path d="M-72-15-66-40q3-8 11-7l9 2-6 34z"/><text x="-58" y="-24">−</text><circle class="touch" cx="-56" cy="-34" r="22"/></g>
+  <g class="pad" id="faster"><path d="M72-15 66-40q-3-8-11-7l-9 2 6 34z"/><text x="58" y="-24">+</text><circle class="touch" cx="56" cy="-34" r="22"/></g>
+  <circle r="89" fill="none" stroke="#0D0D0F" stroke-width="22"/>
+  <circle r="89" fill="none" stroke="url(#rim)" stroke-width="19"/>
+  <path d="M-63-63-55-55M63-63 55-55M-63 63-55 55M63 63 55 55" stroke="#141416" stroke-width="2.5" transform="scale(1.11)"/>
+  <path d="M-32 18-18 78Q0 88 18 78L32 18 17 24 9 66Q0 70-9 66L-17 24Z" fill="url(#chrome)"/>
+  <path d="M-82-12Q-84 8-78 18L-40 24-34-18Z M82-12Q84 8 78 18L40 24 34-18Z" fill="url(#metal)" stroke="#3F4046"/>
+  <path d="M-72-2h20M-72 8h22M72-2h-20M72 8h-22" stroke="#6B6C74" stroke-width="3" stroke-linecap="round"/>
+  <path d="M-40-26Q0-40 40-26 48 4 30 30 0 42-30 30-48 4-40-26Z" fill="url(#hub)" stroke="#3F4046" stroke-width="1.5"/>
+  <path d="M0-99V-82" stroke="var(--c)" stroke-width="5" opacity=".9"/>
+ </g>
+ <circle r="22" cy="1" fill="#101012" stroke="#3F4046" stroke-width="1.5" pointer-events="none"/>
+ <text id="level" y="12" pointer-events="none">1</text>
+</svg>
+
+<svg id="lever" class="mid" viewBox="0 0 110 135">
+ <rect class="touch" width="110" height="135"/>
+ <ellipse cx="36" cy="116" rx="33" ry="16" fill="url(#base)" stroke="#3A3B41"/>
+ <ellipse cx="36" cy="110" rx="21" ry="9" fill="#131316" stroke="#4A4B52"/>
+ <g id="stick"><g transform="translate(-2 2)">
+  <path d="M31 70 28 104Q38 111 48 104L45 70Z" fill="#202024" stroke="#37383D"/>
+  <path d="M22 26Q24 8 40 8 57 9 56 28L52 66Q49 80 38 80 27 80 25 66Z" fill="url(#knob)" stroke="#4A4B52"/>
+  <path d="M53 18Q58 24 55 36L51 66Q48 78 40 79 47 73 48 62L52 34Q53 25 49 15Z" fill="url(#chrome)" opacity=".8"/>
+  <path d="M27 22Q29 12 40 12 49 13 50 21 39 26 27 22Z" fill="#3B82F6" opacity=".85"/>
+ </g></g>
+ <g id="gears"></g>
+</svg>
+<div id="pill" class="mid">D</div>
+<svg id="ring" class="mid" viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" stroke="#F5B80030"/>
+ <circle id="left" cx="60" cy="60" r="52" stroke-linecap="round" stroke-dasharray="326.7" transform="rotate(-90 60 60)"/>
+ <text id="secs" x="60" y="70">10s</text></svg>
+
+<svg id="brake" viewBox="0 0 120 148"><rect class="touch" x="-8" width="134" height="156"/>
+ <path class="body" d="M16 62H104Q115 62 113 74L106 132Q104 144 93 144H27Q16 144 14 132L7 74Q5 62 16 62Z"/>
+ <path class="rib" d="M26 82H94M27 97H93M29 112H91M31 127H89"/></svg>
+<svg id="gas" viewBox="0 0 88 212"><defs><clipPath id="foot"><path id="shape" d="M28 4H74Q85 4 85 15V197Q85 208 74 208H14Q2 208 4 196L17 14Q18 4 28 4Z"/></clipPath>
+ <pattern id="net" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V12M0 0H12" stroke="#EF4444" stroke-width="2"/></pattern></defs>
+ <rect class="touch" x="-10" y="-8" width="110" height="228"/>
+ <use href="#shape" class="body"/>
+ <path class="rib" d="M36 26 29 188M51 26 47 188M66 26V188"/>
+ <g clip-path="url(#foot)"><rect id="fill" y="212" width="88" height="212"/><rect id="hatch" width="88" height="212" fill="url(#net)" opacity=".5"/></g>
+ <use href="#shape" class="body" style="fill:none"/>
+ <text id="pct" x="47" y="200"></text><text id="locked" x="46" y="110">LOCKED</text></svg>
+
+<button id="give" type="button">Give to autopilot</button>
+<div id="sideways">Turn the phone<br>sideways to drive</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id), body = document.body;
+const GEARS = 'PRND', FULL_LOCK = 100, STANDS_MS = 500, SEND_MS = 50;
+const TITLES = {TAKEOVER: 'TAKE OVER'};
+const hand = {gas: 0, steer: 0, brake: 0, wheel: 0, gasDown: 0, level: 1};  // what the fingers do right now
+let car = null, mine = false;       // what the car said last, and whether this phone drives
+let ws = null, heardAt = 0, openedAt = 0, sentAt = 0, stoodAt = 0, moved = false, asked = null;
+
+/* ---- the car ---- */
+const portrait = matchMedia('(orientation: portrait)');
+const active = () => !document.hidden && !portrait.matches;
+const live = () => ws && ws.readyState === 1;
+const say = text => { if (live()) ws.send(text); };
+
+function connect() {
+  if (ws || !active()) return;
+  const s = ws = new WebSocket(`ws://${location.hostname}:${location.port || 81}/ws`);
+  openedAt = heardAt = Date.now();
+  s.onmessage = e => {
+    if (s !== ws) return;
+    heardAt = Date.now();
+    mine = e.data[0] === '1';
+    car = JSON.parse(e.data.slice(1));
+    draw();
+  };
+  s.onclose = s.onerror = () => { if (s === ws) drop(); };
+}
+function drop() {
+  const s = ws;
+  ws = car = null;
+  mine = false;
+  letGo();
+  if (s) s.close();
+  draw();
+}
+// Hidden, locked or turned: the car hears goodbye and stops. If even that does not arrive, the silence stops it.
+function leave() { letGo(); say('x'); drop(); }
+function controls() {
+  if (!live() || ws.bufferedAmount > 100) return;  // a network that is behind must not get a queue of old orders
+  const h = mine || !car ? hand : {gas: 0, steer: 0, brake: 0, wheel: 0, gasDown: 0, level: 1};
+  const gas = locked() ? 0 : h.gas, touched = h.wheel || h.brake || (h.gasDown && !locked()) ? 1 : 0;
+  // "k" counts the obstacles that stopped the car: what was sent before this phone knew of one moves nothing forward.
+  say(`c ${gas} ${h.steer} ${h.brake} ${touched} ${h.level} ${car ? car.k : 0}`);
+  sentAt = Date.now();
+}
+setInterval(() => {
+  const now = Date.now();
+  if (!active()) return;
+  if (!ws) { if (now - openedAt > 500) connect(); return; }
+  if (now - heardAt > 2000) return drop();          // connected, or so it says, and nothing comes
+  if (mine || !car || now - sentAt > 1000) controls();  // the one who watches only asks for the place now and then
+  if (asked && now - asked.at > 350) {
+    if (car && car.g !== asked.gear) refuse();
+    asked = null;
+    draw();
+  }
+  if (car) draw();
+}, SEND_MS);
+
+/* ---- what is on the screen ---- */
+const locked = () => !!car && car.s === 'STOP';
+const cap = s => s[0].toUpperCase() + s.slice(1);
+
+function reason() {
+  if (!car) return 'Looking for the car';
+  if (!mine) return 'Another phone is driving';
+  const parked = car.g === 'P' || car.g === 'N', go = parked && !car.m ? 'Hold brake and move to D' : '';
+  switch (car.s) {
+    case 'AUTO': return 'Touch any control to take over';
+    case 'TAKEOVER': return 'Take the wheel · ' + car.w;
+    case 'STOP': return cap(car.w) + (car.g === 'D' && body.classList.contains('lever') ? ' · hold brake and move to R' : '');
+  }
+  const cause = car.f || (car.w === 'driver took over' ? '' : car.w);
+  if (cause === 'nobody took over') return 'Nobody took over · touch any control';
+  return cause ? cap(cause) + ' · ' + (go ? 'hold brake and move to D' : 'you can drive') : go || 'Manual control';
+}
+let last = '';
+function set(id, text) { if ($(id).textContent !== text) $(id).textContent = text; }
+
+function draw() {
+  const now = Date.now(), s = car ? car.s : '';
+  if (!car || car.m) stoodAt = 0, moved = !!car;
+  else if (!stoodAt) stoodAt = moved ? now : 1;  // a car that was already still shows the lever at once
+  const rests = car && s !== 'AUTO' && s !== 'TAKEOVER';
+  // The lever comes back once the car stands still for a while: not in every short stop.
+  const lever = rests && stoodAt && now - stoodAt >= STANDS_MS;
+  if (!lever && moving) endLever();
+  const parked = car && (car.g === 'P' || car.g === 'N');
+  const classes = {
+    out: !car, watch: car && !mine, mine, lever, pill: car && !lever && s !== 'TAKEOVER', raised: car && car.r, locked: locked(),
+    held: hand.wheel, braking: hand.brake, on: hand.gas && mine && !locked(), idle: car && (parked || !mine),
+    need: lever && mine && !hand.brake && (parked || s === 'STOP' || moving),
+  };
+  for (const k in classes) body.classList.toggle(k, !!classes[k]);
+  body.dataset.s = s;
+  set('state', car ? TITLES[s] || s : 'chaka');
+  set('why', reason());
+  set('link', !car ? 'Offline' : mine ? 'Connected' : 'Watching');
+  $('link').className = !car ? '' : mine ? 'on' : 'see';
+
+  $('turn').style.transform = `rotate(${hand.steer * FULL_LOCK / 100}deg)`;
+  set('level', String(hand.level));
+  $('slower').classList.toggle('no', hand.level === 1);
+  $('faster').classList.toggle('no', hand.level === 3);
+  const gas = locked() ? 0 : hand.gas;
+  $('fill').setAttribute('y', 208 - 204 * gas / 100);
+  $('pct').setAttribute('y', Math.min(200, Math.max(26, 208 - 204 * gas / 100 + 20)));
+  set('pct', gas ? gas + '%' : '');
+
+  const gear = car ? car.g : 'P', shown = moving ? moving.gear : asked ? asked.gear : gear;
+  set('pill', gear);
+  $('stick').style.transform = `translateY(${GEARS.indexOf(shown) * 5 - 4}px)`;
+  [...$('gears').children].forEach((g, i) => {
+    g.setAttribute('class', GEARS[i] === gear ? 'at' : GEARS[i] === shown ? 'ask' :
+      GEARS[i] === 'R' && s === 'STOP' && gear === 'D' ? 'hint' : '');
+  });
+  if (s === 'TAKEOVER') {
+    set('secs', car.t + 's');
+    $('left').style.strokeDashoffset = 326.7 * (1 - Math.max(0, car.t - 1) / 10);
+  } else $('left').style.strokeDashoffset = 0;
+
+  set('give', s === 'AUTO' ? 'Autopilot active' : 'Give to autopilot');
+  $('give').classList.toggle('auto', s === 'AUTO');
+  $('give').classList.toggle('can', !!(mine && car.b));
+}
+
+/* ---- the fingers: each control follows the one that touched it first ---- */
+function follow(id, down, move, up) {
+  const el = $(id);
+  let finger = null;
+  const end = e => {
+    if (e && e.pointerId !== finger) return;
+    if (finger === null) return;
+    finger = null;
+    up(e);
+    draw();
+  };
+  el.addEventListener('pointerdown', e => {
+    if (finger !== null || !mine || down(e) === false) return;
+    finger = e.pointerId;
+    try { el.setPointerCapture(finger); } catch (_) {}
+    draw();
+    controls();  // at once: the brake does not wait for the next message
+  });
+  el.addEventListener('pointermove', e => { if (e.pointerId === finger) { move(e); draw(); } });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(name, end);
+  return () => end();
+}
+
+// The wheel turns as much as the finger goes around its centre. Near the centre a finger would spin it: it counts as if
+// it were at the top.
+let grip = null;
+function around(e) {
+  const b = $('wheel').getBoundingClientRect(), r = b.width / 2;
+  let x = (e.clientX - b.left - r) / r, y = (e.clientY - b.top - r) / r;
+  return {x, y, cx: e.clientX / r, cy: e.clientY / r};
+}
+const endWheel = follow('wheel', e => {
+  if (e.target.closest('.pad')) return false;
+  grip = {...around(e), angle: 0};
+  hand.wheel = 1;
+}, e => {
+  const p = around(e), far = Math.hypot(grip.x, grip.y);
+  const [x, y, d] = far < .4 ? [0, -.6, .6] : [grip.x, grip.y, far];
+  const angle = grip.angle + (x * (p.cy - grip.cy) - y * (p.cx - grip.cx)) / (d * d) * 57.3;
+  grip = {...p, angle: Math.max(-FULL_LOCK - 15, Math.min(FULL_LOCK + 15, angle))};
+  hand.steer = Math.round(Math.max(-100, Math.min(100, grip.angle / FULL_LOCK * 100)));
+}, () => { hand.wheel = hand.steer = 0; });
+
+function press(e) {
+  const b = $('gas').getBoundingClientRect();
+  hand.gas = Math.round(Math.max(1, Math.min(100, (b.bottom - 4 - e.clientY) / (b.height - 8) * 100)));
+}
+const endGas = follow('gas', e => { if (locked()) return false; hand.gasDown = 1; press(e); }, press, () => { hand.gas = hand.gasDown = 0; });
+const endBrake = follow('brake', () => { hand.brake = 1; }, () => {}, () => { hand.brake = 0; });
+
+// The lever goes to the letter next to the finger, and the car is asked when the finger leaves.
+let moving = null;
+function letter(e) {
+  const b = $('lever').getBoundingClientRect();
+  moving = {gear: GEARS[Math.max(0, Math.min(3, Math.floor((e.clientY - b.top) / b.height * 4)))]};
+}
+const endLever = follow('lever', letter, letter, e => {
+  const wanted = moving && moving.gear;
+  moving = null;
+  if (!e || e.type !== 'pointerup' || !car || wanted === car.g) return;
+  say('g ' + wanted);
+  asked = {gear: wanted, at: Date.now()};
+});
+function refuse() {
+  body.classList.add('no');
+  if (navigator.vibrate) navigator.vibrate(60);
+  setTimeout(() => body.classList.remove('no'), 400);
+}
+for (const [id, by] of [['slower', -1], ['faster', 1]])
+  $(id).addEventListener('pointerdown', () => {
+    if (!mine) return;
+    hand.level = Math.max(1, Math.min(3, hand.level + by));
+    $(id).classList.add('hit');
+    setTimeout(() => $(id).classList.remove('hit'), 160);
+    draw();
+  });
+
+// The button of the car, on the phone. Where that button would do nothing good, this one is off.
+follow('give', () => { $('give').classList.add('hit'); }, () => {}, e => {
+  $('give').classList.remove('hit');
+  const works = car && (car.b || car.s === 'AUTO' || car.s === 'TAKEOVER' || car.w === 'nobody took over');
+  if (works && e && e.type === 'pointerup') say('b');
+});
+
+function letGo() {
+  endWheel(); endGas(); endBrake(); endLever();
+}
+
+/* ---- the phone ---- */
+$('gears').innerHTML = [...GEARS].map((g, i) =>
+  `<g><rect class="back" x="80" y="${i * 33.75 + 3}" width="28" height="28" rx="7"/>` +
+  `<rect class="led" x="74" y="${i * 33.75 + 10}" width="3" height="14" rx="1.5"/><text x="94" y="${i * 33.75 + 22.5}">${g}</text></g>`).join('');
+function measure() {
+  document.documentElement.style.setProperty('--u', Math.min(innerHeight, innerWidth * .47) / 100 + 'px');
+}
+function look() { measure(); if (active()) connect(); else leave(); draw(); }
+addEventListener('resize', measure);
+addEventListener('orientationchange', () => { leave(); openedAt = Date.now(); measure(); });
+portrait.addEventListener('change', look);
+document.addEventListener('visibilitychange', look);
+addEventListener('pagehide', leave);
+addEventListener('blur', letGo);
+for (const name of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu', 'selectstart', 'dblclick'])
+  document.addEventListener(name, e => e.preventDefault(), {passive: false});
+look();
+</script>
+</body>
+</html>
