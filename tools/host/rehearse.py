@@ -231,7 +231,10 @@ class Rehearsal:
         self.expect(name, "DRIVER", "driver took over", NOT_AUTO)
 
     def stays(self, name, what):
-        """Still DRIVER long after the autopilot would have come back by itself, in every line of the car."""
+        """Still DRIVER long after the autopilot would have come back by itself, in every line of the car. A line from before
+        the answer of QNX to what was typed last does not count, for one second and not more."""
+        mark = len(self.car.lines)
+        self.wait(lambda: (m := self.car.last(CAR_STAT, mark)) and m[5] == "DRIVER", 1.2)
         mark = len(self.car.lines)
         time.sleep(3)
         said = [(m[5], m[6]) for m in map(CAR_STAT.search, self.car.lines[mark:]) if m]
