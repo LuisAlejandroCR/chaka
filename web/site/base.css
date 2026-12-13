@@ -49,8 +49,15 @@ code { font: 500 .875rem/1.5 ui-monospace, Consolas, Menlo, monospace; overflow-
 
 /* ---- the picture, drawn by js/scene.js ---- */
 .frame > * { position: absolute; inset: 0; width: 100%; height: 100%; }
-.frame .prop { inset: auto; opacity: 0; }
+.frame .prop { position: absolute; inset: auto; opacity: 0; }
 .frame .prop.on { opacity: 1; }
+.frame .world { inset: 0 auto auto 0; width: 2000px; height: 1125px; transform-origin: 0 0; transform: scale(var(--fit)); }
+.ride, .ride > * { position: absolute; left: 0; top: 0; }
+.ride, .ride > .screen { width: 100%; height: 100%; }
+.device { transform-origin: 0 0; opacity: 0; }  /* data-clip: the clip on screen, when there is one */
+.device[data-clip*="_"] { opacity: 1; }
+.device[data-clip*="_"] + .screen { opacity: 0; }
+.frame .pulse { position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen; background: radial-gradient(ellipse 30% 42% at 22% 64%, var(--tone), transparent 70%); }
 .beam.off, .lost.off { opacity: 0; }
 .halo { stroke: var(--tone); stroke-width: 13; stroke-linecap: round; opacity: .75; }
 .core { stroke: color-mix(in srgb, var(--tone) 30%, var(--light)); stroke-width: 4; stroke-linecap: round; }
@@ -65,5 +72,5 @@ code { font: 500 .875rem/1.5 ui-monospace, Consolas, Menlo, monospace; overflow-
 .screen path { fill: none; stroke: var(--tone); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
 [data-tone="auto"] [data-icon="auto"], [data-tone="stop"] [data-icon="stop"], [data-tone="driver"] [data-icon="driver"], [data-tone="unsure"] [data-icon="unsure"] { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) {
-  .prop, .beam, .lost, .screen path { transition: opacity .35s ease-out; }
+  .frame > .prop, .beam, .lost, .screen path { transition: opacity .35s ease-out; }  /* in .world the road brings the props */
 }

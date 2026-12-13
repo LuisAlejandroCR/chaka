@@ -1,6 +1,8 @@
 // viewer.js: the viewer. It draws the state and moves the replay, event by event; it waits at every press of the driver button,
 // because that is the rule it tells. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
-// reads. What each state says is in state.js, and the picture in scene.js.
+// reads. What each state says is in state.js, the picture in scene.js, and the table with its two files in panel.js.
+import { addEvents, newRecording, toRun } from "./data.js";
+import { createPanel } from "./panel.js";
 import { buildScene, el } from "./scene.js";
 import { allSteps, buttonAt, readState } from "./state.js";
 
@@ -18,6 +20,7 @@ const getJson = async (path, options) => {
 
 // ---- the card ----
 
+const panel = createPanel($("data"));
 let drawScene, limits = { stop: 300, range: 1200 };
 const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
 
@@ -65,6 +68,8 @@ function render(say = true) {
     return e;
   }));
   setText($("what"), step.what);
+  panel.now(step, run.source.label);
+  panel.mark(at);
   $("back").disabled = at === 0;
   $("next").disabled = isLast();
   [...$("cases").children].forEach((e, i) => e.setAttribute("aria-pressed", String(i === c)));
@@ -127,6 +132,7 @@ function startReplay() {
     if (e.key === "ArrowRight") move(1);
     else if (e.key === "ArrowLeft") move(-1);
   });
+  panel.table(run);
   playing = !calm.matches && !params.has("step");
   calm.addEventListener("change", () => { if (calm.matches) stop(); });
   render(false);
@@ -141,17 +147,24 @@ async function watch() {
   setText($("press"), "Use the button on the car");
   setText($("hint"), "This page only watches. It sends nothing to the car.");
   setText($("count"), "Live from QNX");
-  let before = "";
+  $("data").open = true;
+  let before = "", decided = false, recording = newRecording();
+  panel.table(toRun(recording));
   for (;;) {
     let step = { decision: null, lost: ["qnx"] };
-    let note = "The page gets no answer from the server on this computer.";
+    let note = "The page gets no answer from the server on this computer.", label = "Live: no connection", state = "gone";
     try {
-      const answer = await getJson("live.json", { signal: AbortSignal.timeout(1000) });  // an old AUTO must not stay
+      const answer = await getJson(`live.json?after=${recording.last}`, { signal: AbortSignal.timeout(1000) });  // an old AUTO must not stay
       step = answer.step;
-      note = answer.note;
-      setText($("source"), answer.label);
-    } catch { setText($("source"), "Live: no connection"); }
+      ({ note, label, state } = answer);
+      recording = addEvents(recording, answer);
+      if (answer.events.length) panel.table(toRun(recording));
+    } catch {}  // what it already recorded stays, and can be downloaded
+    decided ||= readState(step).answered;
+    step = { ...step, waiting: !decided };
     const s = draw(step);
+    setText($("source"), label);
+    panel.now(step, label, state);
     setText($("what"), note);
     if (before !== s.word + s.cause) $("live").textContent = `${s.word}: ${s.cause}.`;
     before = s.word + s.cause;

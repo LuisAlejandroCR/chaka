@@ -31,6 +31,15 @@ test("without a fresh answer it says so, whatever the line says", () => {
   assert.deepEqual(said({}), [NO_ANSWER.word, NO_ANSWER.tone, "The guard is not answering"]);
 });
 
+test("before the first answer the person is at the wheel and nothing is a fault; an answer is never hidden by it", () => {
+  for (const lost of [["wifi"], ["qnx"], []]) {
+    const s = readState({ decision: null, lost, waiting: true });
+    assert.deepEqual([s.word, s.tone, s.cause, s.fault, s.answered], ["DRIVER", "driver", "Waiting for QNX", false, false]);
+  }
+  assert.equal(readState({ ...ok, waiting: true }).word, "AUTO");
+  assert.equal(readState({ ...ok, decision: null, waiting: false }).word, NO_ANSWER.word);
+});
+
 test("a fault that QNX answers says the word of a fault with its own cause, and a person who drives is not a fault", () => {
   const causes = ["car silent", "sensor missing", "sensors disagree", "pilot silent", "low confidence"].map((reason) => {
     const s = readState({ ...ok, decision: "DRIVER", reason });
@@ -54,12 +63,30 @@ test("the landing repeats the words of a fault and of no answer, each with its c
   }
 });
 
+test("the strip of the landing puts under DRIVER only what QNX answers with DRIVER", () => {
+  const said = landing.match(/<p><b class="driver"[^>]*>DRIVER<\/b> ([^<]*)</)[1];
+  assert.equal(said, "Sensor, bus, or pilot fails. Human takes back control.");
+  assert.equal(readState({ ...ok, lost: ["qnx"] }).word, NO_ANSWER.word);
+});
+
 test("the colours are in one place", () => {
   const base = read("base.css"), root = base.match(/:root \{[^}]*\}/)[0];
   for (const css of [base.replace(root, ""), read("viewer.css"), read("landing.css")])
     assert.doesNotMatch(css, /:[^;{}]*(#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|white|black)\b)/i);
+  for (const js of ["scene", "screen", "road", "player", "state", "data", "viewer", "panel", "landing"])
+    assert.doesNotMatch(read(`js/${js}.js`), /["'`](#(?!000["'`])[0-9a-f]{3,8}\b|rgba?\(|hsla?\()/i, js);
   const night = root.match(/--night: (#\w+)/)[1];
   for (const page of [landing, viewer]) assert.ok(page.includes(`name="theme-color" content="${night}"`));
+});
+
+test("the picture has a place for everything that a line can name, and nothing stands in the way in AUTO", () => {
+  const scene = JSON.parse(read("data/scene.json")), files = [scene.table, scene.desk, scene.car.src, scene.road.tile, ...Object.values(scene.props).map((p) => p.src)];
+  for (const file of files) assert.ok(existsSync(new URL(`../site/${file}`, import.meta.url)), file);
+  assert.equal(scene.screen.length, 4);
+  for (const { scene: name, decision } of run.cases.flatMap((c) => c.steps)) {
+    assert.ok(name in scene.laser.to && name in scene.sound.to, name);
+    if (decision === "AUTO") assert.equal(name in scene.props, false, "the road runs: it would go through it");
+  }
 });
 
 test("a missing reading is not a zero", () => {
@@ -79,7 +106,7 @@ test("the button is ready only where the record has a press", () => {
 test("nothing published carries a time", () => {
   for (const s of run.cases.flatMap((c) => c.steps))
     assert.deepEqual(Object.keys(s).filter((k) => !["what", "press", "scene", "decision", "reason", "laser", "sound", "lost"].includes(k)), []);
-  const files = ["index.html", "viewer.html", "404.html", "js/state.js", "js/scene.js", "js/viewer.js", "js/landing.js", "js/player.js", "data/hardware.json"];
+  const files = ["index.html", "viewer.html", "404.html", "js/state.js", "js/scene.js", "js/viewer.js", "js/landing.js", "js/player.js", "js/panel.js", "data/hardware.json"];
   for (const page of [text, ...files.map(read)]) assert.doesNotMatch(page, /\d\s*(ms|milliseconds?|seconds?|s)\b|\d\d:\d\d|latency/i);
 });
 

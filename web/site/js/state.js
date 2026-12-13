@@ -7,6 +7,8 @@
 // record.test.mjs then names the texts of the HTML that have to follow.
 export const FAULT = { word: "DRIVER", tone: "driver" };
 export const NO_ANSWER = { word: "UNSURE", tone: "unsure" };
+// Before its first answer nothing was lost: the person starts at the wheel, as on the screen of the car.
+export const WAITING = { word: "DRIVER", tone: "driver" };
 
 const WORDS = ["AUTO", "STOP", "DRIVER"];
 
@@ -33,10 +35,11 @@ export function readState(step) {
   const answered = WORDS.includes(step.decision) && !lost.includes("wifi") && !lost.includes("qnx");
   const tags = {};
   for (const l of lost) tags[LINKS[l].node] = LINKS[l].tag;
-  const fault = !answered || (step.decision === "DRIVER" && step.reason !== "driver took over");
+  const waiting = !answered && step.waiting === true;
+  const fault = !waiting && (!answered || (step.decision === "DRIVER" && step.reason !== "driver took over"));
   return {
-    ...(!answered ? NO_ANSWER : fault ? FAULT : { word: step.decision, tone: step.decision.toLowerCase() }),
-    cause: answered ? CAUSES[step.reason] ?? "You are driving" : lostCause(lost),
+    ...(waiting ? WAITING : !answered ? NO_ANSWER : fault ? FAULT : { word: step.decision, tone: step.decision.toLowerCase() }),
+    cause: waiting ? "Waiting for QNX" : answered ? CAUSES[step.reason] ?? "You are driving" : lostCause(lost),
     answered,
     fault,
     lost,

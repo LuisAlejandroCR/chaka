@@ -1,6 +1,6 @@
 // screen.js: the small screen of the car on a canvas: the clips of the real device with the word, its cause and the links
 // on top, as the board draws them. The words change at once; the picture follows at the next frame where it can leave
-// without a jump, or goes through a short blackout. Without clips the words stay on black. app.js says what to show.
+// without a jump, or goes through a short blackout. Without clips the words stay on black. scene.js says what to show.
 
 /** The clip that stays on for each word, and the clips that join two words. Any other change is a blackout. */
 export const LOOPS = { AUTO: "auto_loop", STOP: "stop_loop", DRIVER: "home_loop", UNSURE: "unsure_loop" };
@@ -12,8 +12,7 @@ export const BRIDGES = {
 export const FADE = [0, 0, 0, 12, 38, 76, 128, 190];  // light of the blackout, read backwards
 export const START = { clip: null, frame: 0, scene: null, dark: 1 };
 
-const COLORS = { AUTO: "#22c55e", STOP: "#ef4444", DRIVER: "#3b82f6", UNSURE: "#f5b800" };
-const INK = "#f4f6f8", WORD = "700 30px Inter, sans-serif", CAUSE = "500 15px Inter, sans-serif", TAG = "700 10px Inter, sans-serif";
+const WORD = "700 30px Inter, sans-serif", CAUSE = "500 15px Inter, sans-serif", TAG = "700 10px Inter, sans-serif";
 const W = 320, H = 240, DIM = .3, AHEAD = 4;
 
 /** Reads a .clip file (its format is in web/make_clips.py). Throws when it is not whole. */
@@ -54,6 +53,8 @@ export function step(s, word, packs) {
  *  sides of the picture and holds the links at its right edge. still: one fixed picture per word, nothing moves. */
 export function createScreen(canvas, { base = "assets/clips/", still = false } = {}) {
   if (!canvas.hasAttribute("width")) Object.assign(canvas, { width: W, height: H });
+  const colour = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`);  // they live in base.css
+  const INK = colour("ink"), COLORS = Object.fromEntries(Object.keys(LOOPS).map((word) => [word, colour(word.toLowerCase())]));
   const ctx = canvas.getContext("2d", { alpha: false }), packs = {}, asked = {}, images = new Map();
   let now = START, said = null, scene = "UNSURE", seen = true, resting = false, request = 0, due = 0, beat = 0;
 
@@ -84,7 +85,7 @@ export function createScreen(canvas, { base = "assets/clips/", still = false } =
     createImageBitmap(new Blob([new Uint8Array(buffer, at, size)], { type: "image/webp" })).then((bitmap) => {
       if (images.get(key(s)) !== image) return bitmap.close();
       image.bitmap = bitmap;
-      if (still) paint();
+      if (!request) paint();
     }, () => {}).finally(() => { image.done = true; });
   }
 
@@ -179,8 +180,8 @@ export function createScreen(canvas, { base = "assets/clips/", still = false } =
   function show({ word, cause = "", lost = [] }) {
     said = { word, cause, lost };
     scene = word in LOOPS ? word : "UNSURE";
-    canvas.dataset.word = word;
-    still ? pose() : paint();
+    Object.assign(canvas.dataset, { word, cause });
+    request ? paint() : pose();  // out of sight it goes straight to the new picture: nobody comes back to the old one
     const bridge = !still && BRIDGES[now.scene]?.[scene];
     if (bridge) load(bridge);
     load(LOOPS[scene]).then(loadRest);
