@@ -10,25 +10,35 @@
 
 #include <string>
 
-constexpr int LOW = 0, HIGH = 1, INPUT_PULLUP = 5;
+constexpr int LOW = 0, HIGH = 1, OUTPUT = 3, INPUT_PULLUP = 5;
 
 uint32_t millis();
 uint32_t micros();
 void delay(uint32_t ms);
 inline void pinMode(int, int) {}
-inline int digitalRead(int) { return HIGH; }  // no button is ever down: the rehearsal types "driver" and "car off"
+inline void digitalWrite(int, int) {}
+inline bool button_down = false;  // only test_box presses one: the rehearsal types "driver" and "car off"
+inline int digitalRead(int) { return button_down ? LOW : HIGH; }
 inline uint32_t analogReadMilliVolts(int) { return 3300; }  // every knob at its end
 inline void neopixelWrite(int, uint8_t, uint8_t, uint8_t) {}
 
-struct HostSerial {  // stdin and stdout
+struct HostSerial {  // stdin and stdout, or the log of a test that reads what is printed
+  std::string* log = nullptr;
   void begin(unsigned long) {}
   void setTxBufferSize(size_t) {}
   int available();
   int read();
-  void println(const char* s = "") { puts(s); }
+  void println(const char* s = "") { printf("%s\n", s); }
   template <typename... A>
-  void printf(const char* format, A... args) { ::printf(format, args...); }
-  void printf(const char* s) { fputs(s, stdout); }
+  void printf(const char* format, A... args) {
+    char line[600];
+    snprintf(line, sizeof(line), format, args...);
+    printf(line);
+  }
+  void printf(const char* s) {
+    if (log) *log += s;
+    else fputs(s, stdout);
+  }
 };
 extern HostSerial Serial;
 

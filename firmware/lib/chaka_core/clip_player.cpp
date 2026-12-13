@@ -55,7 +55,8 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
   out.warning = out.take_over = out.raised = false;
   out.seconds = 0;
   out.caption = Caption::GuardSilent;
-  if (!qnx_alive || !decision_fresh) return;
+  out.ends_intro = qnx_alive && decision_fresh;
+  if (!out.ends_intro) return;
   if (d.decision == Takeover::Auto) {
     out.scene = Scene::Auto, out.caption = Caption::PathClear;
     return;
@@ -106,7 +107,7 @@ bool Pulse::next(bool raised, uint8_t fps) {
 }
 
 bool may_wait(const Shot& shown, const ClipInput& now) {
-  if (!shown.word) return !now.take_over;  // the intro, and a warning does not wait for it
+  if (!shown.word) return !now.ends_intro;  // only a note of the intro holds the intro
   return shown.caption == now.caption && shown.take_over == now.take_over && shown.raised == now.raised;
 }
 
@@ -180,7 +181,7 @@ void ClipPlayer::put_icons(const ClipInput& in, Shot& s) {
 }
 
 Shot ClipPlayer::next(const ClipInput& in) {
-  if (in.take_over && clip_ == ClipId::Intro) skip_intro();
+  if (in.ends_intro && clip_ == ClipId::Intro) skip_intro();
   if (started_) step(in);
   started_ = true;
   if (in.take_over) amber_ = true;

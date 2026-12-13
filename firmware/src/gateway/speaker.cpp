@@ -42,14 +42,14 @@ constexpr uint32_t kAlarmPollMs = 20;
 struct Request {
   chaka::Sound sound;
   chaka::Phrase phrase;    // instead of the sound
-  chaka::Announce state;   // the one that the phrase says
-  bool always;             // a test: no state cuts it
+  chaka::Announce state;   // the one that it names
+  bool always;             // it names none, or it is a test: no state cuts it
+  chaka::Alarm alarm;      // the one of the moment when it was asked for
 };
 
 QueueHandle_t queue = nullptr;
 volatile bool muted_ = false;
 std::atomic<bool> busy_{false}, talks_{false};  // written by the task alone
-std::atomic<chaka::Announce> state_{chaka::Announce::Driver};  // the last one that tone() or say() named
 volatile int volume_ = 100;
 uint32_t ended_ms = 0;
 volatile int tail_ms_ = 128;  // silence after a sound that is not soft; under 96 the DMA ring would cut its end
@@ -85,14 +85,15 @@ chaka::Alarm wanted() { return muted_ ? chaka::Alarm::Quiet : alarm.load(); }
 
 // What a sound belongs to. It is old, and cut short, once that is over.
 struct Cause {
-  chaka::Alarm alarm;             // the one of its first moment: every sound is old when an alarm starts or ends
+  chaka::Alarm alarm;             // the one it was asked in: every sound is old when an alarm starts or ends
   bool follows = false;           // a phrase of that alarm
-  const Request* asked = nullptr; // a phrase of the button
+  const Request* asked = nullptr; // a tone or a phrase that names a state
   bool over() const {
     const chaka::Alarm now = wanted();
     if ((alarm == chaka::Alarm::Quiet) != (now == chaka::Alarm::Quiet)) return true;
-    if (follows && chaka::phrase_after(now, 0) != chaka::phrase_after(alarm, 0)) return true;
-    return asked && !asked->always && asked->state != state_;
+    const chaka::Phrase says = chaka::phrase_after(now, 0);  // an alarm that says nothing lets the one before it finish
+    if (follows && says != chaka::Phrase::None && says != chaka::phrase_after(alarm, 0)) return true;
+    return asked && !asked->always && asked->state != state;
   }
 };
 
@@ -202,7 +203,8 @@ void task(void*) {
   chaka::AlarmBeat beat;
   for (;;) {
     if (xQueueReceive(queue, &r, pdMS_TO_TICKS(kAlarmPollMs)) == pdTRUE) {
-      sound(r.sound, r.phrase, Cause{wanted(), false, r.phrase != chaka::Phrase::None ? &r : nullptr});
+      const Cause why{r.alarm, false, &r};
+      if (!why.over()) sound(r.sound, r.phrase, why);  // it may have waited for the sound before it
       if (r.phrase != chaka::Phrase::None) voice_pending = false;
       continue;
     }
@@ -246,20 +248,16 @@ bool begin() {
 }
 
 void tone(chaka::Announce a, bool even_muted) {
-  state_ = a;
-  play(chaka::sound_of(a), even_muted);
+  if (even_muted || !muted_) post(Request{chaka::sound_of(a), chaka::Phrase::None, a, even_muted, wanted()});
 }
 
 void play(chaka::Sound s, bool even_muted) {
-  if (even_muted || !muted_) post(Request{s, chaka::Phrase::None, state_, false});
+  if (even_muted || !muted_) post(Request{s, chaka::Phrase::None, state, true, wanted()});
 }
 
-void say(chaka::Announce a) {
-  state_ = a;
-  post(Request{chaka::Sound::None, chaka::phrase_of(a), a, false});
-}
+void say(chaka::Announce a) { post(Request{chaka::Sound::None, chaka::phrase_of(a), a, false, wanted()}); }
 
-void speak(chaka::Phrase p) { post(Request{chaka::Sound::None, p, state_, true}); }
+void speak(chaka::Phrase p) { post(Request{chaka::Sound::None, p, state, true, wanted()}); }
 
 void set_muted(bool on) {
   muted_ = on;
