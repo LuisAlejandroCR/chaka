@@ -225,8 +225,10 @@ static void test_undelivered_auto_is_not_shown() {
   TEST_ASSERT_TRUE(shows_undelivered(d));
   d.decision = Takeover::Stop;
   TEST_ASSERT_TRUE(shows_undelivered(d));
-  d.decision = Takeover::Auto;
-  TEST_ASSERT_FALSE(shows_undelivered(d));
+  for (const Takeover moving : {Takeover::Auto, Takeover::TakeOver}) {
+    d.decision = moving;
+    TEST_ASSERT_FALSE(shows_undelivered(d));
+  }
 }
 
 static void test_takeover_frames_refuse_bad_input() {
@@ -240,7 +242,7 @@ static void test_takeover_frames_refuse_bad_input() {
   f.data[0] = 3;
   TEST_ASSERT_FALSE(unpack(f, o));
   f.data[0] = 1;
-  f.data[1] = 9;
+  f.data[1] = 10;
   TEST_ASSERT_FALSE(unpack(f, o));
   PilotStatus p;
   p.confidence_pct = 101;
@@ -248,6 +250,74 @@ static void test_takeover_frames_refuse_bad_input() {
   TEST_ASSERT_FALSE(unpack(pack(p), po));
   GuardDecision battery;
   TEST_ASSERT_FALSE(unpack(pack(d), battery));  // the two demos never read each other's decision
+}
+
+// The bytes of the hand-over. What a firmware from before it did with each frame: refuse it, so it hears nothing and stops.
+static void test_the_bytes_of_the_warning() {
+  const auto old_firmware_refuses = [](const CanFrame& f) { return f.dlc != 3 || f.data[0] > 2 || f.data[1] > 8; };
+  TakeoverDecision d, o;
+  d.decision = Takeover::TakeOver;
+  d.reason = TakeoverReason::SensorMissing;
+  d.counter = 9;
+  d.seconds_left = 10;
+  CanFrame f = pack(d);
+  const uint8_t wire[4] = {3, 3, 9, 10};  // the same bytes qnx/takeover_guard sends
+  TEST_ASSERT_EQUAL_UINT8(4, f.dlc);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(wire, f.data, 4);
+  TEST_ASSERT_TRUE(old_firmware_refuses(f));
+  d.seconds_left = 6;
+  d.raised = true;
+  f = pack(d);
+  TEST_ASSERT_EQUAL_HEX8(0x86, f.data[3]);
+  TEST_ASSERT_TRUE(unpack(f, o));
+  TEST_ASSERT_EQUAL(Takeover::TakeOver, o.decision);
+  TEST_ASSERT_EQUAL(TakeoverReason::SensorMissing, o.reason);
+  TEST_ASSERT_EQUAL_UINT8(6, o.seconds_left);
+  TEST_ASSERT_TRUE(o.raised);
+  TEST_ASSERT_FALSE(button_gives_back(o));
+  f.data[3] = kRaised;  // a warning with no seconds left is over
+  TEST_ASSERT_FALSE(unpack(f, o));
+  f.data[3] = 6;
+  f.dlc = 3;
+  TEST_ASSERT_FALSE(unpack(f, o));
+  for (const uint8_t no_cause : {0, 1, 7, 8, 9}) {
+    f = pack(d);
+    f.data[1] = no_cause;
+    TEST_ASSERT_FALSE(unpack(f, o));
+  }
+
+  d = TakeoverDecision{};
+  d.reason = TakeoverReason::NobodyTook;
+  f = pack(d);
+  TEST_ASSERT_EQUAL_UINT8(3, f.dlc);
+  TEST_ASSERT_TRUE(old_firmware_refuses(f));
+  TEST_ASSERT_TRUE(unpack(f, o) && button_gives_back(o));
+  d.still_wrong = TakeoverReason::LowConfidence;  // the fault is still there: a press gives nothing back
+  f = pack(d);
+  TEST_ASSERT_EQUAL_UINT8(4, f.dlc);
+  TEST_ASSERT_EQUAL_UINT8(6, f.data[3]);
+  TEST_ASSERT_TRUE(old_firmware_refuses(f));
+  TEST_ASSERT_TRUE(unpack(f, o) && !button_gives_back(o));
+  TEST_ASSERT_EQUAL(TakeoverReason::LowConfidence, o.still_wrong);
+  d.reason = TakeoverReason::DriverTook;
+  TEST_ASSERT_FALSE(button_gives_back(d));
+  TEST_ASSERT_TRUE(unpack(pack(d), o) && o.still_wrong == TakeoverReason::LowConfidence);
+  f.data[3] = 7;  // an obstacle is not a fault
+  TEST_ASSERT_FALSE(unpack(f, o));
+  for (const uint8_t only_driver : {1, 2}) {  // AUTO and STOP have nothing to add
+    f = pack(d);
+    f.data[0] = only_driver;
+    TEST_ASSERT_FALSE(unpack(f, o));
+  }
+  for (const Takeover t : {Takeover::Driver, Takeover::Auto, Takeover::Stop}) {  // these are the bytes of always
+    d = TakeoverDecision{};
+    d.decision = t;
+    d.reason = TakeoverReason::DriverTook;
+    f = pack(d);
+    TEST_ASSERT_EQUAL_UINT8(3, f.dlc);
+    TEST_ASSERT_FALSE(old_firmware_refuses(f));
+    TEST_ASSERT_EQUAL(t == Takeover::Driver, button_gives_back(d));
+  }
 }
 
 static void test_knobs() {
@@ -578,6 +648,8 @@ static void test_announce_takeover() {
   TEST_ASSERT_EQUAL(Announce::Auto, announce_state(true, true, true, Takeover::Auto));
   TEST_ASSERT_EQUAL(Announce::Stop, announce_state(true, true, true, Takeover::Stop));
   TEST_ASSERT_EQUAL(Announce::Driver, announce_state(true, true, true, Takeover::Driver));
+  TEST_ASSERT_EQUAL(Announce::TakeOver, announce_state(true, true, true, Takeover::TakeOver));
+  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(true, true, false, Takeover::TakeOver));
 }
 
 // tools/host/rehearse.py reads these words on the serial port of the box.
@@ -587,6 +659,7 @@ static void test_the_names_of_the_states() {
   TEST_ASSERT_EQUAL_STRING("AUTO", announce_name(Announce::Auto));
   TEST_ASSERT_EQUAL_STRING("STOP", announce_name(Announce::Stop));
   TEST_ASSERT_EQUAL_STRING("DRIVER", announce_name(Announce::Driver));
+  TEST_ASSERT_EQUAL_STRING("TAKE OVER", announce_name(Announce::TakeOver));
 }
 
 // The box says what its screen says. At power-on the person is at the wheel; once QNX has decided, losing the link and losing the
@@ -596,7 +669,7 @@ static void test_the_voice_says_what_the_screen_says() {
     TEST_ASSERT_EQUAL(Announce::Driver, spoken(a, false));
     TEST_ASSERT_EQUAL(Announce::Unsure, spoken(a, true));
   }
-  for (Announce a : {Announce::Auto, Announce::Stop, Announce::Driver}) {
+  for (Announce a : {Announce::Auto, Announce::Stop, Announce::Driver, Announce::TakeOver}) {
     TEST_ASSERT_EQUAL(a, spoken(a, false));
     TEST_ASSERT_EQUAL(a, spoken(a, true));
   }
@@ -904,6 +977,18 @@ static void test_without_a_decision_the_box_is_unsure() {
   }
 }
 
+// TAKE OVER has no clip yet: the picture of AUTO goes on, because the car does, with its own word and the cause.
+static void test_the_warning_has_its_word_and_its_cause() {
+  const ClipInput warned = heard(Takeover::TakeOver, TakeoverReason::SensorMissing);
+  TEST_ASSERT_TRUE(warned.scene == Scene::Auto && warned.take_over && !warned.warning && warned.caption == Caption::SensorMissing);
+  TEST_ASSERT_TRUE(text_shot(warned).take_over);
+  TEST_ASSERT_FALSE(text_shot(kAuto).take_over);
+  const ClipInput over = heard(Takeover::Driver, TakeoverReason::SensorMissing);  // the same cause under another word
+  TEST_ASSERT_TRUE(over.scene == Scene::Home && !over.take_over);
+  TEST_ASSERT_TRUE(may_wait(text_shot(warned), warned));
+  TEST_ASSERT_FALSE(may_wait(text_shot(warned), over));
+}
+
 static void test_stale_decision_is_never_shown() {
   ClipInput in;
   TakeoverDecision d;
@@ -1123,6 +1208,7 @@ int main(int, char**) {
   RUN_TEST(test_freshness);
   RUN_TEST(test_car_status_layout);
   RUN_TEST(test_takeover_frames_refuse_bad_input);
+  RUN_TEST(test_the_bytes_of_the_warning);
   RUN_TEST(test_undelivered_auto_is_not_shown);
   RUN_TEST(test_knobs);
   RUN_TEST(test_sensor_readings);
@@ -1164,6 +1250,7 @@ int main(int, char**) {
   RUN_TEST(test_blackout_when_there_is_no_clip);
   RUN_TEST(test_long_clip_is_cut_when_the_decision_changes);
   RUN_TEST(test_stale_decision_is_never_shown);
+  RUN_TEST(test_the_warning_has_its_word_and_its_cause);
   RUN_TEST(test_without_a_decision_the_box_is_unsure);
   RUN_TEST(test_strip_packs_and_clips_a_block);
   RUN_TEST(test_strip_mask_blends_across_two_strips);

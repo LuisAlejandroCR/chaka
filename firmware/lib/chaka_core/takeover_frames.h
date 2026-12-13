@@ -35,8 +35,9 @@ struct PilotStatus {
   uint8_t counter = 0;
 };
 
-// Driver is 0 on purpose: a zeroed frame hands the car to the human.
-enum class Takeover : uint8_t { Driver = 0, Auto = 1, Stop = 2 };
+// Driver is 0 on purpose: a zeroed frame hands the car to the human. TakeOver: something failed, the autopilot goes on
+// driving for a few seconds and asks the person to take the car.
+enum class Takeover : uint8_t { Driver = 0, Auto = 1, Stop = 2, TakeOver = 3 };
 
 enum class TakeoverReason : uint8_t {
   None = 0,
@@ -48,13 +49,27 @@ enum class TakeoverReason : uint8_t {
   LowConfidence = 6,
   Obstacle = 7,
   PathClear = 8,
+  NobodyTook = 9,  // the warning ran out with no answer
 };
+
+// Three bytes: decision, reason, counter. A fourth one travels only when there is something to put in it:
+//   TakeOver            always: the seconds left in the low 7 bits, 1 or more, and kRaised once the warning gets stronger.
+//   Driver              only with DriverTook or NobodyTook while something is still wrong: that fault. Without it, a press
+//                       of the button gives the car back.
+// A firmware from before TakeOver refuses every frame it does not know, hears no fresh decision and stops.
+constexpr uint8_t kRaised = 0x80;
 
 struct TakeoverDecision {
   Takeover decision = Takeover::Driver;
   TakeoverReason reason = TakeoverReason::None;
   uint8_t counter = 0;
+  uint8_t seconds_left = 0;                             // only TakeOver
+  bool raised = false;                                  // only TakeOver
+  TakeoverReason still_wrong = TakeoverReason::None;    // only Driver
 };
+
+// Whether QNX would give the car back for a press made now: the driver has it, and nothing is wrong any more.
+bool button_gives_back(const TakeoverDecision& d);
 
 CanFrame pack(const CarStatus& s);
 CanFrame pack(const PilotStatus& s);
@@ -65,8 +80,8 @@ bool unpack(const CanFrame& f, CarStatus& out);
 bool unpack(const CanFrame& f, PilotStatus& out);
 bool unpack(const CanFrame& f, TakeoverDecision& out);
 
-// Whether the box may show a decision that could not go out on the bus. AUTO only counts if the car can hear it;
-// DRIVER and STOP are true either way, because a car that hears nothing stops.
+// Whether the box may show a decision that could not go out on the bus. AUTO and TAKEOVER only count if the car can
+// hear them; DRIVER and STOP are true either way, because a car that hears nothing stops.
 bool shows_undelivered(const TakeoverDecision& d);
 
 const char* takeover_name(Takeover d);

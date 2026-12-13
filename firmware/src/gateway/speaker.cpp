@@ -20,7 +20,8 @@
 namespace speaker {
 namespace {
 
-static_assert(sizeof(kVoiceClips) / sizeof(kVoiceClips[0]) == chaka::kAnnounceCount, "one phrase per announcement");
+constexpr uint8_t kPhrases = sizeof(kVoiceClips) / sizeof(kVoiceClips[0]);
+static_assert(kPhrases == chaka::kAnnounceCount - 1, "one phrase per announcement, except TAKE OVER: it still has only a tone");
 
 constexpr i2s_port_t kPort = I2S_NUM_1;
 constexpr uint32_t kRate = kVoiceRate;  // tones use the same rate as the clips
@@ -134,8 +135,8 @@ void play(const Request& r) {
     return;
   }
   const uint8_t i = static_cast<uint8_t>(r.state);
-  if (r.voice) {
-    play_clip(kVoiceClips[i < chaka::kAnnounceCount ? i : 0]);
+  if (r.voice && i < kPhrases) {
+    play_clip(kVoiceClips[i]);
   } else {
     switch (r.state) {
       case chaka::Announce::Auto: play_steps(kCueAuto, sizeof(kCueAuto) / sizeof(kCueAuto[0])); break;

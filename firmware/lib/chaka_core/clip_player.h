@@ -26,6 +26,7 @@ struct ClipInput {
   bool can_up = false, wifi_up = false, qnx_up = false;
   Scene scene = Scene::Unsure;
   bool warning = false;  // the person drives because something failed, not because they asked
+  bool take_over = false;  // the autopilot still drives and asks the person to take the car: no clip of its own yet
   Caption caption = Caption::GuardSilent;
 };
 
@@ -44,12 +45,13 @@ struct Shot {
   uint16_t frame = 0;
   uint8_t light = 255;           // 0: black, nothing to decode
   bool word = false;             // the scene's word is shown over the caption
+  bool take_over = false;        // and that word is TAKE OVER, whatever the caption
   Caption caption = Caption::None;
   uint8_t wordmark = 0;          // opacity of the name during the intro
   uint8_t can = 0, qnx = 0;      // opacity of these two icons. 0: no icon
   uint8_t wifi = 0;              // lit pieces of the Wi-Fi icon, from the dot up; the others are dim. 0: no icon
   bool operator==(const Shot& o) const {
-    return clip == o.clip && frame == o.frame && light == o.light && word == o.word && caption == o.caption && wordmark == o.wordmark &&
+    return clip == o.clip && frame == o.frame && light == o.light && word == o.word && take_over == o.take_over && caption == o.caption && wordmark == o.wordmark &&
            can == o.can && qnx == o.qnx && wifi == o.wifi;
   }
 };
