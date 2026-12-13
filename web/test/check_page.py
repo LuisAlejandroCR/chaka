@@ -197,7 +197,8 @@ def story(browser):
     page.reload()
     expect(page.locator("#honesty dd").first).to_be_visible()
     page.keyboard.press("Escape")
-    check(page.url == URL, "landing: the link of the viewer finds the notes open", page.url)
+    expect(page).to_have_url(URL)  # the dialog says that it closed a moment after it does
+    check(True, "landing: the link of the viewer finds the notes open, and closing them cleans the address")
     page.context.close()
 
     page = browser.new_context(java_script_enabled=False, viewport={"width": 375, "height": 812}).new_page()
