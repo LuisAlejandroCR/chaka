@@ -801,7 +801,7 @@ def address(browser):
     check(page.get_attribute("#demo-link", "aria-current") == "page", "without a mode it is the demo")
     page.goto(URL)
     page.click(".hero a[href$='#run']")
-    page.wait_for_selector("#show:not([hidden])")
+    page.wait_for_selector("#cases button")
     check(page.inner_text("#source") == REAL["source"]["label"], "on this computer too, See the real run opens the recorded run", page.inner_text("#source"))
 
     page.context.close()
