@@ -199,16 +199,6 @@ static void test_freshness() {
   TEST_ASSERT_FALSE(f.alive(0x00000010u));
 }
 
-static void test_announce_state() {
-  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(false, false, false, Decision::Allow));
-  TEST_ASSERT_EQUAL(Announce::Lost, announce_state(false, true, true, Decision::Allow));
-  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(true, true, false, Decision::Allow));
-  TEST_ASSERT_EQUAL(Announce::Charge, announce_state(true, true, true, Decision::Allow));
-  TEST_ASSERT_EQUAL(Announce::Block, announce_state(true, true, true, Decision::Block));
-  TEST_ASSERT_EQUAL(Announce::Unsure, announce_state(true, true, true, Decision::Unknown));
-  TEST_ASSERT_EQUAL_STRING("QNX LOST", announce_name(Announce::Lost));
-}
-
 static void test_car_status_layout() {
   CarStatus s;
   s.laser_mm = 0x0384;
@@ -452,27 +442,34 @@ static void test_announce_takeover() {
   TEST_ASSERT_EQUAL(Announce::Driver, announce_state(true, true, true, Takeover::Driver));
 }
 
-// In the car demo the box says what its screen says: without a decision the person drives.
+// tools/host/rehearse.py reads these words on the serial port of the box.
+static void test_the_names_of_the_states() {
+  TEST_ASSERT_EQUAL_STRING("UNSURE", announce_name(Announce::Unsure));
+  TEST_ASSERT_EQUAL_STRING("QNX LOST", announce_name(Announce::Lost));
+  TEST_ASSERT_EQUAL_STRING("AUTO", announce_name(Announce::Auto));
+  TEST_ASSERT_EQUAL_STRING("STOP", announce_name(Announce::Stop));
+  TEST_ASSERT_EQUAL_STRING("DRIVER", announce_name(Announce::Driver));
+}
+
+// The box says what its screen says: without a decision the person drives.
 static void test_the_voice_says_what_the_screen_says() {
-  for (Announce a : {Announce::Unsure, Announce::Lost, Announce::Driver}) TEST_ASSERT_EQUAL(Announce::Driver, spoken(a, true));
-  TEST_ASSERT_EQUAL(Announce::Auto, spoken(Announce::Auto, true));
-  TEST_ASSERT_EQUAL(Announce::Stop, spoken(Announce::Stop, true));
-  for (uint8_t i = 0; i < kAnnounceCount; ++i)  // the battery demo has nobody to hand the wheel to
-    TEST_ASSERT_EQUAL(static_cast<Announce>(i), spoken(static_cast<Announce>(i), false));
+  for (Announce a : {Announce::Unsure, Announce::Lost, Announce::Driver}) TEST_ASSERT_EQUAL(Announce::Driver, spoken(a));
+  TEST_ASSERT_EQUAL(Announce::Auto, spoken(Announce::Auto));
+  TEST_ASSERT_EQUAL(Announce::Stop, spoken(Announce::Stop));
 }
 
 static void test_announce_debounce() {
   AnnounceDebounce d(300);
   Announce out = Announce::Unsure;
-  TEST_ASSERT_FALSE(d.update(Announce::Block, 0, out));      // power-on baseline: silent
-  TEST_ASSERT_FALSE(d.update(Announce::Charge, 100, out));   // new state starts its hold
-  TEST_ASSERT_FALSE(d.update(Announce::Charge, 399, out));
-  TEST_ASSERT_TRUE(d.update(Announce::Charge, 400, out));    // held 300 ms: announced once
-  TEST_ASSERT_EQUAL(Announce::Charge, out);
-  TEST_ASSERT_FALSE(d.update(Announce::Charge, 900, out));
+  TEST_ASSERT_FALSE(d.update(Announce::Stop, 0, out));     // power-on baseline: silent
+  TEST_ASSERT_FALSE(d.update(Announce::Auto, 100, out));   // new state starts its hold
+  TEST_ASSERT_FALSE(d.update(Announce::Auto, 399, out));
+  TEST_ASSERT_TRUE(d.update(Announce::Auto, 400, out));    // held 300 ms: announced once
+  TEST_ASSERT_EQUAL(Announce::Auto, out);
+  TEST_ASSERT_FALSE(d.update(Announce::Auto, 900, out));
   TEST_ASSERT_FALSE(d.update(Announce::Unsure, 1000, out));  // a short blip back and forth stays quiet
-  TEST_ASSERT_FALSE(d.update(Announce::Charge, 1100, out));
-  TEST_ASSERT_FALSE(d.update(Announce::Charge, 2000, out));
+  TEST_ASSERT_FALSE(d.update(Announce::Auto, 1100, out));
+  TEST_ASSERT_FALSE(d.update(Announce::Auto, 2000, out));
   TEST_ASSERT_FALSE(d.update(Announce::Lost, 3000, out));
   TEST_ASSERT_TRUE(d.update(Announce::Lost, 3300, out));
   TEST_ASSERT_EQUAL(Announce::Lost, out);
@@ -813,6 +810,27 @@ static void test_the_picture_waits_for_a_sound_but_the_words_do_not() {
   TEST_ASSERT_TRUE(chaka::may_wait(shown, kStop));
 }
 
+// Without clips to play, the box still says who drives and why.
+static void test_without_the_clips_the_words_stay() {
+  ClipInput lost;
+  lost.can_up = lost.wifi_up = true;
+  name_cause(lost, true);
+  const struct { ClipInput in; Caption says; } cases[] = {{kAuto, Caption::PathClear}, {kStop, Caption::ObstacleAhead}, {kButton, Caption::YouAreDriving},
+                                                          {kFault, Caption::SensorsDisagree}, {lost, Caption::QnxLost}};
+  Shot before;
+  for (const auto& c : cases) {
+    const Shot s = text_shot(c.in);
+    TEST_ASSERT_EQUAL(0, s.light);  // black: nothing of a pack is read
+    TEST_ASSERT_TRUE(s.word);
+    TEST_ASSERT_EQUAL(c.says, s.caption);
+    TEST_ASSERT_FALSE(s == before);               // new words are painted
+    TEST_ASSERT_TRUE(s == text_shot(c.in));       // the same ones are not painted again
+    TEST_ASSERT_TRUE(may_wait(s, c.in));          // so they leave a sound alone
+    if (before.word) TEST_ASSERT_FALSE(may_wait(before, c.in));
+    before = s;
+  }
+}
+
 // The icons keep one rule: steady is connected, anything that moves is waiting or down.
 static void test_link_icons_move_only_while_a_link_is_down() {
   static TestPack t;
@@ -900,7 +918,6 @@ int main(int, char**) {
   RUN_TEST(test_unpack_checks_id_and_dlc);
   RUN_TEST(test_request_and_ack_roundtrip);
   RUN_TEST(test_freshness);
-  RUN_TEST(test_announce_state);
   RUN_TEST(test_car_status_layout);
   RUN_TEST(test_takeover_frames_refuse_bad_input);
   RUN_TEST(test_undelivered_auto_is_not_shown);
@@ -919,6 +936,7 @@ int main(int, char**) {
   RUN_TEST(test_wheel_test_is_gone_once_qnx_speaks);
   RUN_TEST(test_speed_has_a_limit);
   RUN_TEST(test_announce_takeover);
+  RUN_TEST(test_the_names_of_the_states);
   RUN_TEST(test_the_voice_says_what_the_screen_says);
   RUN_TEST(test_announce_debounce);
   RUN_TEST(test_clip_pack_reads_frames);
@@ -937,6 +955,7 @@ int main(int, char**) {
   RUN_TEST(test_strip_mask_blends_across_two_strips);
   RUN_TEST(test_pacer_skips_late_frames);
   RUN_TEST(test_the_picture_waits_for_a_sound_but_the_words_do_not);
+  RUN_TEST(test_without_the_clips_the_words_stay);
   RUN_TEST(test_link_icons_move_only_while_a_link_is_down);
   RUN_TEST(test_wifi_fills_from_the_dot_up);
   RUN_TEST(test_the_intro_has_no_icons);

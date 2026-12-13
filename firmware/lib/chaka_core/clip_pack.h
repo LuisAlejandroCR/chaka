@@ -1,6 +1,6 @@
 // clip_pack.h: reads the clip pack of the car screen: 12 rendered clips as JPEG frames behind one index.
 // Pure logic (no Arduino): the gateway maps the "clips" flash partition and hands it here; an erased or damaged
-// partition is refused, and the gateway falls back to the drawn screen.
+// partition is refused, and the gateway shows the words alone.
 //
 // Layout, little-endian: header (32 bytes), clip table (8 bytes each), frame table (8 bytes each), JPEG data.
 //   header  magic "CHKCLIP1" | u16 width | u16 height | u8 fps | u8 clips | u16 frames | u32 total size

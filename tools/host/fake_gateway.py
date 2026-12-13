@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """fake_gateway.py: a stand-in for the two ESP32-S3 boards (gateway and bms_sim), to test the QNX charge guard
 without hardware. Runs in WSL2 or Linux, where the QEMU guest reaches it as 10.0.2.2:7100. Standard library only.
-It speaks chaka-udp v1 (firmware/lib/chaka_core/chaka_wire.h) and prints what the box would show. No CAN bus here.
+It speaks chaka-udp v1 (firmware/lib/chaka_core/chaka_wire.h) and prints the state a box for this example would show; the
+real one only shows the car. No CAN bus here.
 
 Usage:  python3 tools/host/fake_gateway.py [--bind 127.0.0.1] [--port 7100]
 Commands on stdin, the first ones as in the bms_sim serial console:
@@ -147,7 +148,7 @@ def main():
             last["gw"] = now
             send(STATUS, struct.pack("<BBBxIIII", 1, 0, 0, rx_frames, tx_frames, 0, int((now - start) * 1000)))
 
-        # What the real box shows: a stale decision or a lost guard is UNSURE, never the last colour.
+        # A stale decision or a lost guard is UNSURE, never the last answer. The real box does not show this example.
         linked = last["qnx"] is not None and now - last["qnx"] < QNX_WINDOW
         fresh = last["decision"] is not None and now - last["decision"] < DECISION_WINDOW
         box = f"{BOX[decision[0]]} ({REASONS[decision[1]]})" if linked and fresh else "UNSURE"

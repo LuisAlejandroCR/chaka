@@ -61,7 +61,6 @@ constexpr int TFT_HEIGHT = 240;
 
 // Panel orientation and color of this unit. They can be tried at runtime over serial (rot / inv / bgr)
 // without reflashing; write the chosen values here.
-constexpr int DISPLAY_ROTATION = 1;  // portrait: the panel stands upright in the box (2026-12-02)
 constexpr int CLIP_ROTATION = 0;     // the rendered clips are landscape: upright with the box lying flat (2026-12-12)
 constexpr bool DISPLAY_INVERT = true;
 constexpr bool DISPLAY_SWAP_RB = false;  // true: red and blue are swapped by the panel (MADCTL BGR)

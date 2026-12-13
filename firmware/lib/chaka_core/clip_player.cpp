@@ -70,6 +70,14 @@ void name_cause(ClipInput& in, bool qnx_ever) {
   else if (!in.qnx_up) in.caption = Caption::QnxLost;
 }
 
+Shot text_shot(const ClipInput& in) {
+  Shot s;
+  s.light = 0;
+  s.word = true;
+  s.caption = in.caption;
+  return s;
+}
+
 bool may_wait(const Shot& shown, const ClipInput& now) { return !shown.word || shown.caption == now.caption; }
 
 void ClipPlayer::restart() {

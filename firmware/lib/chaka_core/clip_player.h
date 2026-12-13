@@ -53,6 +53,9 @@ struct Shot {
   }
 };
 
+// The screen of a box with no clips to play: black, with the word and its cause. No icons, the cause names the link.
+Shot text_shot(const ClipInput& in);
+
 // While the speaker sounds the picture may wait, because the amplifier picks up the display bus. New words never do: the
 // screen must not keep saying AUTO over a STOP.
 bool may_wait(const Shot& shown, const ClipInput& now);

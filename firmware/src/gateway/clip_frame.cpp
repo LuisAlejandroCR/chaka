@@ -100,9 +100,9 @@ uint32_t put_block(void* ctx, void* rgb, JRECT* r) {
 }  // namespace
 
 int paint_frame(const chaka::ClipPack& pack, const chaka::Shot& shot, bool swap_rb, const FrameMemory& mem, StripSink sink, void* ctx) {
-  Job j = {nullptr, 0, &shot, swap_rb, &mem, 0, {mem.strip[0], pack.width(), kStripLines, 0}, sink, ctx};
+  Job j = {nullptr, 0, &shot, swap_rb, &mem, 0, {mem.strip[0], kFrameW, kStripLines, 0}, sink, ctx};
   if (shot.light == 0) {
-    while (j.strip.top < pack.height()) {
+    while (j.strip.top < kFrameH) {
       chaka::strip_fill(j.strip, 0);
       finish_strip(j);
     }
@@ -113,7 +113,7 @@ int paint_frame(const chaka::ClipPack& pack, const chaka::Shot& shot, bool swap_
   lgfxJdec dec;
   JRESULT e = lgfx_jd_prepare(&dec, read_jpeg, mem.pool, kJpegPoolLen, &j);
   if (e != JDR_OK) return e;
-  if (dec.width != pack.width() || dec.height != pack.height()) return JDR_FMT2;
+  if (dec.width != kFrameW || dec.height != kFrameH) return JDR_FMT2;
   e = lgfx_jd_decomp(&dec, put_block, 0);
   if (e != JDR_OK) return e;
   finish_strip(j);

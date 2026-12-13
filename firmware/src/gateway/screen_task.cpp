@@ -23,14 +23,13 @@
 namespace screen_task {
 namespace {
 
-constexpr uint32_t kDrawnPollMs = 10;
+constexpr uint8_t kWordsFps = 24;  // how often the words alone are looked at: as with the clips
 constexpr uint32_t kHoldPollMs = 5;
 
 // What loop() asked for and the task has not taken yet. -1: nothing.
 struct Mail {
-  bool fresh = false;
   ScreenModel model;
-  int rotation = -1, invert = -1, swap_rb = -1, spi_mhz = -1, drive = -1, hold = -1, links = -1;
+  int rotation = -1, invert = -1, swap_rb = -1, spi_mhz = -1, drive = -1, hold = -1;
   bool intro = false;
 };
 
@@ -39,7 +38,6 @@ Mail mail;
 Stats stats;
 
 PanelLGFX lcd;
-Screen drawn(lcd);
 chaka::ClipPack pack;
 FrameMemory mem = {};
 std::atomic<bool> sending_{false};
@@ -58,38 +56,39 @@ Mail take_mail() {
   return m;
 }
 
-// Maps the clips and reserves the memory to play them. On failure the reason goes to the serial port.
+uint16_t* new_strip() {
+  return static_cast<uint16_t*>(heap_caps_malloc(kFrameW * kStripLines * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+}
+
+// Maps the clips and reserves the memory to decode them. On failure the reason goes to the serial port.
 bool open_clips() {
   const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "clips");
   if (!part) {
-    Serial.println("screen: drawn, no clips partition");
+    Serial.println("screen: words, no clips partition");
     return false;
   }
   // The total size sits at byte 16 of the header: only what the pack uses is mapped, not the 12 MB.
   uint32_t size = 0;
   if (esp_partition_read(part, 16, &size, sizeof(size)) != ESP_OK || size < chaka::kPackHeaderLen || size > part->size) {
-    Serial.println("screen: drawn, clips partition empty");
+    Serial.println("screen: words, clips partition empty");
     return false;
   }
   const void* data = nullptr;
   spi_flash_mmap_handle_t handle;
   const esp_err_t err = esp_partition_mmap(part, 0, size, SPI_FLASH_MMAP_DATA, &data, &handle);
   if (err != ESP_OK) {
-    Serial.printf("screen: drawn, clips not mapped (%s)\n", esp_err_to_name(err));
+    Serial.printf("screen: words, clips not mapped (%s)\n", esp_err_to_name(err));
     return false;
   }
   const chaka::PackError e = pack.open(static_cast<const uint8_t*>(data), size);
-  if (e != chaka::PackError::None || pack.width() != pins::TFT_WIDTH || pack.height() != pins::TFT_HEIGHT) {
-    Serial.printf("screen: drawn, clips refused (%s, %ux%u)\n", chaka::pack_error_name(e), pack.width(), pack.height());
+  if (e != chaka::PackError::None || pack.width() != kFrameW || pack.height() != kFrameH) {
+    Serial.printf("screen: words, clips refused (%s, %ux%u)\n", chaka::pack_error_name(e), pack.width(), pack.height());
     spi_flash_munmap(handle);
     return false;
   }
-  for (uint16_t*& s : mem.strip) {
-    s = static_cast<uint16_t*>(heap_caps_malloc(pins::TFT_WIDTH * kStripLines * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-  }
   mem.pool = static_cast<uint8_t*>(heap_caps_malloc(kJpegPoolLen, MALLOC_CAP_INTERNAL | MALLOC_CAP_32BIT | MALLOC_CAP_8BIT));
-  if (!mem.strip[0] || !mem.strip[1] || !mem.pool) {
-    Serial.println("screen: drawn, no memory for the clips");
+  if (!mem.pool) {
+    Serial.println("screen: words, no memory for the clips");
     return false;
   }
   Serial.printf("screen: clips, %lu bytes, %u fps\n", (unsigned long)pack.size(), pack.fps());
@@ -113,73 +112,60 @@ void note(bool clips, uint32_t total_us, uint32_t send_us, bool failed) {
   if (total_us > stats.worst_us) stats.worst_us = total_us;
 }
 
-void play_frame(const chaka::Shot& shot, bool swap_rb) {
+// False when the frame could not be read: what is on the panel is then broken.
+bool play_frame(const chaka::Shot& shot, bool clips, bool swap_rb) {
   uint32_t send_us = 0;
   const int64_t t0 = esp_timer_get_time();
   sending_ = true;
   lcd.startWrite();
-  lcd.setAddrWindow(0, 0, pack.width(), pack.height());
+  lcd.setAddrWindow(0, 0, kFrameW, kFrameH);
   const int err = paint_frame(pack, shot, swap_rb, mem, send_strip, &send_us);
   const int64_t t1 = esp_timer_get_time();
   lcd.waitDMA();
   lcd.endWrite();
   sending_ = false;
   const int64_t t2 = esp_timer_get_time();
-  note(true, static_cast<uint32_t>(t2 - t0), send_us + static_cast<uint32_t>(t2 - t1), err != 0);
+  note(clips, static_cast<uint32_t>(t2 - t0), send_us + static_cast<uint32_t>(t2 - t1), err != 0);
+  return err == 0;
 }
 
-chaka::ClipInput input_of(const ScreenModel& m, bool qnx_ever) {
+chaka::ClipInput input_of(const ScreenModel& m) {
   chaka::ClipInput in;
   in.can_up = m.car_alive && m.bus == chaka::BusState::Running;
   in.wifi_up = m.wifi_up;
   in.qnx_up = m.qnx_alive;
   chaka::read_decision(m.qnx_alive, m.decision_fresh, m.who_drives, in);
-  chaka::name_cause(in, qnx_ever);
+  chaka::name_cause(in, m.qnx_ever);
   return in;
 }
 
 void task(void*) {
-  drawn.begin();
-  const bool have_clips = open_clips();
-  if (!have_clips) drawn.boot_animation();
+  lcd.init();
+  lcd.setRotation(pins::CLIP_ROTATION);
+  for (uint16_t*& s : mem.strip) s = new_strip();
+  if (!mem.strip[0] || !mem.strip[1]) {
+    Serial.println("screen: OFF, no memory");
+    vTaskDelete(nullptr);
+  }
+  bool clips = open_clips();
 
   chaka::ClipPlayer player(pack);
-  chaka::FramePacer pacer(pack.fps());
+  chaka::FramePacer pacer(clips ? pack.fps() : kWordsFps);
   chaka::Shot shot, shown;
-  bool on_clips = false, started = false, redraw = true;
+  bool redraw = true;
   bool swap_rb = pins::DISPLAY_SWAP_RB;
   bool hold = true;
-  bool qnx_ever = false;  // heard since power-on
-  int clip_rotation = pins::CLIP_ROTATION;
+  pacer.restart(esp_timer_get_time());
 
   for (;;) {
     const Mail in = take_mail();
-    qnx_ever |= in.model.qnx_alive || in.links > 0;
-
-    const bool clips = have_clips && in.model.takeover;
-    if (clips != on_clips || !started) {
-      if (clips) {
-        lcd.setRotation(clip_rotation);
-        if (started) player.skip_intro();
-        pacer.restart(esp_timer_get_time());
-      } else {
-        drawn.resume();
-      }
-      on_clips = clips;
-      started = redraw = true;
-    }
 
     if (in.rotation >= 0) {
-      const int r = in.rotation & 7;
-      if (!clips) {
-        drawn.set_rotation(r);
-        Serial.printf("rotation %d (drawn screen)\n", r);
-      } else if (r % 2 == 0) {
-        clip_rotation = r;
-        lcd.setRotation(r);
-        Serial.printf("rotation %d (clips)\n", r);
+      if (in.rotation % 2 == 0) {
+        lcd.setRotation(in.rotation);
+        Serial.printf("rotation %d\n", in.rotation);
       } else {
-        Serial.println("rotation: the clips are landscape, use 0, 2, 4 or 6");
+        Serial.println("rotation: the screen is landscape, use 0, 2, 4 or 6");
       }
     }
     if (in.invert >= 0) {
@@ -188,7 +174,6 @@ void task(void*) {
     }
     if (in.swap_rb >= 0) {
       swap_rb = in.swap_rb != 0;
-      drawn.set_swap_rb(swap_rb);
       Serial.printf("swap_rb %d\n", in.swap_rb);
     }
     if (in.spi_mhz > 0) {
@@ -203,26 +188,16 @@ void task(void*) {
       hold = in.hold != 0;
       Serial.printf("hold %d\n", in.hold);
     }
-    if (in.links >= 0) drawn.set_links_seen(in.links != 0);
     if (in.intro) {
       if (clips) player.restart();
       Serial.println(clips ? "intro" : "intro: the clips are not on screen");
     }
     redraw |= in.rotation >= 0 || in.invert >= 0 || in.swap_rb >= 0 || in.spi_mhz > 0;
 
-    if (!clips) {
-      if (in.fresh) {
-        const int64_t t = esp_timer_get_time();
-        drawn.draw(in.model);
-        note(false, static_cast<uint32_t>(esp_timer_get_time() - t), 0, false);
-      }
-      vTaskDelay(pdMS_TO_TICKS(kDrawnPollMs));
-      continue;
-    }
-
+    const chaka::ClipInput now = input_of(in.model);
     if (hold && speaker::busy()) {
       pacer.restart(esp_timer_get_time());  // the clip goes on from here, it does not jump
-      if (chaka::may_wait(shown, input_of(in.model, qnx_ever))) {
+      if (chaka::may_wait(shown, now)) {
         vTaskDelay(pdMS_TO_TICKS(kHoldPollMs));
         continue;
       }
@@ -232,9 +207,15 @@ void task(void*) {
       Guard g;
       stats.skipped += due - 1;
     }
-    for (uint32_t i = 0; i < due; ++i) shot = player.next(input_of(in.model, qnx_ever));
+    for (uint32_t i = 0; i < due; ++i) shot = clips ? player.next(now) : chaka::text_shot(now);
     if (due > 0 && (redraw || !(shot == shown))) {
-      play_frame(shot, swap_rb);
+      if (!play_frame(shot, clips, swap_rb)) {
+        // Flash does not heal: the words alone from here on, over the broken frame and until the next reset.
+        Serial.printf("screen: words, frame %u of %s cannot be read\n", shot.frame, chaka::clip_name(shot.clip));
+        clips = false;
+        shot = chaka::text_shot(now);
+        play_frame(shot, clips, swap_rb);
+      }
       shown = shot;
       redraw = false;
     }
@@ -256,7 +237,6 @@ bool begin() {
 void show(const ScreenModel& m) {
   Guard g;
   mail.model = m;
-  mail.fresh = true;
 }
 
 void set_rotation(int r) { Guard g; mail.rotation = r & 7; }
@@ -266,7 +246,6 @@ void set_spi_mhz(int mhz) { Guard g; mail.spi_mhz = mhz; }
 void set_drive(int level) { Guard g; mail.drive = level & 3; }
 void set_hold(bool on) { Guard g; mail.hold = on; }
 void replay_intro() { Guard g; mail.intro = true; }
-void set_links_seen(bool seen) { Guard g; mail.links = seen; }
 
 bool sending() { return sending_; }
 
