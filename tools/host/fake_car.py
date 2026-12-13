@@ -10,7 +10,8 @@ Commands on stdin:
   conf <0-100>            how sure the simulated autopilot is
   pilot on|off            the autopilot talks | goes silent
   car on|off              the whole car talks | goes silent
-  driver take|give|none   the driver takes the control | gives it back | the car restarted and knows nothing
+  driver take|give|none   the driver takes the control | one press gives it back | the car restarted and knows nothing
+  driver hold             a car that says "give back" in every frame, as the firmware before chaka-test-bench/0.4.0
   frame <id> <hex>        puts one frame on the simulated bus, e.g. frame 7a1 0102
   gateway on|off          the gateway answers | is gone
   quit
@@ -29,7 +30,8 @@ ID_CAR, ID_PILOT, ID_DECISION = 0x120, 0x121, 0x230
 BOX = {0: "DRIVER", 1: "AUTO", 2: "STOP"}
 REASONS = {1: "driver took over", 2: "car silent", 3: "sensor missing", 4: "sensors disagree", 5: "pilot silent",
            6: "low confidence", 7: "obstacle ahead", 8: "path clear"}
-DRIVER = {"none": 0, "take": 1, "give": 2}
+DRIVER = {"none": 0, "take": 1, "give": 2, "hold": 2}
+GIVE_BACK_FRAMES = 3  # what one press lasts in the firmware (kGiveBackMs)
 QNX_WINDOW, DECISION_WINDOW = 1.5, 1.0  # seconds, as in the firmware
 
 
@@ -40,9 +42,14 @@ class Car:
         self.laser, self.ultra, self.conf, self.driver = 900, 900, 90, 0  # None: that sensor does not answer
         self.car = self.pilot = self.gateway = True
         self.car_counter = self.pilot_counter = 0
+        self.press_left = 0  # frames of CarStatus that still carry the press
 
     def car_status(self):
         self.car_counter = (self.car_counter + 1) & 0xFF
+        if self.press_left:
+            self.press_left -= 1
+            if not self.press_left:
+                self.driver = DRIVER["none"]
         flags = (1 if self.laser is not None else 0) | (2 if self.ultra is not None else 0)
         return struct.pack("<HHBBB", self.laser or 0, self.ultra or 0, flags, self.driver, self.car_counter)
 
@@ -60,6 +67,7 @@ class Car:
             setattr(self, word, arg == "on")
         elif word == "driver" and arg in DRIVER:
             self.driver = DRIVER[arg]
+            self.press_left = GIVE_BACK_FRAMES + 1 if arg == "give" else 0
         else:
             return False
         return True

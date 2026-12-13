@@ -57,6 +57,17 @@ expect() {
   fail "$1" "wanted $2 ($3); $(grep '^box: ' "$TMP/car.log" | tail -1); /dev/chaka/decision:"; echo "$dev"
 }
 
+# After every DRIVER, and at the start: nothing is wrong any more, and AUTO still waits for a person.
+BUTTON="driver took over"
+CLEAR="path clear"
+hands_back() { expect "$1" DRIVER "$BUTTON"; say "driver give"; expect "button" AUTO "$CLEAR"; }
+# stays <case> <what it proves>: still DRIVER long after the autopilot would have come back by itself.
+stays() {
+  sleep 2; local dev; dev="$(qnx cat /dev/chaka/decision)"
+  if grep -qx "decision: DRIVER" <<<"$dev" && grep -qx "reason: $BUTTON" <<<"$dev" && box_is "DRIVER ($BUTTON)"; then pass "$1" "$2"
+  else fail "$1" "$2"; echo "$dev"; fi
+}
+
 echo "== host tests"
 for d in bridge takeover_guard charge_guard; do
   if make -C "$HERE/qnx/$d" clean test >"$TMP/host.log" 2>&1; then pass "host" "$d: $(tail -2 "$TMP/host.log" | grep checks)"
@@ -117,25 +128,30 @@ start_guard; sleep 1
 qnx 'pidin -p takeover_guard -F "%a %N" 2>/dev/null; pidin -p chaka_bridge -F "%a %N" 2>/dev/null'
 if qnx '/tmp/takeover_guard' >/dev/null 2>&1; then fail "one guard" "a second copy started"
 else pass "one guard" "a second copy refuses to start"; fi
-CLEAR="path clear"
-expect "healthy" AUTO "$CLEAR"
+expect "starts" DRIVER "$BUTTON"; stays "starts" "nobody handed the car over: no AUTO"
+say "driver give"; expect "healthy" AUTO "$CLEAR"
 say "laser 200"; say "ultra 210"; expect "obstacle" STOP "obstacle ahead"
 say "laser 900"; say "ultra 900"; expect "gone" AUTO "$CLEAR"
 say "ultra 200"; expect "disagree" DRIVER "sensors disagree"
-say "ultra 900"; expect "agree" AUTO "$CLEAR"
+say "driver give"; sleep 1; expect "pressed early" DRIVER "sensors disagree"
+say "ultra 900"; expect "agree" DRIVER "$BUTTON"; stays "agree" "a press during the fault is not kept for later"
+hands_back "agree"
 say "laser off"; expect "no laser" DRIVER "sensor missing"
-say "laser 900"; expect "laser back" AUTO "$CLEAR"
+say "laser 900"; hands_back "laser back"
 say "ultra off"; expect "no ultrasonic" DRIVER "sensor missing"
-say "ultra 900"; expect "both back" AUTO "$CLEAR"
+say "ultra 900"; hands_back "both back"
 say "conf 40"; expect "unsure pilot" DRIVER "low confidence"
-say "conf 90"; expect "sure pilot" AUTO "$CLEAR"
+say "conf 90"; hands_back "sure pilot"
 say "pilot off"; expect "pilot silent" DRIVER "pilot silent"
-say "pilot on"; expect "pilot back" AUTO "$CLEAR"
+say "pilot on"; hands_back "pilot back"
 say "car off"; expect "car silent" DRIVER "car silent"
-say "car on"; expect "car back" AUTO "$CLEAR"
-say "driver take"; expect "button" DRIVER "driver took over"
-say "driver none"; sleep 2; expect "car restarts" DRIVER "driver took over"
-say "driver give"; expect "given back" AUTO "$CLEAR"
+say "car on"; hands_back "car back"
+say "driver take"; expect "button" DRIVER "$BUTTON"
+say "driver none"; sleep 2; expect "car restarts" DRIVER "$BUTTON"
+say "driver hold"; expect "given back" AUTO "$CLEAR"
+say "conf 40"; expect "old car" DRIVER "low confidence"
+say "conf 90"; expect "old car" DRIVER "$BUTTON"; stays "old car" "a request repeated in every frame is one press"
+say "driver none"; sleep 1; hands_back "given back"
 echo "-- cat /dev/chaka/decision"; qnx 'ls -l /dev/chaka/; cat /dev/chaka/decision'
 if qnx 'echo AUTO > /dev/chaka/decision' 2>/dev/null; then fail "read-only" "/dev/chaka/decision accepted a write"
 else pass "read-only" "/dev/chaka/decision refuses writes"; fi
@@ -146,15 +162,15 @@ check "guard killed" "box: UNSURE" box_is UNSURE
 if ! qnx 'test -e /dev/chaka/decision' && status_has '^link: up$' && qnx 'echo 127#01 > /dev/chaka/can'; then
   check "bridge alive" "link up, and it still carries frames" log_has 'bus: 127#01'
 else fail "bridge alive" "$(qnx cat /dev/chaka/status)"; fi
-start_guard; expect "guard back" AUTO "$CLEAR"
+start_guard; hands_back "guard back"
 qnx 'slay -f chaka_bridge >/dev/null'
 check "bridge killed" "box: UNSURE" box_is UNSURE
 check "guard alive" "/dev/chaka/decision: DRIVER, bridge missing" decision_has '^bridge: missing$'
 decision_has '^decision: DRIVER$' || fail "guard alive" "it does not say DRIVER"
-start_bridge; expect "bridge back" AUTO "$CLEAR"
+start_bridge; hands_back "bridge back"
 say "gateway off"; check "gateway lost" "/dev/chaka/status: link down" status_has '^link: down$'
 decision_has '^decision: DRIVER$' && pass "gateway lost" "/dev/chaka/decision: DRIVER" || fail "gateway lost" "not DRIVER"
-say "gateway on"; expect "gateway back" AUTO "$CLEAR"
+say "gateway on"; hands_back "gateway back"
 
 echo "-- cat /dev/chaka/status"; qnx 'cat /dev/chaka/status'
 echo "-- guard log in QNX (last lines)"; qnx 'tail -8 /tmp/guard.log'
