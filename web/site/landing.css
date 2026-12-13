@@ -51,7 +51,7 @@ h1 { margin: 16px 0 20px; font-size: clamp(2rem, 11.6vw, 4.5rem); line-height: 1
 .play .i-play { fill: var(--light); }
 .play .i-pause, .play.on .i-play { display: none; }
 .play.on .i-pause { display: inline; }
-.said { position: relative; display: flex; align-items: center; min-height: 44px; margin-top: 12px; padding: 8px 16px 8px 20px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); overflow: hidden; color: var(--bright); }
+.said { position: relative; display: flex; align-items: center; min-height: 62px; margin-top: 12px; padding: 8px 16px 8px 20px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); overflow: hidden; color: var(--bright); }
 .said::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--tone); }
 
 h2 { font-size: clamp(2rem, 10.4vw, 4rem); line-height: 1; letter-spacing: -.035em; text-wrap: wrap; }
@@ -60,7 +60,7 @@ h2 { font-size: clamp(2rem, 10.4vw, 4rem); line-height: 1; letter-spacing: -.035
 .state b { font-size: 1.125rem; }
 .state b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 12px; border-radius: 50%; background: var(--tone); }
 .state span { color: var(--soft); font-size: .9375rem; }
-button.state:hover { border-color: var(--dim); }
+button.state:not([aria-pressed="true"]):hover { border-color: var(--dim); }
 .state[aria-pressed="true"] { border-color: var(--bright); }
 .state[aria-pressed="true"] span { color: var(--bright); }
 .honesty { margin-top: 8px; color: var(--soft); font-size: .875rem; }
@@ -83,6 +83,7 @@ footer { padding: 8px var(--side) 24px; color: var(--soft); text-align: center; 
 @media (min-width: 640px) {
   .view .picture { aspect-ratio: 16 / 9; }
   .view .frame { --s: max(100cqh / 850, 100cqw / 1511); bottom: calc(-175 * var(--s)); }
+  .said { min-height: 44px; }  /* below this width it has two lines, or room for them: the page does not jump from state to state */
   .tag { left: 16px; top: 16px; }
   .play { left: 16px; bottom: 16px; width: 48px; height: 48px; }
   :root { --top: 64px; }

@@ -107,10 +107,15 @@ def landing(browser, name, shots):
         errors = []
         page = open_page(browser, size, errors, URL, reduced_motion="reduce")
         expect(page.locator("button.state")).to_have_count(3)
-        bad = page.evaluate(LANDING)
+        bad, tops = page.evaluate(LANDING), set()
         for i, word in enumerate(("STOP", "DRIVER", "UNSURE")):
             page.click(f".state >> nth={i}")
             bad += [f"{word}: {b}" for b in page.evaluate(LANDING)]
+            tops.add(page.evaluate("document.querySelector('#proof-title').getBoundingClientRect().top + scrollY"))
+            if page.evaluate("new Set([...document.querySelectorAll('button.state')].map((b) => getComputedStyle(b).borderColor)).size") != 2:
+                bad.append(f"{word}: picked, and its border does not say it")
+        if size[0] >= 375 and max(tops) - min(tops) > 1:
+            bad.append(f"the page jumps from state to state {tops}")
         page.click("summary")
         bad += [f"limits: {b}" for b in page.evaluate(LANDING)]
         if shots:
