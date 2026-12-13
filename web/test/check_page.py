@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""check_page.py: the pages in a real browser: every step of the viewer at every width, keyboard, reduced motion, the wait for
-the button, a changed line of the record, and the live view with a made-up QNX. Starts and stops its own server.
+"""check_page.py: the pages in a real browser: the landing and every step of the viewer at every width, keyboard, reduced
+motion, the wait for the button, a changed line of the record, and the live view with a made-up QNX. Starts and stops its own
+server.
 Run: python web/test/check_page.py [folder for screenshots]   Needs Playwright with Chromium, Firefox and WebKit.
 """
 import json
@@ -34,6 +35,28 @@ MEASURE = """() => {
   for (const s of ['.word', '.cause', '.press', '.hint']) { const r = document.createRange(); r.selectNodeContents(document.querySelector(s));
     const b = r.getBoundingClientRect(); if (b.right > card.right || b.bottom > card.bottom) bad.push(s + ' out of the card'); }
   if (getComputedStyle(stage).display !== 'contents' && card.top < box(stage).top) bad.push('card out of the stage');
+  return bad; }"""
+
+# The same for the landing. The boxes of the car and of the glass are in pixels of table.webp.
+LANDING = """() => {
+  const bad = [], $ = (s) => document.querySelector(s), box = (e) => e.getBoundingClientRect();
+  for (const e of document.querySelectorAll('a,button,summary')) if (box(e).height > 0 && box(e).height < 44) bad.push('small ' + e.textContent);
+  if (document.documentElement.scrollWidth > document.documentElement.clientWidth) bad.push('sideways scroll');
+  if (document.querySelectorAll('h1').length !== 1) bad.push('h1');
+  const f = box($('.photo .frame')), s = f.width / 2000;
+  const part = (x, y, w, h) => ({ left: f.left + x * s, top: f.top + y * s, right: f.left + (x + w) * s, bottom: f.top + (y + h) * s });
+  const layers = { title: box($('h1')), lead: box($('.lead')), go: box($('.go')), chain: box($('.chain')), answer: box($('.answer')), strip: box($('.strip')),
+    car: part(160, 500, 475, 425), glass: part(509, 101, 517, 649) };
+  const list = Object.entries(layers).filter(([n]) => innerWidth >= 1024 || (n !== 'car' && n !== 'glass'));
+  list.forEach(([n, a], i) => list.slice(i + 1).forEach(([m, b]) => {
+    if (n + m !== 'carglass' && a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1) bad.push(n + ' over ' + m); }));
+  if (layers.answer.right > innerWidth || layers.chain.right > innerWidth) bad.push('path cut');
+  for (const e of document.querySelectorAll('.said, .state, .doors section, .tag')) if (e.scrollWidth > e.clientWidth + 1) bad.push('text out of ' + e.className);
+  if (innerWidth < 1024) return bad;
+  const path = box($('.path')), end = part(682, 908, 0, 0);
+  if (Math.hypot(path.left - end.left, path.bottom - end.top) > 2) bad.push('the line is broken');
+  if (layers.title.right > f.left + 160 * s) bad.push('title over the car');
+  if (Math.abs(layers.strip.bottom + scrollY - innerHeight) > 2 && innerWidth / innerHeight > 1.4) bad.push('first screen ' + layers.strip.bottom);
   return bad; }"""
 
 
@@ -73,6 +96,75 @@ def every_step(browser, name, shots):
                 page.click("#next")
         check(not bad and not errors and page.is_disabled("#next"), f"{name} {size[0]}x{size[1]}, {TOTAL} steps", bad[:4] + errors[:3])
         page.context.close()
+
+
+def landing(browser, name, shots):
+    for size in SIZES:
+        errors = []
+        page = open_page(browser, size, errors, URL, reduced_motion="reduce")
+        expect(page.locator("button.state")).to_have_count(3)
+        bad = page.evaluate(LANDING)
+        for i, word in enumerate(("STOP", "DRIVER", "UNSURE")):
+            page.click(f".state >> nth={i}")
+            bad += [f"{word}: {b}" for b in page.evaluate(LANDING)]
+        page.click("summary")
+        bad += [f"limits: {b}" for b in page.evaluate(LANDING)]
+        if shots:
+            page.screenshot(path=os.path.join(shots, f"landing-{size[0]}.png"), full_page=True)
+        check(not bad and not errors, f"{name} landing {size[0]}x{size[1]}", bad[:4] + errors[:3])
+        page.context.close()
+
+
+def story(browser):
+    """What the landing does: the player, the limits, the links, and the page without JavaScript."""
+    errors = []
+    page = open_page(browser, (1440, 900), errors, URL, reduced_motion="reduce")
+    said, pressed = page.locator("#said"), page.locator(".state[aria-pressed=true] b")
+    expect(said).to_contain_text("STOP")
+    page.wait_for_timeout(6000)
+    check(pressed.inner_text() == "STOP" and page.evaluate("document.getAnimations().length") == 0, "landing: with reduced motion the player waits")
+    for i, (word, line) in enumerate((("STOP", "QNX 8.0 · STOP · obstacle ahead · 200 mm / 210 mm"), ("DRIVER", "QNX 8.0 · DRIVER · sensors disagree · 900 mm / 200 mm"),
+                                      ("UNSURE", "No answer from QNX · Wi-Fi lost"))):
+        page.focus(f".state >> nth={i}")
+        page.keyboard.press("Enter")
+        got = said.inner_text().replace("\u00a0", " ")
+        check((pressed.inner_text(), got) == (word, line) and word in page.inner_text("#picked"), f"landing: {word} shows its line", got)
+    check(page.inner_text("#tag") == "Simulated preview", "landing: the scene says that it is simulated")
+    page.click(".links a >> nth=2")
+    check(page.is_visible("#honesty li") and page.url == URL + "#honesty", "landing: What is real opens the limits")
+    for link in ("Story", "Rules"):
+        page.click(f".links a:text-is('{link}')")
+        check(page.evaluate("document.querySelector(location.hash).getBoundingClientRect().top") >= 64, f"landing: {link} stops under the bar")
+    links = page.eval_on_selector_all("main a, .top .pill", "(all) => all.map((a) => [a.textContent, a.getAttribute('href')])")
+    want = {"Open viewer": "demo", "Try demo": "demo", "Connect live ESP32": "live", "Enter demo": "demo", "Connect ESP32": "live"}
+    check(dict(map(tuple, links)) == {text: f"/viewer?mode={mode}" for text, mode in want.items()}, "landing: every button goes to its mode", links)
+    page.context.close()
+
+    page = open_page(browser, (1440, 900), errors, URL)
+    page.evaluate("document.querySelector('#story').scrollIntoView({ behavior: 'instant' })")
+    said, pressed = page.locator("#said"), page.locator(".state[aria-pressed=true] b")
+    for text in ("AUTO", "STOP", "AUTO", "DRIVER", "AUTO", "No answer"):
+        expect(said).to_contain_text(text, timeout=6000)
+    check(True, "landing: the player goes through the three states, each from the clear road")
+    page.click(".state >> nth=1")
+    page.wait_for_timeout(9000)
+    check(pressed.inner_text() == "DRIVER", "landing: it stays on the one picked")
+    page.click("#play")
+    line = said.inner_text()
+    page.wait_for_timeout(5000)
+    check(said.inner_text() == line and page.get_attribute("#play", "aria-label") == "Play", "landing: pause stops it")
+    page.goto(URL + "#honesty")
+    page.reload()
+    expect(page.locator("#honesty li").first).to_be_visible()
+    check(True, "landing: the link of the viewer finds the limits open")
+    page.context.close()
+
+    page = browser.new_context(java_script_enabled=False, viewport={"width": 375, "height": 812}).new_page()
+    page.goto(URL)
+    check(page.is_visible(".photo .table") and page.inner_text("#rules").count("\n") >= 2 and not page.is_visible("#play") and page.evaluate(LANDING) == [],
+          "landing without JavaScript: the picture, the three rules and the links", page.evaluate(LANDING))
+    page.context.close()
+    check(not errors, "landing: no errors in the console", errors)
 
 
 def behavior(browser):
@@ -220,8 +312,10 @@ def main():
                 except Error:
                     print("SKIP", name, "does not start on this computer", flush=True)
                     continue
+                landing(browser, name, shots if name == "chromium" else None)
                 every_step(browser, name, shots if name == "chromium" else None)
                 if name == "chromium":
+                    story(browser)
                     behavior(browser)
                 browser.close()
             browser = p.chromium.launch(args=["--host-resolver-rules=MAP chaka.test 127.0.0.1"])

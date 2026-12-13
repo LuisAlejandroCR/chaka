@@ -51,18 +51,19 @@ code { font: 500 .875rem/1.5 ui-monospace, Consolas, Menlo, monospace; overflow-
 .frame > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 .frame .prop { inset: auto; opacity: 0; }
 .frame .prop.on { opacity: 1; }
-.beam.off { opacity: 0; }
-.halo { stroke: var(--tone); stroke-width: 15; stroke-linecap: round; filter: url(#glow); }
+.beam.off, .lost.off { opacity: 0; }
+.halo { stroke: var(--tone); stroke-width: 13; stroke-linecap: round; opacity: .75; }
 .core { stroke: color-mix(in srgb, var(--tone) 30%, var(--light)); stroke-width: 4; stroke-linecap: round; }
-.cone { fill: color-mix(in srgb, var(--tone) 45%, var(--light)); opacity: .3; }
-.rim { fill: color-mix(in srgb, var(--tone) 45%, var(--light)); fill-opacity: .25; stroke: color-mix(in srgb, var(--tone) 35%, var(--light)); stroke-width: 3; opacity: 0; }
-.echo .rim { opacity: 1; }
+.cone { fill: color-mix(in srgb, var(--tone) 30%, var(--light)); opacity: .28; }
+.rim { fill: none; stroke: color-mix(in srgb, var(--tone) 25%, var(--light)); stroke-width: 2.5; opacity: 0; }
+.echo .rim { opacity: .85; }
 .leader { stroke: var(--ink); stroke-width: 3; }
 .leader polyline { fill: none; }
 .leader circle { fill: var(--ink); stroke: none; }
+.frame .lost { fill: none; stroke: var(--tone); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .screen rect { fill: var(--night); }
 .screen path { fill: none; stroke: var(--tone); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
 [data-tone="auto"] [data-icon="auto"], [data-tone="stop"] [data-icon="stop"], [data-tone="driver"] [data-icon="driver"], [data-tone="unsure"] [data-icon="unsure"] { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) {
-  .prop, .beam, .screen path { transition: opacity .35s ease-out; }
+  .prop, .beam, .lost, .screen path { transition: opacity .35s ease-out; }
 }

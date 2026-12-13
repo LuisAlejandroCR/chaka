@@ -1,43 +1,100 @@
 <!DOCTYPE html>
-<!-- index.html: the first page of chaka, at /: the rule and what the page does not claim. Differs from viewer.html, which replays
-     the record or reads QNX. -->
+<!-- index.html: the landing of chaka, at /. Two screens: what it is, and the three states with a player, the limits and the way in.
+     Its words are those of the fault of the glass in data/run.json, so it is right without the script too. Differs from
+     viewer.html, which replays the record or reads QNX. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>chaka: an obstacle is not a fault</title>
-  <meta name="description" content="A QNX guard takes the wheel from a simulated autopilot the moment anything fails.">
+  <meta name="description" content="A QNX guard takes the wheel from a simulated autopilot the moment anything fails. Try the demo, step by step.">
   <meta name="theme-color" content="#09090a">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter-700.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="assets/table.webp" as="image">
   <link rel="stylesheet" href="base.css">
   <link rel="stylesheet" href="landing.css">
+  <script type="module" src="js/landing.js"></script>
 </head>
 <body>
-<main class="text">
-    <h1>chaka</h1>
-    <p>A QNX guard takes the wheel the moment anything fails.</p>
-    <p><a class="pill full" href="/viewer?mode=demo">Try demo</a></p>
-    <section id="rules" aria-labelledby="rules-title">
-      <h2 id="rules-title">An obstacle is not a fault</h2>
-      <ul>
-        <li><b class="stop">STOP</b> Something is in the way. The car goes on by itself when the way is clear.</li>
-        <li><b class="driver" data-says="fault">DRIVER</b> Something failed. The car stops, and a person gives it back with the button.</li>
-        <li><b class="unsure" data-says="no-answer">UNSURE</b> No answer comes from QNX. The car stops and stays safe.</li>
-      </ul>
-    </section>
-    <section id="honesty" aria-labelledby="honesty-title">
-      <h2 id="honesty-title">What is real, and what is not</h2>
-      <ul>
-        <li>The autopilot is simulated. Nothing here drives by itself, and it is not for a real vehicle.</li>
-        <li>The guard is a process on QNX 8.0, in a virtual machine on a laptop. The boards in the car do not run QNX.</li>
-        <li>The laser measures the distance to one point. It is not a LiDAR and it makes no map.</li>
-        <li>The picture is an illustration. It is not a photo of the real car.</li>
-        <li>The button of the viewer only moves the replay. It sends nothing to a real car.</li>
-        <li>The demo replays a simulated record, event by event. It does not show how fast anything is.</li>
-      </ul>
-    </section>
+<header class="top">
+  <a class="home" href="/">chaka</a>
+  <nav class="links" aria-label="On this page"><a href="#story">Story</a><a href="#rules">Rules</a><a href="#honesty">What is real</a></nav>
+  <a class="pill" href="/viewer?mode=demo">Open viewer</a>
+</header>
+<main>
+  <section class="hero" aria-labelledby="title">
+    <div class="say">
+      <p class="kicker">Open bridge for QNX</p>
+      <h1 id="title">An obstacle <br>is not a fault.</h1>
+      <p class="lead">A QNX guard takes the wheel the moment anything fails.</p>
+      <div class="go">
+        <a class="pill full" href="/viewer?mode=demo">Try demo</a>
+        <a class="pill" href="/viewer?mode=live">Connect live ESP32</a>
+      </div>
+    </div>
+    <div class="photo" id="photo" data-tone="driver">
+      <div class="picture" aria-hidden="true">
+        <div class="frame" id="frame"><img class="table" src="assets/table.webp" alt="" width="2000" height="1125"></div>
+      </div>
+      <div class="path">
+        <ol class="chain" aria-label="The path of every answer">
+          <li><span>Car</span></li><li><span>CAN bus</span></li><li><span>Bridge</span></li><li class="decides"><span>QNX guard</span></li>
+        </ol>
+        <p class="answer"><b class="driver" data-says="fault" id="word">DRIVER</b> <span id="cause">The sensors disagree</span></p>
+      </div>
+    </div>
+  </section>
+  <div class="strip">
+    <p><b class="stop">STOP</b> Obstacle in the way. Resumes when clear.</p>
+    <p><b class="driver" data-says="fault">DRIVER</b> Sensor, bus, or QNX fails. Human takes back control.</p>
+    <p>chaka is Quechua for bridge.</p>
+  </div>
+
+  <section class="proof" id="story" aria-labelledby="proof-title">
+    <div class="player" id="player" data-tone="driver">
+      <div class="view">
+        <div class="picture" aria-hidden="true">
+          <div class="frame"><img class="table" src="assets/table.webp" alt="" width="2000" height="1125"></div>
+        </div>
+        <p class="tag" id="tag">Simulated preview</p>
+        <button type="button" class="play" id="play" aria-label="Play" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M9 6l9 6-9 6z"/><path class="i-pause" d="M9 6.5v11M15 6.5v11"/></svg></button>
+      </div>
+      <p class="said"><code id="said">QNX 8.0 · DRIVER · sensors disagree · 900 mm / 200 mm</code></p>
+    </div>
+    <div class="side">
+      <h2 id="proof-title">Built for real faults.</h2>
+      <div class="states" id="rules" role="group" aria-label="What the car does">
+        <p class="state" data-state="stop" data-tone="stop"><b>STOP</b> <span>Obstacle · Resumes</span></p>
+        <p class="state" data-state="driver" data-tone="driver"><b data-says="fault">DRIVER</b> <span>Fault · Human confirms</span></p>
+        <p class="state" data-state="unsure" data-tone="unsure"><b data-says="no-answer">UNSURE</b> <span>Link lost · Holds safe</span></p>
+      </div>
+      <p class="sr" id="picked" role="status"></p>
+      <details class="honesty" id="honesty">
+        <summary>Simulated autopilot · Real QNX 8.0 VM · Single-point laser</summary>
+        <ul>
+          <li>The autopilot is simulated. Nothing here drives by itself, and it is not for a real vehicle.</li>
+          <li>The guard is a process on QNX 8.0, in a virtual machine on a laptop. The boards in the car do not run QNX.</li>
+          <li>QNX answers AUTO, STOP or DRIVER. UNSURE means that no answer came from QNX.</li>
+          <li>The laser measures the distance to one point. It is not a LiDAR and it makes no map.</li>
+          <li>The picture is an illustration. It is not a photo of the real car.</li>
+          <li>The demo replays a simulated record, event by event. It does not show how fast anything is, and its button sends nothing to a real car.</li>
+        </ul>
+      </details>
+    </div>
+    <div class="doors">
+      <section aria-labelledby="demo-title">
+        <h3 id="demo-title">Interactive demo</h3><p>No hardware needed</p>
+        <a class="pill full" href="/viewer?mode=demo">Enter demo</a>
+      </section>
+      <section aria-labelledby="live-title">
+        <h3 id="live-title">Live hardware</h3><p>ESP32 + QNX bridge</p>
+        <a class="pill" href="/viewer?mode=live">Connect ESP32</a>
+      </section>
+    </div>
+  </section>
 </main>
+<footer><p>chaka is Quechua for bridge.</p></footer>
 </body>
 </html>
