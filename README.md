@@ -135,7 +135,8 @@ The car opens its own Wi-Fi, so this needs no router, no internet, no app and no
 2. On the phone, join `chaka-remote` with that password. If the phone says that there is no internet, stay on it.
 3. Open `http://192.168.4.1` and turn the phone sideways.
 4. Press the brake. `HOLD` comes on and keeps it pressed, so both thumbs are free: move the lever to `D` and press the throttle,
-   which lets it go. `−` and `+` on the wheel change the top speed: 40, 60 or 80 % of the power.
+   which lets it go. `−` and `+` on the wheel change the top speed, only in `D`: 40, 60 or 80 % of the power. `R` always goes
+   at 40 %, and each time that the lever gets to `D` it starts at 40 % too.
 
 Touching the wheel, a pedal, a paddle or the lever takes the car from the autopilot, also while it waits for an obstacle to
 leave. `Give to autopilot` does the same as the button on the car; keep the page open until the car sets off, about a second

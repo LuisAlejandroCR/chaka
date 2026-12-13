@@ -149,7 +149,7 @@ void test_nobody_goes_over_the_limit() {
       for (const int throttle : {1, 50, 100, 101, 255}) {
         for (const int steering : {-128, -100, -33, 0, 33, 100, 127}) {
           c.throttle(throttle, steering, level);
-          const int limit = kLevelMaxPct[level < 1 ? 0 : level > kLevels ? kLevels - 1 : level - 1];
+          const int limit = kLevelMaxPct[level < 1 || g == Gear::R ? 0 : level > kLevels ? kLevels - 1 : level - 1];
           const int left = g == Gear::D ? c.wheels.left : -c.wheels.left;
           const int right = g == Gear::D ? c.wheels.right : -c.wheels.right;
           TEST_ASSERT_TRUE(left >= 0 && left <= kSpeedMaxPct && right >= 0 && right <= kSpeedMaxPct);
@@ -161,6 +161,51 @@ void test_nobody_goes_over_the_limit() {
       }
     }
   }
+}
+
+void test_row_9_the_paddles_count_only_in_d() {
+  HandCar c;
+  const auto in = [&](Gear g) {  // the phone says speed 3 all the time, also while the lever moves
+    c.phone = Controls{};
+    c.phone.brake = true, c.phone.level = 3;
+    c.run(500);
+    TEST_ASSERT_TRUE(c.manual.shift(g, c.now));
+    c.phone.brake = false;
+    c.run(200);
+  };
+  const auto full = [&](int level) { c.throttle(100, 0, level), c.run(1500); };
+  in(Gear::R);
+  for (const int level : {1, 2, 3}) {
+    full(level);
+    TEST_ASSERT_TRUE(c.is(-kLevelMaxPct[0], -kLevelMaxPct[0]));
+  }
+  for (const Gear before : {Gear::N, Gear::P, Gear::R}) {
+    in(before);
+    in(Gear::D);
+    full(3);  // what the phone said before it knew of D, and for as long as it does not say 1
+    TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+    TEST_ASSERT_EQUAL_UINT8(1, c.manual.level());
+    full(1);
+    full(3);  // and from 1, the paddles
+    TEST_ASSERT_TRUE(c.is(kLevelMaxPct[2], kLevelMaxPct[2]));
+  }
+
+  HandCar own;  // also when it is the autopilot who puts it in D
+  own.phone.level = 3;
+  own.drive_alone();
+  own.throttle(100, 0, 3), own.run(1500);
+  TEST_ASSERT_TRUE(own.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+
+  HandCar stays;  // but not when the lever never left D: there the phone goes on showing the 3 that it says
+  stays.put_in(Gear::D);
+  stays.phone.level = 3;
+  stays.run(100);
+  stays.drive_alone();
+  stays.phone_talks = false;
+  stays.run(1000);
+  stays.phone_talks = true;
+  stays.throttle(100, 0, 3), stays.run(1500);
+  TEST_ASSERT_TRUE(stays.is(kLevelMaxPct[2], kLevelMaxPct[2]));
 }
 
 void test_row_3_a_released_throttle_slows_down_gently() {
@@ -635,9 +680,10 @@ void test_an_order_from_before_a_gap_does_nothing() {
       TEST_ASSERT_TRUE(a.c.still() && a.c.manual.gear() == Gear::P);
     }
     TEST_ASSERT_EQUAL(PhoneAsks::Nothing, a.arrives("b", a.c.now + 1));  // nor does a moment that has not come yet
-    a.talks("c 0 0 1 1 3 0", 500);  // the phone is back: everything works again
+    a.talks("c 0 0 1 1 1 0", 500);  // the phone is back: everything works again
     TEST_ASSERT_EQUAL(PhoneAsks::Nothing, a.arrives("g D", a.c.now));
     TEST_ASSERT_EQUAL(PhoneAsks::Press, a.arrives("b", a.c.now));
+    a.talks("c 0 0 1 1 1 0", 100);
     a.talks("c 100 0 0 1 3 0", 100);
     TEST_ASSERT_TRUE(a.c.is(80, 80));
   }
@@ -759,6 +805,7 @@ void run_manual_tests() {
   RUN_TEST(test_a_message_from_before_the_cut_does_not_move_the_car_forward);
   RUN_TEST(test_gears_change_standing_still_with_the_brake);
   RUN_TEST(test_row_8_the_phone_never_grants_auto);
+  RUN_TEST(test_row_9_the_paddles_count_only_in_d);
   RUN_TEST(test_a_silenced_car_does_not_move_by_hand);
   RUN_TEST(test_phone_messages);
   RUN_TEST(test_one_phone_drives_and_the_others_watch);

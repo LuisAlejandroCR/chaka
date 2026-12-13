@@ -28,7 +28,7 @@ struct Controls {
   int8_t steering = 0;    // -100, all to the left, to 100
   bool brake = false;
   bool touched = false;   // a finger rests on the wheel, the throttle or the brake, even if it asks for nothing yet
-  uint8_t level = 1;      // 1 to kLevels
+  uint8_t level = 1;      // 1 to kLevels. The one that counts is ManualDrive::level()
   uint8_t cuts_seen = 0;  // the last ManualDrive::cuts() this phone heard of
 };
 
@@ -48,6 +48,8 @@ struct Turning {
 //   7  Obstacle, in D                 it stops at once, and only R moves. Once it is gone, the throttle has to be released,
 //                                     in a message sent after the cut: an older one that arrives late moves nothing forward
 //   8  The button of the phone        not here: it is the button of the car (press_driver_button in test_bench)
+//   9  The paddles                    only in D: R always goes at speed 1, and each time that the lever gets to D it starts
+//                                     at 1 too, whatever the phone says, until the phone says 1 and then another one
 // The gear changes only with the car standing still and the brake held. While the autopilot has the car, it is D.
 // Nothing here can give the car to the autopilot. And what moves, gives or shifts needs a fresh order, while what stops
 // does not: a brake, or a hand that takes the car, counts however late it arrives.
@@ -74,6 +76,7 @@ class ManualDrive {
   Turning update(MotorRule& autopilot, uint32_t now_ms);
 
   Gear gear() const { return gear_; }
+  uint8_t level() const;                           // the speed of the paddles that the car uses: row 9
   MotorState state() const { return state_; }      // of the wheels, whoever drives
   bool moving() const { return moving_; }          // the wheels have power
   bool by_hand() const { return power_ != 0; }     // and it is the person who gives it
@@ -89,6 +92,8 @@ class ManualDrive {
   uint32_t lost_ms_ = 0;        // the last time it went silent
   bool hand_ = false, braked_ = false;  // in any message since the last update(), also if the next one let go
   Gear gear_ = Gear::P;
+  Gear was_in_ = Gear::P;       // at the last update()
+  bool from_one_ = false;       // since the lever got to D, until the phone says speed 1
   int32_t power_ = 0;           // in thousandths of 1 %, towards the gear
   uint32_t updated_ms_ = 0;
   bool moving_ = false;

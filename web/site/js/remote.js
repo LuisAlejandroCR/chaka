@@ -20,6 +20,7 @@
 // What it gives back:
 //   onHands(hands)   on each change, { throttle 0..100, steering -100..100, brake, hold, touched, level 1..3 }; also remote.hands.
 //                    touched: a finger is on any control, also where it moves nothing, as on the throttle in STOP
+//                    level: the paddles change it only in D, and out of D it is 1 again, so each D starts at 1
 //   onGear(letter)   the lever was moved there. If the gear of the state does not follow, the lever shakes
 //   onButton()       the button of the car was pressed
 // HOLD, as the Auto Hold of a real car: the brake that stopped the car stays pressed by itself, so one thumb can turn while the
@@ -161,6 +162,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
   const locked = () => v.state === "STOP";
   const nobody = () => v.why === "nobody took over";
   const parked = () => v.gear === "P" || v.gear === "N";
+  const paddles = () => v.gear === "D";  // they are for the top speed, and R is always slow
   const handed = () => v.state === "AUTO" || v.state === "TAKEOVER";  // the car is not of the person, or not yet
   const stands = (ms) => stoodAt !== 0 && performance.now() - stoodAt >= ms;
 
@@ -223,6 +225,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     flag(el.shifter, "is-fading", !shown && online && !v.moving && pressed() <= 5 && mode !== "AUTO" && mode !== "TAKEOVER");
     flag(el.pill, "is-visible", online && !shown && mode !== "TAKEOVER");
     text(el.letter, v.gear);
+    for (const node of [el.minus, el.plus]) { flag(node, "is-off", !paddles()); attr(node, "aria-disabled", !paddles()); }
     move(el.knob, `translateY(${KNOB_Y[wants]}px)`);
     move(el.stick, `scaleY(${TILT[wants]})`);
     text(el.head, online ? v.gear : "");
@@ -287,6 +290,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     if (v.gear !== before) { engaged = v.gear === "D"; stay(STAYS_MS); }
     if (v.gear !== before && v.gear === "P" && asked !== "P") hand.hold = false;  // nobody asked: the car lost this phone for a moment
     if (asked === v.gear) asked = null;
+    if (!paddles()) hand.level = 1;
     if (!drives()) letGo();
     if (handed()) { staysUntil = 0; if (!hand.wheel) centre(); }
     barred = v.gear === "D" && !v.moving && !handed() && v.link !== "offline" && (locked() || (barred && (braked() || holding())));
@@ -401,7 +405,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     if (navigator.vibrate) navigator.vibrate(60);
   }
   function paddle(by) {
-    if (!drives()) return;
+    if (!drives() || !paddles()) return;
     hand.level = clamp(hand.level + by, 1, LEVELS);
     tell();
   }
@@ -464,8 +468,8 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
       let tap = null;
       return follow(node, (e) => {
         e.stopPropagation();
-        tap = { x: e.clientX, y: e.clientY, time: e.timeStamp, counts: !handed(), steers: !hand.wheel };
-        node.classList.add("is-hit");
+        tap = { x: e.clientX, y: e.clientY, time: e.timeStamp, counts: !handed() && paddles(), steers: !hand.wheel };
+        if (paddles()) node.classList.add("is-hit");
         if (tap.steers) grab(e);
       }, (e) => {
         if (tap.counts && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= TAP_PX) return;
@@ -512,7 +516,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
         glide(to, Math.abs(to - hand.degrees) / KEY_TURN * 1000);
         held.set(key, release.wheel);
       } else if (key === "-" || key === "+" || key === "=") return paddle(key === "-" ? -1 : 1), true;
-      else if (key >= "1" && key <= String(LEVELS)) hand.level = Number(key);
+      else if (key >= "1" && key <= String(LEVELS)) { if (paddles()) hand.level = Number(key); }
       else if (key.length === 1 && GEARS.includes(key.toUpperCase())) return ask(key.toUpperCase()), true;
       else return false;
       tell();

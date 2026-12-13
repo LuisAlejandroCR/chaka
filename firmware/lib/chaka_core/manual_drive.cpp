@@ -20,6 +20,7 @@ char gear_letter(Gear g) { return "PRND"[static_cast<uint8_t>(g) & 3]; }
 void ManualDrive::controls(const Controls& c, uint32_t heard_ms) {
   late(c);
   c_ = c;
+  if (c.level <= 1) from_one_ = false;
   heard_ = true;
   heard_ms_ = heard_ms;
 }
@@ -41,6 +42,10 @@ bool ManualDrive::shift(Gear wanted, uint32_t now_ms) {
   if (!here(now_ms) || autopilot_has_it_ || !c_.brake || moving_ || rolls_) return false;
   gear_ = wanted;
   return true;
+}
+
+uint8_t ManualDrive::level() const {
+  return gear_ != Gear::D || from_one_ ? 1 : static_cast<uint8_t>(clamp(c_.level, 1, kLevels));
 }
 
 bool ManualDrive::takes_the_car(const MotorRule& autopilot, const TakeoverDecision& last_heard, uint32_t now_ms) const {
@@ -77,6 +82,8 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
   autopilot_has_it_ = autopilot.has_the_car();
   if (autopilot_has_it_) gear_ = Gear::D;
   else if (!heard_) gear_ = Gear::P;
+  if (gear_ == Gear::D && was_in_ != Gear::D) from_one_ = true;
+  was_in_ = gear_;
   state_ = autopilot.state();
 
   if (autopilot.sees_obstacle() && !near_) ++cuts_;
@@ -105,8 +112,7 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
       power_ = (own.left > own.right ? own.left : own.right) * kPerPct;
       autopilot.yield();
     }
-    const int32_t level = clamp(c_.level, 1, kLevels);
-    const int32_t asked = pressed ? clamp(c_.throttle, 0, 100) * kLevelMaxPct[level - 1] * (kPerPct / 100) : 0;
+    const int32_t asked = pressed ? clamp(c_.throttle, 0, 100) * kLevelMaxPct[level() - 1] * (kPerPct / 100) : 0;
     const int32_t slower = passed_ms < kSlowDownMs ? power_ - static_cast<int32_t>(passed_ms) * kReleasePerMs : 0;
     power_ = slower > asked ? slower : asked;
     out = by_wheel();

@@ -601,6 +601,55 @@ def hold(browser, name, shots):
     return c.failed
 
 
+def paddles(browser, name, shots):
+    """The paddles change the top speed in D and nowhere else."""
+    c = Check(name, shots)
+    c.do("qnx driver")
+    c.do("laser 900")
+    p = Phone(browser, name)
+    level, off = lambda: p.text(".rc-level"), lambda: p.has(".rc-plus", "is-off") and p.has(".rc-minus", "is-off")
+    turns = lambda pct: c.motors(lambda s, l, r: (l, r) == (pct, pct))
+    c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.dressed())
+    time.sleep(0.4)
+    p.tap(1, ".rc-brake", 0.5, 0.7)
+    seen = []
+    for letter in "NPR":
+        p.tap(2, f"[data-gear={letter}]")
+        c.wait(lambda: p.text(".rc-letter") == letter)
+        p.tap(1, ".rc-plus")
+        p.page.keyboard.press("3")
+        seen.append((level(), off(), p.page.locator(".rc-plus").get_attribute("aria-disabled")))
+    c(seen == [("1", True, "true")] * 3, f"paddles: in N, P and R they are dimmed and change nothing {seen}")
+    c.shot(p, "paddles-off")
+    p.down(1, ".rc-accel", 0.5, 0.01)
+    c(turns(-40), "paddles: R with the throttle to the floor is speed 1")
+    p.tap(2, ".rc-plus")
+    c(level() == "1" and turns(-40), "paddles: and one more press while it goes back changes nothing")
+    p.up(1)
+    p.gear("D")
+    c(c.wait(lambda: p.text(".rc-letter") == "D") and level() == "1" and not off(), "paddles: in D they are lit, and it starts at 1")
+    p.down(1, ".rc-accel", 0.5, 0.01)
+    up = [turns(40)]
+    for pct in (60, 80):
+        p.tap(2, ".rc-plus")
+        up.append(turns(pct))
+    c(all(up) and level() == "3", f"paddles: in D, with the throttle to the floor, 40, 60 and 80 % {up}")
+    p.up(1)
+    for letter in "RD":
+        p.down(1, ".rc-brake", 0.5, 0.7)
+        c.wait(lambda: p.has(LIT, "is-visible"))
+        p.up(1)
+        p.tap(2, f"[data-gear={letter}]")
+        c.wait(lambda: p.text(".rc-letter") == letter)
+        p.down(1, ".rc-accel", 0.5, 0.01)
+        way = -40 if letter == "R" else 40
+        c(level() == "1" and turns(way), f"paddles: from speed 3, {letter} starts at 1 again: {way} %")
+        p.up(1)
+    c(not p.errors, f"no error in the page {p.errors}")
+    p.context.close()
+    return c.failed
+
+
 def two_drives(browser, name, shots, size):
     """The two drives of the author, with two thumbs: the left one is always on the wheel, the right one does all the rest."""
     c = Check(name, shots)
@@ -860,7 +909,12 @@ def share(browser, name, shots):
     key.press("Enter")
     c(js("log.presses === 1 && !log.hands.brake"), "site: Enter presses it")
     key.press("3")
-    c(js("log.hands.level === 3"), "site: 1, 2 and 3 are the speeds")
+    slow = js("log.hands.level === 1")
+    key.down(" ")
+    key.press("d")
+    key.up(" ")
+    key.press("3")
+    c(slow and js("log.hands.level === 3"), "site: 1, 2 and 3 are the speeds, and only in D")
 
     told = js("JSON.stringify(log)")
     for where in (".rc-brake", ".rc-accel", ".rc-wheel", ".rc-give", "[data-gear=P]"):
@@ -928,6 +982,7 @@ def main():
             with sync_playwright() as play:
                 browser = getattr(play, name).launch()
                 failed += share(browser, name, a.shots) + pictures(browser, name, a.shots) + hold(browser, name, a.shots)
+                failed += paddles(browser, name, a.shots)
                 failed += sum(two_drives(browser, name, a.shots, size) for size in (SIZE, LOW, SMALL))
                 failed += drive(browser, name, a.shots, car)
                 browser.close()

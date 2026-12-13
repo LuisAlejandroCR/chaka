@@ -377,6 +377,27 @@ class Rehearsal:
         self.phone.say("g " + letter)
         self.result(self.wait(lambda: any(w == "gear" and s == f"{where} stays" for _, w, s in self.changes(mark)), 2), name, what)
 
+    def paddles(self):
+        """Row 9: in R the paddles do nothing, and each D starts at speed 1. The typed phone says 3 all the time."""
+        phone = self.phone
+        self.gear("row 9", "R")
+        for level in (2, 3):
+            phone.hand(throttle=100, level=level)
+            time.sleep(0.3)
+            self.turns("row 9", f"in R the phone says speed {level}, and the car goes at 1", lambda l, r: l == r == -40)
+        phone.hand(brake=1, level=3)
+        time.sleep(0.6)
+        phone.say("g D")
+        time.sleep(0.2)
+        phone.hand(throttle=100, level=3)
+        time.sleep(0.3)
+        self.turns("row 9", "in D it starts at 1, also while the phone still says 3", lambda l, r: l == r == 40)
+        phone.hand(throttle=100)
+        time.sleep(0.3)
+        phone.hand(throttle=100, level=3)
+        self.turns("row 9", "and once it says 1, the paddles count", lambda l, r: l == r == 80)
+        phone.hand()
+
     def give_back_by_phone(self, name):
         self.phone.hand()
         self.waits(name)
@@ -454,6 +475,7 @@ class Rehearsal:
         mark, since = len(self.car.lines), time.monotonic()
         phone.hand(throttle=100, level=3, brake=1)
         self.after("row 4", "the brake, with the throttle still pressed", since, mark, 0, 0.4)
+        self.paddles()
         phone.hand(throttle=100, level=3)
         self.turns("row 7", "in speed 3", lambda l, r: l == r == 80)
         mark, since = len(self.car.lines), time.monotonic()

@@ -100,6 +100,7 @@
 .rc-paddle::before { content: ""; position: absolute; inset: -14px 0 -14px -20px; } /* what a thumb can hit */
 .rc-plus::before { inset: -14px -20px -14px 0; }
 .rc .rc-paddle.is-hit { transform: translateY(-50%) scale(0.93); border-color: var(--state); color: var(--state); }
+.rc .rc-paddle.is-off { color: #3F3F46; border-color: #202026; background: #101014; box-shadow: none; cursor: not-allowed; } /* out of D */
 .rc-rotor {
   width: 88%; height: 88%; position: relative; z-index: 2; border-radius: 50%; cursor: grab; will-change: transform;
 }
@@ -278,6 +279,8 @@
 }
 .rc.has-wheel .rc-paddle.is-hit { color: transparent; border-color: transparent; transform: translateY(-50%); }
 .has-wheel .rc-paddle.is-hit::after { opacity: 1; }
+.rc.has-wheel .rc-paddle.is-off { color: transparent; border-color: transparent; background: none; }
+.has-wheel .rc-paddle.is-off::after { opacity: 1; background: radial-gradient(closest-side, rgb(9 9 11 / 0.82) 55%, transparent); }
 
 /* One picture twice, cut where the lever comes out of its boot: the upper part gets shorter or taller over that line. */
 .rc-foot, .rc-stick { position: absolute; inset: 0; pointer-events: none; }
