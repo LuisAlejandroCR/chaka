@@ -3,16 +3,16 @@
 // without a jump, or goes through a short blackout. Without clips the words stay on black. app.js says what to show.
 
 /** The clip that stays on for each word, and the clips that join two words. Any other change is a blackout. */
-export const LOOPS = { AUTO: "auto_loop", STOP: "stop_loop", DRIVER: "home_loop", UNKNOWN: "unsure_loop" };
+export const LOOPS = { AUTO: "auto_loop", STOP: "stop_loop", DRIVER: "home_loop", UNSURE: "unsure_loop" };
 export const BRIDGES = {
-  AUTO: { STOP: "auto_to_stop", UNKNOWN: "to_unsure", DRIVER: "auto_to_driver" },
+  AUTO: { STOP: "auto_to_stop", UNSURE: "to_unsure", DRIVER: "auto_to_driver" },
   STOP: { AUTO: "stop_to_auto", DRIVER: "stop_to_driver" },
   DRIVER: { AUTO: "home_to_auto" },
 };
 export const FADE = [0, 0, 0, 12, 38, 76, 128, 190];  // light of the blackout, read backwards
 export const START = { clip: null, frame: 0, scene: null, dark: 1 };
 
-const COLORS = { AUTO: "#22c55e", STOP: "#ef4444", DRIVER: "#3b82f6", UNKNOWN: "#fbbf24" };
+const COLORS = { AUTO: "#22c55e", STOP: "#ef4444", DRIVER: "#3b82f6", UNSURE: "#f5b800" };
 const INK = "#f4f6f8", WORD = "700 30px Inter, sans-serif", CAUSE = "500 15px Inter, sans-serif", TAG = "700 10px Inter, sans-serif";
 const W = 320, H = 240, DIM = .3, AHEAD = 4;
 
@@ -55,7 +55,7 @@ export function step(s, word, packs) {
 export function createScreen(canvas, { base = "assets/clips/", still = false } = {}) {
   if (!canvas.hasAttribute("width")) Object.assign(canvas, { width: W, height: H });
   const ctx = canvas.getContext("2d", { alpha: false }), packs = {}, asked = {}, images = new Map();
-  let now = START, said = null, scene = "UNKNOWN", seen = true, resting = false, request = 0, due = 0, beat = 0;
+  let now = START, said = null, scene = "UNSURE", seen = true, resting = false, request = 0, due = 0, beat = 0;
 
   // ---- files ----
 
@@ -178,7 +178,7 @@ export function createScreen(canvas, { base = "assets/clips/", still = false } =
 
   function show({ word, cause = "", lost = [] }) {
     said = { word, cause, lost };
-    scene = word in LOOPS ? word : "UNKNOWN";
+    scene = word in LOOPS ? word : "UNSURE";
     canvas.dataset.word = word;
     still ? pose() : paint();
     const bridge = !still && BRIDGES[now.scene]?.[scene];
