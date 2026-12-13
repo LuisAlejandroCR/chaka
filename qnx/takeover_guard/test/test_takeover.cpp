@@ -439,6 +439,15 @@ static void the_button_of_the_firmware_needs_one_press() {
         CHECK(b.waits_for_the_button());
         run(20);
         CHECK(b.waits_for_the_button());
+        for (int later = 5; later < 10; later++) {      // given back, and then the driver thinks better of it
+            press();
+            run(later, lost);
+            press();
+            run(3, lost);
+            CHECK(b.waits_for_the_button());
+            run(20);
+            CHECK(b.waits_for_the_button());
+        }
     }
 }
 

@@ -323,6 +323,18 @@ static void test_take_stays_until_qnx_says_driver() {
   TEST_ASSERT_EQUAL(DriverRequest::None, r.now(false, false, 60100));           // done: it does not come back later
 }
 
+// Pressed to give the car back, and pressed again while QNX still waits for things to settle and says DRIVER.
+static void test_second_press_takes_the_car_again() {
+  DriverRequests r;
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 1000));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(true, 1530));           // as soon as the button allows it
+  for (uint32_t t = 1530; t < 2530; t += 100)                            // that DRIVER is the one from before
+    TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(true, false, t));
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 2530));
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 2531));       // one press still gives it back
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 3531));       // a second later it is a press of its own
+}
+
 // The car stopped hearing QNX, and QNX may not know: the car says it, until QNX answers DRIVER.
 static void test_lost_decisions_ask_for_the_driver() {
   DriverRequests r;
@@ -593,6 +605,7 @@ int main(int, char**) {
   RUN_TEST(test_one_press_is_always_enough);
   RUN_TEST(test_give_back_does_not_stay);
   RUN_TEST(test_take_stays_until_qnx_says_driver);
+  RUN_TEST(test_second_press_takes_the_car_again);
   RUN_TEST(test_lost_decisions_ask_for_the_driver);
   RUN_TEST(test_press_needs_to_hold);
   RUN_TEST(test_loose_button_counts_once);
