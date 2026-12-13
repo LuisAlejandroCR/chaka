@@ -64,11 +64,11 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | QNX 8.0 guest in QEMU, inside WSL2 | Runs | `tools/qemu/boot_qnx.sh` |
 | Network link out of the QNX guest | Runs: 5 of 5 lines echoed by the WSL2 host | `qnx/echo_client/`, `tools/qemu/run_echo_test.sh` |
 | Bridge: the CAN bus as `/dev/chaka/can`, for any QNX program to read and write | Runs against a **simulated** gateway: 11 checks | `qnx/bridge/`, `tools/qemu/run_takeover_test.sh` (P1) |
-| Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER`, and the button that gives the car back | Runs against a **simulated** car: 36 checks | `qnx/takeover_guard/`, same script (P2) |
+| Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER`, and the button that gives the car back | Runs against a **simulated** car: 60 checks | `qnx/takeover_guard/`, same script (P2) |
 | One process dies and the other lives; the box falls back to `UNSURE` | Runs against a **simulated** box: 14 checks | Same script (P3) |
-| The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 60 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
+| The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 79 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
-| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 31 of 31 host tests | `firmware/`, `pio run`, `pio test -e native` |
+| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 38 of 38 host tests | `firmware/`, `pio run`, `pio test -e native` |
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | Runs on the real boards with **typed distances**, no sensors yet: 48 checks, before the rule of the button; **pending** with it | `tools/host/rehearse.py` |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
 | Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
@@ -100,13 +100,18 @@ be adjusted with measurements.
 | Answer | When |
 |---|---|
 | `AUTO` | Car and autopilot talk, both sensors answer and agree, the autopilot is confident, the way is clear, all of it held for a while, and the driver handed the car over |
-| `STOP` | Both sensors see an obstacle close, whatever the autopilot says; or only one of them does, for half a second at most |
-| `DRIVER` | The driver took the control, the sensors disagree, one is missing, the autopilot is unsure, or someone went silent |
+| `STOP` | Nothing has failed, and both sensors see an obstacle close; or they disagree, at any distance, for half a second in all at most |
+| `DRIVER` | The driver took the control, the sensors disagree for longer, one is missing, the autopilot is unsure, or someone went silent; also while an obstacle has the car stopped |
 
 **A person gives the car back.** Once the answer is `DRIVER`, for any reason, it stays `DRIVER` until the driver presses
 the button of the car: a fault that fixes itself never brings `AUTO` back. It is the same when the guard starts, and a
 restart of the car's board changes nothing. One press is enough, and it counts only once everything is fine: pressed
-during the fault it does nothing, not even later. `STOP` needs no button: the obstacle goes away and `AUTO` returns.
+during the fault it does nothing, not even later. Pressed again within a second, it takes the car back. `STOP` needs no
+button: the obstacle goes away and `AUTO` returns.
+
+**A link can fail in one direction only.** If the car hears nothing from QNX for 0.6 s, it stops its wheels and asks for
+`DRIVER` by itself, because QNX may still hear the car and go on saying `AUTO`. From then on no `AUTO` moves the car
+until QNX has said `DRIVER` and the driver presses the button.
 
 ### The second example: a battery charge guard
 
@@ -254,7 +259,7 @@ modules already have: with the power off, CANH to CANL should read about 60 Ω.
 | Screen | Tone | Meaning |
 |---|---|---|
 | Green `AUTO` | rising | The autopilot may drive |
-| Red `STOP` | low | Both sensors see an obstacle |
+| Red `STOP` | low | There is an obstacle, or the sensors disagree and may be about to see one |
 | Blue `DRIVER` | two equal | The human drives; the reason is below the word |
 | Green `CHARGE` (battery example) | rising | The battery is fresh, has no faults and accepted the last request |
 | Red `BLOCK` (battery example) | low | The battery is silent, has a fault, rejected the request, did not answer it, or is full |
@@ -303,7 +308,7 @@ or the USB battery that powers both boards. The pins of the motors will be liste
 | Board | Commands |
 |---|---|
 | `gateway` | `dump`, `ip`, `demo 0-8`, `say`, `cue 0-6`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1` |
-| `test_bench` | `source knobs\|sensors\|sim` (`sim` is forgotten at every reset), `laser on\|off\|<mm>`, `ultra on\|off\|<mm>` (mm only with `sim`), `pilot on\|off`, `car on\|off`, `driver`, `conf <0-100>`, `speed <0-80> [right]`, `wheels left\|right\|both\|stop` |
+| `test_bench` | `source knobs\|sensors\|sim` (`sim` is forgotten at every reset), `laser on\|off\|<mm>`, `ultra on\|off\|<mm>` (mm only with `sim`), `pilot on\|off`, `qnx on\|off` (its decisions reach the car or not), `car on\|off`, `driver`, `conf <0-100>`, `speed <0-80> [right]`, `wheels left\|right\|both\|stop` |
 | `bms_sim` | `mute`, `talk`, `fault ot\|ov\|cell`, `clear`, `soc <0-100>`, `led <gpio>` |
 
 </details>
