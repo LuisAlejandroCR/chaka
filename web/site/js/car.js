@@ -45,12 +45,12 @@ export async function createCar(bytes) {
 
   /** What QNX says, what the phone would show, and the wheels: speed 1 is the pace of the autopilot, and below zero is reverse. */
   function view() {
-    const [left, raised, phoneLeft, phoneRaised, fresh, gear, moving, givesBack, k, blocked, a, b] = new Int32Array(c.memory.buffer, c.view(), 12);
+    const [left, raised, phoneLeft, phoneRaised, fresh, gear, moving, givesBack, k, blocked, a, b, byHand] = new Int32Array(c.memory.buffer, c.view(), 13);
     cuts = k;
     return {
       qnx: { decision: word(0), reason: word(1), still: word(2), left, raised: raised === 1 },
       phone: { state: word(3), why: word(4), stillWrong: word(5), secondsLeft: phoneLeft, raised: phoneRaised === 1, gear: GEARS[gear], moving: moving === 1, givesBack: givesBack === 1 },
-      fresh: fresh === 1, blocked: blocked === 1, speed: (Math.abs(a) > Math.abs(b) ? a : b) / AUTOPILOT_PCT,
+      fresh: fresh === 1, blocked: blocked === 1, byHand: byHand === 1, speed: (Math.abs(a) > Math.abs(b) ? a : b) / AUTOPILOT_PCT,
     };
   }
 
@@ -62,7 +62,7 @@ export async function createCar(bytes) {
       scene, decision: heard ? decision : null, reason: heard ? reason : null, laser: heard ? laser : null, sound: heard ? sound : null,
       confidence: heard ? confidence : null, lost,
       ...(heard && decision === "TAKEOVER" && { left, raised }), ...(heard && still !== "none" && { still }),
-      ...(v.phone.moving && { moving: true }), ...(v.blocked && { blocked: true }),
+      ...(v.byHand && { moving: true }), ...(v.blocked && { blocked: true }),
     };
   }
 

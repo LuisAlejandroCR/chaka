@@ -3,17 +3,19 @@
 // without a jump, or goes through a short blackout. Without clips the words stay on black. scene.js says what to show.
 
 /** The clip that stays on for each word, and the clips that join two words. Any other change is a blackout. */
-export const LOOPS = { AUTO: "auto_loop", STOP: "stop_loop", DRIVER: "home_loop", UNSURE: "unsure_loop" };
+// TAKE OVER is the road of AUTO in amber and with less light, under its seconds: the car goes on driving, as on the board.
+export const LOOPS = { AUTO: "auto_loop", STOP: "stop_loop", DRIVER: "home_loop", UNSURE: "unsure_loop", "TAKE OVER": "auto_loop" };
 export const BRIDGES = {
   AUTO: { STOP: "auto_to_stop", UNSURE: "to_unsure", DRIVER: "auto_to_driver" },
   STOP: { AUTO: "stop_to_auto", DRIVER: "stop_to_driver" },
   DRIVER: { AUTO: "home_to_auto" },
+  "TAKE OVER": { DRIVER: "auto_to_driver", STOP: "auto_to_stop", UNSURE: "to_unsure" },
 };
 export const FADE = [0, 0, 0, 12, 38, 76, 128, 190];  // light of the blackout, read backwards
 export const START = { clip: null, frame: 0, scene: null, dark: 1 };
 
-const WORD = "700 30px Inter, sans-serif", CAUSE = "500 15px Inter, sans-serif", TAG = "700 10px Inter, sans-serif";
-const W = 320, H = 240, DIM = .3, AHEAD = 4;
+const WORD = "700 30px Inter, sans-serif", CAUSE = "500 15px Inter, sans-serif", TAG = "700 10px Inter, sans-serif", SECONDS = "800 88px Inter, sans-serif";
+const W = 320, H = 240, DIM = .3, AHEAD = 4, BEHIND = .45;  // the light of the road under the seconds
 
 /** Reads a .clip file (its format is in web/make_clips.py). Throws when it is not whole. */
 export function readPack(buffer) {
@@ -42,6 +44,7 @@ export function step(s, word, packs) {
     if (s.frame < last) return { ...s, frame: s.frame + 1 };
     return packs[loop] ? play(loop) : s;
   }
+  if (looping && loop === s.clip) return { ...s, scene: word, frame: (s.frame + 1) % frames.length };  // the same road, in another light
   // It has to leave: at double pace up to a frame that looks like the first one of the next clip.
   const next = BRIDGES[s.scene]?.[word];
   const left = looping ? frames.findIndex((_, i) => frames[(s.frame + i) % frames.length].exit) : last - s.frame;
@@ -54,9 +57,9 @@ export function step(s, word, packs) {
 export function createScreen(canvas, { base = "assets/clips/", still = false } = {}) {
   if (!canvas.hasAttribute("width")) Object.assign(canvas, { width: W, height: H });
   const colour = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`);  // they live in base.css
-  const INK = colour("ink"), COLORS = Object.fromEntries(Object.keys(LOOPS).map((word) => [word, colour(word.toLowerCase())]));
+  const INK = colour("ink"), COLORS = Object.fromEntries(Object.keys(LOOPS).map((word) => [word, colour(word.toLowerCase().replace(" ", ""))]));
   const ctx = canvas.getContext("2d", { alpha: false }), packs = {}, asked = {}, images = new Map();
-  let now = START, said = null, scene = "UNSURE", seen = true, resting = false, request = 0, due = 0, beat = 0;
+  let now = START, said = null, scene = "UNSURE", seen = true, resting = false, amber = false, request = 0, due = 0, beat = 0;
 
   // ---- files ----
 
@@ -69,7 +72,7 @@ export function createScreen(canvas, { base = "assets/clips/", still = false } =
     if (still || resting) return;
     resting = true;
     const bridges = Object.values(BRIDGES).flatMap((b) => Object.values(b));
-    for (const name of [...Object.values(LOOPS), ...bridges]) {
+    for (const name of new Set([...Object.values(LOOPS), ...bridges])) {
       await new Promise((r) => (window.requestIdleCallback ?? setTimeout)(r));
       await load(name);
     }
@@ -134,10 +137,25 @@ export function createScreen(canvas, { base = "assets/clips/", still = false } =
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, w, H);
+    const warns = said.word === "TAKE OVER";
+    amber = warns || (amber && /^(auto_|to_unsure)/.test(now.clip));  // it never turns green again on its way out
     if (image?.bitmap && light) {
-      ctx.globalAlpha = light / 255;
+      ctx.globalAlpha = light / 255 * (warns ? BEHIND : 1);
       ctx.drawImage(image.bitmap, (w - W) * .4, 0, W, H);
       ctx.globalAlpha = 1;
+      if (amber) {
+        ctx.globalCompositeOperation = "color";
+        ctx.fillStyle = COLORS["TAKE OVER"];
+        ctx.fillRect(0, 0, w, H);
+        ctx.globalCompositeOperation = "source-over";
+      }
+    }
+    if (warns && said.left !== null) {
+      ctx.fillStyle = INK;
+      ctx.font = SECONDS;
+      ctx.textAlign = "center";
+      ctx.fillText(said.left, w / 2, 138);
+      ctx.textAlign = "start";
     }
     ctx.fillStyle = COLORS[said.word] ?? INK;
     ctx.font = WORD;
@@ -177,10 +195,10 @@ export function createScreen(canvas, { base = "assets/clips/", still = false } =
     else cancelAnimationFrame(request), request = 0;
   }
 
-  function show({ word, cause = "", lost = [] }) {
-    said = { word, cause, lost };
+  function show({ word, cause = "", lost = [], left = null }) {
+    said = { word, cause, lost, left };
     scene = word in LOOPS ? word : "UNSURE";
-    Object.assign(canvas.dataset, { word, cause });
+    Object.assign(canvas.dataset, { word, cause, left: left ?? "" });
     request ? paint() : pose();  // out of sight it goes straight to the new picture: nobody comes back to the old one
     const bridge = !still && BRIDGES[now.scene]?.[scene];
     if (bridge) load(bridge);

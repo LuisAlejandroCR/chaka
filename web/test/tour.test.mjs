@@ -36,9 +36,9 @@ test("the terminal shows lines of the recorded run, in their order", () => {
 
 test("the old text is still there, and what was not tested says so", () => {
   for (const fact of ["simulated", "Nothing here drives by itself", "not for a real vehicle", "process on that QNX", "virtual machine on a laptop", "The boards in the car do not run QNX.",
-    "QNX answers AUTO, STOP or DRIVER.", "UNSURE means that no answer came from QNX.", "It measures the distance to one point. It is not a LiDAR and it makes no map.", "The picture is an illustration.",
+    "QNX answers AUTO, STOP, TAKE OVER or DRIVER.", "UNSURE means that no answer came from QNX.", "It measures the distance to one point. It is not a LiDAR and it makes no map.", "The picture is an illustration.",
     "It is not a photo or a film of the real car.", "replays a simulated record, event by event", "It does not show how fast anything is, and its button sends nothing to a real car.",
-    "wheels have not been tested yet", "distance sensors have not been tested yet", "distances were typed by hand"]) assert.ok(tour.includes(fact), fact);
+    "wheels have not been tested yet", "distance sensors have not been tested yet", "What happened to the car was typed by hand, and every answer is from QNX."]) assert.ok(tour.includes(fact), fact);
   assert.doesNotMatch(tour, /certified|autonomous|self-driving/i);
 });
 

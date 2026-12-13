@@ -24,7 +24,7 @@ export function addEvents(recording, answer) {
   return { server, last, date: recording.date ?? date, dropped: recording.dropped || missed || lines.length > KEEP, lines: lines.slice(-KEEP) };
 }
 
-const same = (a, b) => a?.decision === b.decision && a?.reason === b.reason && a?.still === b.still && a?.raised === b.raised;
+const same = (a, b) => a?.decision === b.decision && a?.reason === b.reason && a?.still === b.still && a?.raised === b.raised && a?.moving === b.moving && a?.blocked === b.blocked;
 const driving = (line) => ["AUTO", "STOP", "TAKEOVER"].includes(line?.decision);  // not the driver
 
 // A press comes with the answer from before it, and the demo wants it on the line that it led to.
@@ -79,6 +79,8 @@ function fault(line) {
 
 function sentence(line, before) {
   if (line.press && same(before, line)) return "The driver pressed the button, and QNX still says the same.";
+  if (line.blocked) return "There is an obstacle ahead, and the car does not go towards it. Reverse gets it out.";
+  if (line.moving) return `A person drives${isFault(line) ? ", and the fault is still there" : ""}.`;
   if (line.decision === "TAKEOVER") return line.raised ? "Nobody answers, and QNX insists." : `${fault(line)[2].split(".")[0].replace(/, and QNX calls the driver$/, "")}. The car goes on, and QNX asks the driver to take over.`;
   if (line.reason === "nobody took over") return before?.reason === line.reason ? "The fault is gone. QNX still waits for the driver." : "Nobody took over in time. The car slows down and stops.";
   if (line.decision === "DRIVER" && line.still) return before?.decision === "TAKEOVER" ? "The driver took over. The fault is still there." : "The driver has the car, and the fault is still there.";

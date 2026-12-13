@@ -186,13 +186,13 @@ EXPORT(links) void links(int can, int wifi, int qnx) {
 }
 
 // Numbers, in this order: seconds left and raised, of the guard; the same two on the phone, fresh, gear, moving, gives back,
-// cuts, blocked; then the two sides of the wheels, in % of the PWM.
+// cuts, blocked; then the two sides of the wheels, in % of the PWM, and whether a person turns them.
 EXPORT(view) const int* view() {
-  static int out[12];
+  static int out[13];
   const chaka::CarView v = chaka::car_view(car.decision, decision_fresh(), car.rule.heard_qnx(), car.manual);
   const takeover_verdict_t& q = guard.verdict;
-  const int all[12] = {q.seconds_left, q.raised, v.seconds_left, v.raised, decision_fresh(), static_cast<int>(v.gear), v.moving,
-                       v.gives_back, v.cuts, car.manual.blocked(), car.turning.left, car.turning.right};
+  const int all[13] = {q.seconds_left, q.raised, v.seconds_left, v.raised, decision_fresh(), static_cast<int>(v.gear), v.moving,
+                       v.gives_back, v.cuts, car.manual.blocked(), car.turning.left, car.turning.right, car.manual.by_hand()};
   memcpy(out, all, sizeof out);
   return out;
 }

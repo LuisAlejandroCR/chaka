@@ -271,7 +271,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     live = None
     extra = site_headers()
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".webp": "image/webp",
-                      ".woff": "font/woff", ".json": "application/json", ".svg": "image/svg+xml"}
+                      ".woff": "font/woff", ".wasm": "application/wasm", ".json": "application/json", ".svg": "image/svg+xml"}
 
     def translate_path(self, path):
         """/viewer is viewer.html, as the public host does it."""
