@@ -1452,6 +1452,61 @@ static void test_strip_paints_green_as_amber() {
   TEST_ASSERT_EQUAL_HEX16(panel_color(112, 77, 0, true), px[0]);
 }
 
+// The fast way from the JPEG blocks against the plain one: the RGB of the decoder, with its dither, through strip_block.
+static void test_strip_ycc_matches_the_rgb_way() {
+  static const int8_t dither[16] = {0, 4, 1, 5, -2, 2, -1, 3, 1, 5, 0, 4, -1, 3, -2, 2};
+  static uint16_t fast[16 * 16], plain[16 * 16];
+  static uint8_t rgb[16 * 16 * 3];
+  static int16_t ycc[6 * 64];
+  static Tones t = {};
+  Strip a = {fast, 16, 16, 0}, b = {plain, 16, 16, 0};
+  const auto cut = [](int v) { return static_cast<uint8_t>(v < 0 ? 0 : v > 255 ? 255 : v); };
+  const uint8_t lights[] = {255, kWarnLight, kFlashLight, 40};
+  for (int n = 0; n < 512; ++n) {  // every mix of 8 steps of Cb and of Cr in one block, with Y from under black to over white
+    for (int i = 0; i < 4 * 64; ++i) ycc[i] = static_cast<int16_t>((i * 37 + n * 11) % 300 - 22);
+    for (int i = 0; i < 64; ++i) ycc[4 * 64 + i] = static_cast<int16_t>((i % 8) * 36 + n % 5), ycc[5 * 64 + i] = static_cast<int16_t>((i / 8) * 36 + n % 3);
+    for (int y = 0; y < 16; ++y) for (int x = 0; x < 16; ++x) {
+      const int c = (y / 2) * 8 + x / 2, u = ycc[4 * 64 + c] - 128, v = ycc[5 * 64 + c] - 128;
+      const int l = ycc[((y / 8) * 2 + x / 8) * 64 + (y % 8) * 8 + x % 8] + dither[(y & 3) * 4 + (x & 3)];
+      uint8_t* p = rgb + (y * 16 + x) * 3;
+      p[0] = cut(l + (358 * v >> 8)), p[1] = cut(l - ((88 * u + 182 * v) >> 8)), p[2] = cut(l + (453 * u >> 8));
+    }
+    const uint8_t light = lights[n % 4];
+    const bool swap = n & 4, amber = n & 8;
+    tones_set(t, light, swap);
+    strip_ycc(a, t, ycc, 0, 0, amber);
+    strip_block(b, rgb, 0, 0, 16, 16, light, swap, amber);
+    TEST_ASSERT_EQUAL_HEX16_ARRAY(plain, fast, 16 * 16);
+  }
+}
+
+static void test_strip_ycc_survives_broken_data() {
+  static uint16_t px[16 * 16];
+  static int16_t ycc[6 * 64];
+  static Tones t = {};
+  Strip s = {px, 16, 16, 0};
+  tones_set(t, 255, false);
+  for (int i = 0; i < 6 * 64; ++i) ycc[i] = i & 1 ? 32767 : -32768;
+  strip_ycc(s, t, ycc, 0, 0, false);
+  strip_ycc(s, t, ycc, 0, 0, true);
+  TEST_ASSERT_EQUAL_HEX16(0, px[0]);  // far under black
+}
+
+// A big mask takes a shortcut for its full step. One line at a time it does not, and the colors must be the same.
+static void test_strip_mask_is_the_same_big_or_small() {
+  static uint16_t big[40 * 20], small[40 * 20];
+  static uint8_t bits[20 * 20];
+  for (int i = 0; i < 20 * 20; ++i) bits[i] = i % 7 == 0 ? 0x3F : i % 11 == 0 ? 0xF0 : i % 13 == 0 ? 0 : 0xFF;
+  for (int i = 0; i < 40 * 20; ++i) big[i] = small[i] = static_cast<uint16_t>(i * 2477);
+  Strip a = {big, 40, 20, 0};
+  strip_mask(a, bits, -3, 0, 40, 20, 0x30A0F0, 190, true);
+  for (int y = 0; y < 20; ++y) {
+    Strip b = {small + y * 40, 40, 1, y};
+    strip_mask(b, bits, -3, 0, 40, 20, 0x30A0F0, 190, true);
+  }
+  TEST_ASSERT_EQUAL_HEX16_ARRAY(small, big, 40 * 20);
+}
+
 static void test_strip_mask_blends_across_two_strips() {
   uint16_t px[3 * 2] = {};
   const uint8_t bits[3] = {0x0F, 0xF0, 0x0F};                      // 2 wide, 3 high: the left pixel, the right one, the left one
@@ -1698,6 +1753,9 @@ int main(int, char**) {
   RUN_TEST(test_without_a_decision_the_box_is_unsure);
   RUN_TEST(test_strip_packs_and_clips_a_block);
   RUN_TEST(test_strip_paints_green_as_amber);
+  RUN_TEST(test_strip_ycc_matches_the_rgb_way);
+  RUN_TEST(test_strip_ycc_survives_broken_data);
+  RUN_TEST(test_strip_mask_is_the_same_big_or_small);
   RUN_TEST(test_strip_mask_blends_across_two_strips);
   RUN_TEST(test_pacer_skips_late_frames);
   RUN_TEST(test_the_picture_waits_for_a_sound_but_the_words_do_not);
