@@ -126,6 +126,14 @@ class Events(unittest.TestCase):
         self.assertEqual({answer["label"], answer["source"]["label"], answer["events"][0]["source"]["label"]}, {"Simulated source"})
         self.assertEqual(seen(fake)[0][2], "simulated")
 
+    def test_after_a_restart_the_page_can_tell(self):
+        first, second = Live(made_up=True), Live(made_up=True)
+        for live in (first, second):
+            live.said(AUTO)
+        self.assertEqual(first.answer(0)["last"], second.answer(0)["last"])
+        self.assertEqual(first.answer()["server"], first.answer(0)["server"])
+        self.assertNotEqual(first.answer()["server"], second.answer()["server"], "the count alone does not tell")
+
     def test_bounded(self):
         live = Live(made_up=True)
         for i in range(live_server.KEEP):
@@ -194,11 +202,11 @@ class Server(unittest.TestCase):
         self.write(name, code)
         return f'"{sys.executable.replace(os.sep, "/")}" "{self.path(name)}"'
 
-    def serve(self, *more):
+    def serve(self, *more, **pipes):
         # Its own group: the signal of stop() must not reach this test. The children of the test ignore it.
         group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
         p = subprocess.Popen([sys.executable, os.path.join(WEB, "live_server.py"), "--port", str(PORT), *more],
-                             stdout=subprocess.PIPE, **group)
+                             stdout=subprocess.PIPE, **group, **pipes)
         self.addCleanup(p.stdout.close)
         self.addCleanup(p.wait)
         self.addCleanup(p.kill)
@@ -257,7 +265,7 @@ except OSError: time.sleep(60)
         time.sleep(2)
         self.assertEqual(self.ask("/live.json?after=0")[2], first[2], "many questions and frames later")
         answer = json.loads(first[2])
-        self.assertEqual(set(answer), {"state", "label", "date", "note", "source", "step", "last", "events"})
+        self.assertEqual(set(answer), {"server", "state", "label", "date", "note", "source", "step", "last", "events"})
         self.assertEqual(answer["date"], "Simulated")
         self.assertEqual(set(answer["events"][0]), {"n", "source", "step"})
         self.assertEqual(set(answer["step"]), {"scene", "decision", "reason", "laser", "sound", "confidence", "lost"})
@@ -315,6 +323,27 @@ except OSError: time.sleep(60)
             status, headers, _ = self.ask(method="OPTIONS", Origin=public, **more)
             self.assertEqual((status, headers["Access-Control-Allow-Origin"]), (403, None), more)
         self.assertEqual(self.ask("/data/run.json", method="OPTIONS", Origin=public, Access_Control_Request_Method="GET")[0], 403)
+
+    def test_a_second_one_does_not_share_the_port(self):
+        first = self.serve("--simulate")
+        done = subprocess.run([sys.executable, os.path.join(WEB, "live_server.py"), "--port", str(PORT), "--command", "x"], capture_output=True, encoding="utf-8", timeout=20)
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertRegex(done.stderr, rf"^live_server: port {PORT} is not free .*Stop the other live_server.py, or choose another --port\.\n$")
+        with socket.create_connection(("127.0.0.1", PORT)) as c:  # a page that stays open does not stop it from starting again
+            c.sendall(f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\n\r\n".encode())
+            c.recv(100)
+            self.stop(first)
+            self.serve("--simulate")
+
+    def test_a_name_that_no_file_can_have(self):
+        p = self.serve(stderr=subprocess.PIPE)
+        self.addCleanup(p.stderr.close)
+        for path in ("/a%00b", "/%00", "/js/%00.js"):
+            for method in ("GET", "HEAD"):
+                self.assertEqual(self.ask(path, method)[0], 404, (path, method))
+        self.assertEqual(self.ask("/")[0], 200)
+        p.kill()
+        self.assertEqual(p.stderr.read(), b"")
 
     def test_nothing_is_left_after_it_stops(self):
         alive = f"""
