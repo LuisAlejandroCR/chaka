@@ -22,8 +22,10 @@ import itertools
 import json
 import os
 import re
+import secrets
 import shlex
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -98,6 +100,7 @@ class Live:
 
     def __init__(self, made_up):
         self.lock, self.made_up = threading.Lock(), made_up
+        self.id = secrets.randbits(24)  # the count starts again with the server: with this the page knows. Too short to be a time
         self.events, self.last = collections.deque(maxlen=KEEP), 0
         self.state, self.step = read_answer("")
         self.at, self.known = None, None
@@ -158,7 +161,7 @@ class Live:
                          "Live from QNX, simulated distances" if source is TYPED else "Live from QNX")
             since = self.last if after is None else after if after <= self.last else 0  # 0: this server started again
             date = "Simulated" if self.made_up else time.strftime("%Y-%m-%d")  # of the record, and never a time
-            return {"state": self.state, "label": label, "date": date, "note": note, "source": source, "step": self.step,
+            return {"server": self.id, "state": self.state, "label": label, "date": date, "note": note, "source": source, "step": self.step,
                     "last": self.last, "events": [e for e in self.events if e["n"] > since]}
 
 
@@ -268,6 +271,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         found = super().translate_path(path)
         return found if os.path.exists(found) or not os.path.isfile(found + ".html") else found + ".html"
 
+    def send_head(self):
+        try:
+            return super().send_head()
+        except ValueError:  # a name that no file can have, as /a%00b
+            self.send_error(404)
+
     def do_GET(self):
         if not self.send_live():
             super().do_GET()
@@ -330,6 +339,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 class Server(http.server.ThreadingHTTPServer):
+    """Alone on its port. Windows takes "reuse" as "share it": a forgotten --simulate would go on answering in place of --qnx."""
+    allow_reuse_address, allow_reuse_port = os.name != "nt", False
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
     def handle_error(self, request, client_address):
         """A browser that leaves halfway is not news."""
         if not isinstance(sys.exception(), ConnectionError):
@@ -361,7 +378,11 @@ def main():
     for name in ("SIGTERM", "SIGBREAK"):  # they stop it as Ctrl+C does, so that the children end too
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), signal.default_int_handler)
-    with Server(("127.0.0.1", a.port), functools.partial(Handler, directory=SITE)) as server:
+    try:
+        server = Server(("127.0.0.1", a.port), functools.partial(Handler, directory=SITE))
+    except OSError as e:
+        sys.exit(f"live_server: port {a.port} is not free ({e.strerror}). Stop the other live_server.py, or choose another --port.")
+    with server:
         for job, *what in work:
             threading.Thread(target=job, args=what, daemon=True).start()
         print(f"live_server: http://127.0.0.1:{a.port}/{'viewer?mode=live' if work else ''}", flush=True)

@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <!-- index.html: the landing of chaka, at /. Two screens: what it is, and the three states with a player and the way in. What is real
      and what is not opens over them, at #honesty.
-     Its words are those of the fault of the glass in data/run.json, so it is right without the script too. Differs from
-     viewer.html, which replays the record or reads QNX. -->
+     The first screen is the film of the car in AUTO, a render; without the script its first frame stays. The words of the second
+     are those of the fault of the glass in data/run.json. Differs from viewer.html, which replays the record or reads QNX. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -13,7 +13,7 @@
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter-700.woff" as="font" type="font/woff" crossorigin>
-  <link rel="preload" href="assets/table.webp" as="image">
+  <link rel="preload" href="assets/hero-poster.webp" as="image">
   <link rel="stylesheet" href="base.css">
   <link rel="stylesheet" href="landing.css">
   <link rel="stylesheet" href="tour.css">
@@ -38,15 +38,22 @@
         <a class="pill" href="/viewer?mode=live#run">See the real run</a>
       </div>
     </div>
-    <div class="photo" id="photo" data-tone="driver">
+    <div class="photo" id="photo" data-tone="auto">
       <div class="picture" aria-hidden="true">
-        <div class="frame" id="frame"><img class="table" src="assets/table.webp" alt="" width="2000" height="1125"></div>
+        <div class="frame">
+          <div class="film" id="film"><img src="assets/hero-poster.webp" alt="" width="1920" height="1080"></div>
+          <svg viewBox="0 0 2000 1125"><g class="leader"><polyline points="648,838 682,908"/><circle cx="648" cy="838" r="8"/></g></svg>
+        </div>
+      </div>
+      <div class="about">
+        <p class="tag">Illustration</p>
+        <button type="button" class="play on" id="hold" aria-label="Pause the film" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M9 6l9 6-9 6z"/><path class="i-pause" d="M9 6.5v11M15 6.5v11"/></svg></button>
       </div>
       <div class="path">
         <ol class="chain" aria-label="The path of every answer">
           <li><span>Car</span></li><li><span>CAN bus</span></li><li><span>Bridge</span></li><li class="decides"><span>QNX guard</span></li>
         </ol>
-        <p class="answer"><b class="driver" data-says="fault" id="word">DRIVER</b> <span id="cause">The sensors disagree</span></p>
+        <p class="answer"><b class="auto" id="word">AUTO</b> <span id="cause">Path clear</span></p>
       </div>
     </div>
   </section>
@@ -60,7 +67,7 @@
     <div class="player" id="player" data-tone="driver">
       <div class="view">
         <div class="picture" aria-hidden="true">
-          <div class="frame"><img class="table" src="assets/table.webp" alt="" width="2000" height="1125"></div>
+          <div class="frame"><img class="table" src="assets/table.webp" alt="" width="2000" height="1125" loading="lazy"></div>
         </div>
         <p class="tag" id="tag">Simulated preview</p>
         <button type="button" class="play" id="play" aria-label="Play" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M9 6l9 6-9 6z"/><path class="i-pause" d="M9 6.5v11M15 6.5v11"/></svg></button>

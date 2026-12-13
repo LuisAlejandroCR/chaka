@@ -3,7 +3,7 @@
 // reads; anywhere else it opens the card of connect.js, which leads to the recorded run, data/real-run.json, or to that server. The parts of the path that can fail are
 // buttons of the replay, as the cards are. What each state says is in state.js, the picture in scene.js, and the drawer with the record and its two files in panel.js.
 import { LOCAL, askLocal, createCard } from "./connect.js";
-import { addEvents, newRecording, toRun } from "./data.js";
+import { addEvents, isOther, newRecording, toRun } from "./data.js";
 import { createPanel } from "./panel.js";
 import { buildScene, el } from "./scene.js";
 import { allSteps, buttonAt, readState } from "./state.js";
@@ -169,7 +169,6 @@ async function watch(ask) {
   $("press").setAttribute("aria-disabled", "true");
   setText($("press"), "Use the button on the car");
   setText($("hint"), "This page only watches. It sends nothing to the car.");
-  setText($("count"), "Live from QNX");
   let before = "", decided = false, recording = newRecording();
   panel = createPanel($("drawer"), $("record"));
   panel.record(toRun(recording));
@@ -177,7 +176,8 @@ async function watch(ask) {
     let step = { decision: null, lost: ["qnx"] };
     let note = "The page gets no answer from the server on this computer.", label = "Live: no connection", state = "gone";
     try {
-      const answer = await ask(`?after=${recording.last}`, 1000);  // an old AUTO must not stay
+      let answer = await ask(`?after=${recording.last}`, 1000);  // an old AUTO must not stay
+      if (isOther(recording, answer)) answer = await ask("?after=0", 1000);
       step = answer.step;
       ({ note, label, state } = answer);
       recording = addEvents(recording, answer);
@@ -187,6 +187,7 @@ async function watch(ask) {
     step = { ...step, waiting: !decided };
     const s = draw(step);
     setText($("source"), label);
+    setText($("count"), label);
     panel.now(step, label, state);
     setText($("what"), note);
     if (before !== s.word + s.cause) $("live").textContent = `${s.word}: ${s.cause}.`;
@@ -201,20 +202,20 @@ if (mode === "live") {
   $("demo-link").removeAttribute("aria-current");
   $("live-link").setAttribute("aria-current", "page");
 }
+addEventListener("popstate", () => location.reload());  // Back and Forward between the card and what it opened
 drawScene = buildScene($("frame"), await getJson("data/scene.json"));
 const REAL = "data/real-run.json";
 if (mode === "demo") startReplay("data/run.json");
-else if (atHome) watch((query, wait) => getJson(`live.json${query}`, { signal: AbortSignal.timeout(wait) }));
 else if (params.has("step") || location.hash === "#run") startReplay(REAL);
+else if (atHome) watch((query, wait) => getJson(`live.json${query}`, { signal: AbortSignal.timeout(wait) }));
 else {
-  const { date } = await getJson(REAL), leave = () => {  // "back" comes back to the card
+  const { date } = await getJson(REAL), leave = (to) => {  // "back" comes back to the card, and "forward" to what it opened
     $("connect").hidden = true;
-    history.pushState(null, "", location.href);
-    addEventListener("popstate", () => location.reload());
+    history.pushState(null, "", `?mode=live${to}`);
   };
   createCard($("connect"), {
     recorded: `Recorded on ${date}`,
-    play() { leave(); startReplay(REAL, true); },
-    live() { leave(); watch(askLocal); },
+    play() { leave("#run"); startReplay(REAL, true); },
+    live() { leave(""); watch(askLocal); },
   });
 }

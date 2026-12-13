@@ -1,9 +1,10 @@
 /* landing.css: the layout of the landing. Phone first, one thing under the other. From 1024 px it is two screens: the words beside
    the picture, with the strip; and the player beside the three states, with the two ways in. A picture is sized in --s, the
-   pixels of the screen for one pixel of table.webp. Colours, pills and the chain are in base.css. */
+   pixels of the screen for one pixel of data/scene.json. Colours, pills and the chain are in base.css. */
 /* --corner: the picture is only a blur at its lower right, so it goes into the night there. */
 :root { --side: max(16px, 5vw); --top: 56px; --corner: linear-gradient(302deg, var(--night) 9%, color-mix(in srgb, var(--night) 72%, transparent) 21%, transparent 40%); }
 b { font-weight: 700; }
+.auto { color: var(--auto); }
 .stop { color: var(--stop); }
 .driver { color: var(--driver); }
 .unsure { color: var(--unsure); }
@@ -26,6 +27,11 @@ h1 { margin: 16px 0 20px; font-size: clamp(2rem, 11.6vw, 4.5rem); line-height: 1
 .frame { --s: max(100cqh / 900, 100cqw / 1180); position: absolute; left: calc(-60 * var(--s)); bottom: calc(-140 * var(--s)); width: calc(2000 * var(--s)); height: calc(1125 * var(--s)); }
 .picture::after { content: ""; position: absolute; inset: 0; background: var(--corner); }
 .hero .leader { display: none; }
+.photo { position: relative; }
+/* What the film is, and its pause, where the picture is neither the car nor the words. */
+.about { position: absolute; inset: 12px 12px auto; display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.about .tag, .about .play { position: static; }
+.about .tag { color: var(--ink); }
 .path { display: grid; gap: 16px; padding: 20px var(--side) 32px; }
 .chain { font-size: .875rem; }
 .answer { justify-self: start; padding: 10px 18px 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel); font-size: .875rem; line-height: 1.35; white-space: nowrap; }
@@ -41,7 +47,7 @@ h1 { margin: 16px 0 20px; font-size: clamp(2rem, 11.6vw, 4.5rem); line-height: 1
 .view .picture { aspect-ratio: 4 / 3; }
 .view .frame { --s: max(100cqh / 1100, 100cqw / 1467); bottom: 0; }
 .view .leader { display: none; }
-.view video { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--night); }  /* the real car, when data/hardware.json has its film */
+.view > video { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--night); }  /* the real car, when data/hardware.json has its film */
 .tag { position: absolute; left: 12px; top: 12px; padding: 5px 12px; border: 1px solid var(--edge); border-radius: 99px; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--mute); font: 500 .8125rem/1.5 ui-monospace, Consolas, Menlo, monospace; }
 .play { position: absolute; left: 8px; bottom: 8px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: color-mix(in srgb, var(--night) 62%, transparent); }
 .play:hover { border-color: var(--bright); }
@@ -116,7 +122,8 @@ footer { padding: 8px var(--side) 24px; color: var(--soft); text-align: center; 
   .go { flex-wrap: nowrap; gap: max(8px, .8vw); margin-top: 2.6vw; }
   .go .pill { padding: 8px clamp(16px, 1.7vw, 32px); font-size: clamp(.9375rem, 1.15vw, 1.25rem); white-space: nowrap; }
 
-  .photo { position: relative; container-type: size; overflow: hidden; }
+  .photo { container-type: size; overflow: hidden; }
+  .about { inset: max(16px, 2.4cqw) 2.4cqw auto auto; justify-content: flex-end; gap: 10px; }
   .photo .picture { position: absolute; inset: 0; container-type: normal; aspect-ratio: auto; }
   .photo .picture::after { background: var(--corner), linear-gradient(90deg, var(--night), color-mix(in srgb, var(--night) 90%, transparent) 3%, color-mix(in srgb, var(--night) 62%, transparent) 7%, color-mix(in srgb, var(--night) 24%, transparent) 12%, transparent 18%); }
   .photo .frame, .path { --s: max(100cqh / 985, 100cqw / 1270); }

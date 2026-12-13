@@ -16,7 +16,7 @@ const isStep = (v) => ["clear", "block", "glass"].includes(v?.scene)
   && [undefined, "take", "give back"].includes(v.press);
 
 /** Whether this is what live_server.py says at /live.json, and not another program on that port. */
-export const isLive = (v) => STATES.includes(v?.state) && [v.label, v.note, v.date].every(text) && Number.isInteger(v.last)
+export const isLive = (v) => STATES.includes(v?.state) && Number.isInteger(v.server) && [v.label, v.note, v.date].every(text) && Number.isInteger(v.last)
   && (v.source === null || isSource(v.source)) && isStep(v.step)
   && Array.isArray(v.events) && v.events.length <= 1000 && v.events.every((e) => Number.isInteger(e?.n) && isSource(e.source) && isStep(e.step));
 
@@ -44,6 +44,7 @@ export function createCard(root, { recorded, play, live }) {
     at = i;
     tabs.forEach((t, n) => { t.setAttribute("aria-selected", String(n === i)); t.tabIndex = n === i ? 0 : -1; });
     panels.forEach((p, n) => { p.hidden = n !== i; });
+    $("title").textContent = `${["Recorded", "Live"][i]} from QNX`;
     if (focus) tabs[i].focus();
     if (i === 0) say(recorded);
     else if (wanted) look();

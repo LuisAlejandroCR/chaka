@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { addEvents, fileName, newRecording, toCsv, toJson, toRun } from "../site/js/data.js";
+import { addEvents, fileName, isOther, newRecording, toCsv, toJson, toRun } from "../site/js/data.js";
 
 const demo = JSON.parse(readFileSync(new URL("../site/data/run.json", import.meta.url), "utf8"));
 const real = { kind: "recorded", label: "Recorded from QNX" }, typed = { kind: "simulated", label: "Real QNX, simulated distances" };
@@ -101,6 +101,16 @@ test("a recording starts empty or with the present answer, and takes each event 
   const more = addEvents(now, answer([stop, auto], 8));
   assert.deepEqual([more.last, more.lines.length, more.dropped], [9, 3, false]);
   assert.deepEqual(addEvents(more, { last: 9, events: [] }).lines, more.lines);
+});
+
+test("a server that started again loses no line, although its count is the same", () => {
+  const from = (server, steps) => ({ ...answer(steps), server });
+  const before = addEvents(newRecording(), from(1, [auto, stop])), again = from(2, [glass, driver]);
+  assert.deepEqual([isOther(newRecording(), again), isOther(before, from(1, [auto])), isOther(before, again)], [false, false, true]);
+  const after = addEvents(before, again);  // what the page gets when it asks for everything
+  assert.deepEqual(after.lines.map((l) => l.reason), ["path clear", "obstacle ahead", "sensors disagree", "driver took over"]);
+  assert.deepEqual([after.server, after.last, after.dropped, isOther(after, again)], [2, 2, false, false]);
+  assert.equal(addEvents(before, { ...from(2, [glass]), last: 9, events: [{ n: 9, source: real, step: glass }] }).dropped, true, "this one did drop some");
 });
 
 test("the memory has a limit, and the file says that lines are missing", () => {

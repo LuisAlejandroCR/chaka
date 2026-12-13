@@ -1,8 +1,8 @@
 // scene.js: the picture of the car: what stands on the table, the two beams, the line to the card, the mark of a lost Wi-Fi, the
-// small screen (screen.js) and the cardboard that runs under the car (road.js). Where each thing goes is in data/scene.json. Both
-// pages use it; what a state says is in state.js.
+// small screen (screen.js) and, over the table while the car drives, its film (film.js). Where each thing goes is in
+// data/scene.json. Both pages use it; what a state says, and if the car drives in it, is in state.js.
+import { createFilm } from "./film.js";
 import { quadTransform } from "./quad.js";
-import { createRoad } from "./road.js";
 import { createScreen } from "./screen.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -23,8 +23,7 @@ const put = (e, attributes) => {
 export const el = (name, attributes) => put(document.createElementNS(SVG, name), attributes);
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const deep = matchMedia("(-webkit-transform-3d)").matches;  // without perspective, the picture stays whole and the screen shows an icon
-const MOTION = { auto: "drive", stop: "brake" };  // the road runs in AUTO and in nothing else: every other state settles
+const deep = matchMedia("(-webkit-transform-3d)").matches;  // without perspective the screen shows an icon
 
 const box = (className, ...inside) => {
   const e = Object.assign(document.createElement("div"), { className });
@@ -32,109 +31,86 @@ const box = (className, ...inside) => {
   return e;
 };
 
-/** The small screen on its four corners: an icon until its clips are here, and then what the board shows, with the same words. */
-function buildScreen({ size: [w, h], screen: corners }) {
-  const [a, b, , d] = corners, icon = el("svg", { class: "screen", viewBox: `0 0 ${w} ${h}` });
-  const g = el("g", { transform: `matrix(${[b[0] - a[0], b[1] - a[1], d[0] - a[0], d[1] - a[1]].map((n) => n / 100).join(" ")} ${a.join(" ")})` });
-  g.append(el("rect", { width: 100, height: 100 }), ...Object.entries(ICONS).map(([tone, path]) => el("path", { d: path, "data-icon": tone })));
-  icon.append(g);
-  if (!deep) return { layers: [icon], show() {} };
+/** The small screen on its four corners: what the board shows, with the same words, when its clips are here. */
+function buildScreen(corners) {
   const canvas = Object.assign(document.createElement("canvas"), { className: "device", width: 220, height: 240 });
   canvas.style.transform = quadTransform(220, 240, corners);
   const { show, setStill } = createScreen(canvas, { still: calm.matches });
   calm.addEventListener("change", () => setStill(calm.matches));
-  return { layers: [canvas, icon], show };
+  return { canvas, show };
 }
 
-const load = async (src) => {
-  const img = Object.assign(new Image(), { src, alt: "" });
-  await img.decode();
-  return img;
-};
-
-/** The same picture in parts: the desk, the road, the car and what stands in its way. @returns the road, when they are all here. */
-async function takeApart(table, scene, { pulse, props, rider, follow }) {
-  const [desk, car] = await Promise.all([scene.desk, scene.car.src, scene.road.tile].map(load));
-  const [x, y, w, h] = scene.car.box, under = box("ride", car), road = box("road");
-  Object.assign(car.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
-  table.src = desk.src;
-  table.after(box("world", road, pulse, under, ...props));
-  const made = createRoad({ road, riders: [under, rider], data: scene.road, follow, still: calm.matches });
-  calm.addEventListener("change", () => made.setStill(calm.matches));
-  return made;
+/** And what is there until then: an icon on the still picture. The film has its own. */
+function drawIcon({ size: [w, h], screen: [a, b, , d] }) {
+  const svg = el("svg", { class: "screen", viewBox: `0 0 ${w} ${h}` });
+  const g = el("g", { transform: `matrix(${[b[0] - a[0], b[1] - a[1], d[0] - a[0], d[1] - a[1]].map((n) => n / 100).join(" ")} ${a.join(" ")})` });
+  g.append(el("rect", { width: 100, height: 100 }), ...Object.entries(ICONS).map(([tone, path]) => el("path", { d: path, "data-icon": tone })));
+  svg.append(g);
+  return svg;
 }
 
-// A fault that starts: the light of its state breathes twice on the road, around the car, and that is all.
+// A fault that starts: the light of its state breathes twice around the car, and that is all.
 const BREATH = [{ opacity: [0, .7, 0], easing: "ease-in-out" }, { duration: 1500, iterations: 2 }];
 const faultOf = (state) => (state.fault ? `${state.word}: ${state.cause}` : "");
 
 let frames = 0;
 
-/** Adds the props and the drawing to the frame of the table. @returns the function that shows a state in one of the scenes. */
+/** Adds to the frame what is missing: the table, the props, the drawing, and the film over them. From below: the picture of a car
+ *  that stands still, the film that hides it whole while the car drives, and what both share: the line to the card, the mark of a
+ *  lost Wi-Fi and the small screen. @returns the function that shows a state in one of the scenes. */
 export function buildScene(frame, scene) {
-  const [w, h] = scene.size, table = frame.querySelector("img");
+  const [w, h] = scene.size, table = frame.querySelector(".table") ?? Object.assign(new Image(), { className: "table", alt: "" });
+  const film = frame.querySelector(".film") ?? box("film");
   if (!table.src.endsWith(scene.table)) table.src = scene.table;
+  if (!table.isConnected) frame.prepend(table);
   const props = Object.entries(scene.props).map(([name, { src, box: [x, y, pw, ph] }]) => {
     const img = Object.assign(new Image(), { src, alt: "", className: "prop" });
     img.dataset.prop = name;
     Object.assign(img.style, { left: `${x / w * 100}%`, top: `${y / h * 100}%`, width: `${pw / w * 100}%`, height: `${ph / h * 100}%` });
     return img;
   });
-  const svg = el("svg", { viewBox: `0 0 ${w} ${h}` }), glow = `glow-${frames++}`;
-  svg.innerHTML = `<defs>
+  const beams = el("svg", { viewBox: `0 0 ${w} ${h}` }), marks = el("svg", { viewBox: `0 0 ${w} ${h}` }), glow = `glow-${frames++}`;
+  beams.innerHTML = `<defs>
     <filter id="${glow}" x="-20%" y="-20%" width="140%" height="140%" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="7"/></filter></defs>`;
   const sound = el("g", { class: "beam sound" }), laser = el("g", { class: "beam laser" }), leader = el("g", { class: "leader" });
   const cone = el("g", { class: "cone" });
   cone.append(el("path", {}), el("ellipse", {}));
   sound.append(cone, el("ellipse", { class: "rim" }));
   laser.append(el("line", { class: "halo", filter: `url(#${glow})` }), el("line", { class: "core" }));
+  beams.append(sound, laser);
   const [dx, dy] = scene.leader[0];
   leader.append(el("polyline", { points: scene.leader.join(" ") }), el("circle", { cx: dx, cy: dy, r: 8 }));
   const lost = el("path", { class: "lost off", d: LOST, transform: `translate(${scene.lost}) scale(4.5) translate(-12 -12)` });
-  svg.append(sound, laser, leader, lost);
-  const screen = scene.screen && buildScreen(scene), rider = box("ride", ...(screen?.layers ?? []));
-  const pulse = box("pulse");
-  frame.append(pulse, ...props, svg, box("world", rider));
-  // .world is in pixels of the picture, as the road and the screen are, and one scale puts it on the frame.
+  marks.append(leader, lost);
+  const screen = deep && scene.screen ? buildScreen(scene.screen) : null, pulse = box("pulse");
+  frame.append(...props, beams, ...(scene.screen ? [drawIcon(scene)] : []), film, pulse, marks);
+  if (screen) frame.append(box("world", screen.canvas));
+  // .world is in pixels of the picture, as the corners of the screen are, and one scale puts it on the frame.
   new ResizeObserver(() => frame.style.setProperty("--fit", frame.clientWidth / w)).observe(frame);
+  const { drive, stop } = createFilm(film, { poster: scene.poster, brakes: true, below: table.decode().catch(() => {}) });
 
-  let state, name, road, breath;
-  const beams = (place) => {
-    drawBeam(laser, scene.laser, state.laser, name, scene.reach, place);
-    drawBeam(sound, scene.sound, state.sound, name, scene.reach, place);
-  };
-  if (deep && scene.road) takeApart(table, scene, { pulse, props, rider, follow: beams }).then((made) => {
-    road = made;
-    for (const p of props) if (p.classList.contains("on")) road.arrive(p, scene.props[p.dataset.prop].foot);
-    if (state) road.set(MOTION[state.tone] ?? "settle");
-  }, () => {});  // a part is missing: the whole picture stays
-
-  // The only place where a state reaches the picture, so the card, the small screen and the road always say the same.
-  return (now, where) => {
+  let state, breath;
+  // The only place where a state reaches the picture, so the card, the small screen and the car always say the same.
+  return (now, name) => {
     const changes = state && faultOf(now) !== faultOf(state);  // the page that opens on a fault stays calm
-    [state, name] = [now, where];
+    state = now;
     if (changes) {
       breath?.cancel();
       if (state.fault && !calm.matches) breath = pulse.animate(...BREATH);
     }
     lost.classList.toggle("off", !state.lost.includes("wifi"));
     screen?.show(state);
-    beams();
-    for (const p of props) {
-      const on = p.dataset.prop === name;
-      if (on === p.classList.contains("on")) continue;
-      p.classList.toggle("on", on);
-      if (on) road?.arrive(p, scene.props[name].foot);
-      else road?.leave(p);
-    }
-    road?.set(MOTION[state.tone] ?? "settle");
+    drawBeam(laser, scene.laser, state.laser, name, scene.reach);
+    drawBeam(sound, scene.sound, state.sound, name, scene.reach);
+    for (const p of props) p.classList.toggle("on", p.dataset.prop === name);
+    if (state.drives) drive();
+    else stop(state.tone !== "stop");  // an obstacle stops it dead
   };
 }
 
 // Each beam is as long as its reading, and where something stands it ends there. The oval is the echo: no bounce, no oval.
-// place: while what stands there still comes with the road, where a point of it is now.
-function drawBeam(g, { from: [fx, fy], to }, mm, name, reach, place = (p) => p) {
-  const end = to[name], [ex, ey] = end.echo ? place(end.at) : end.at;
+function drawBeam(g, { from: [fx, fy], to }, mm, name, reach) {
+  const end = to[name], [ex, ey] = end.at;
   g.classList.toggle("off", mm === null);
   g.classList.toggle("echo", Boolean(end.echo) && mm !== null);
   if (mm === null) return;

@@ -1,6 +1,6 @@
 // player.js: the player of the landing. It goes through the three states by itself, or stays on the one that was picked. It
 // knows no words and no page: landing.js shows each step.
-const BEFORE = 1600, EVENT = 3800;  // reading pace of the page, nothing measured
+const BEFORE = 1600, EVENT = 5000;  // reading pace of the page, nothing measured: a fault takes two seconds to brake
 
 /** How a state is told: first the clear road, then what happens. */
 export function drawn(show) {

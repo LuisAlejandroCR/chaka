@@ -1,6 +1,8 @@
-// landing.js: draws the fault of the glass on the first screen, opens the notes, and runs the player of the second screen with
-// its three buttons, or shows the film of the real car there.
-// Without it the page still reads whole. What each state says is in state.js, the picture in scene.js, the loop in player.js.
+// landing.js: plays the film of the first screen, opens the notes, and runs the player of the second screen with its three
+// buttons, or shows the film of the real car there.
+// Without it the page still reads whole. What each state says is in state.js, the picture in scene.js, its film in film.js and the
+// loop of the states in player.js.
+import { createFilm, STORY } from "./film.js";
 import { createPlayer, drawn } from "./player.js";
 import { buildScene } from "./scene.js";
 import { readState, recordLine } from "./state.js";
@@ -20,21 +22,38 @@ notes.addEventListener("close", () => { if (location.hash === "#honesty") histor
 addEventListener("hashchange", atHash);
 atHash();
 
+// ---- the first screen: the story of the states, whose words change with the film. Without it the HTML says AUTO, as the poster ----
+
+const MOMENTS = [  // second, tone, word, cause
+  [0, "auto", "AUTO", "Path clear"], [3.1, "unsure", "TAKE OVER", "A sensor is missing"], [8, "unsure", "TAKE OVER", "Slowing down"],
+  [10.2, "driver", "DRIVER", "You are driving"],
+];
+let moment = MOMENTS[0];
+function tell(second) {
+  const now = MOMENTS.findLast(([from]) => second >= from);
+  if (now === moment) return;
+  moment = now;
+  const [, tone, word, cause] = now;
+  $("photo").dataset.tone = $("word").className = tone;
+  $("word").textContent = word;
+  $("cause").textContent = cause;
+}
+const hold = $("hold"), drives = createFilm($("film"), { film: STORY, from: .35, told: tell, changed: () => {
+  hold.hidden = !drives.plays;
+  if (!drives.plays) tell(0);  // back to the poster
+} });
+hold.addEventListener("click", () => {
+  const on = hold.classList.toggle("on");
+  drives.hold(!on);
+  hold.setAttribute("aria-label", on ? "Pause the film" : "Play the film");
+});
+
 const getJson = async (path) => (await fetch(path, { cache: "no-cache" })).json();
 const [scene, run, hardware] = await Promise.all(["data/scene.json", "data/run.json", "data/hardware.json"].map(getJson));
 const states = Object.entries(hardware.states).map(([name, { case: id, step }]) => {
   const { steps } = run.cases.find((c) => c.id === id);
   return { name, before: steps[0], event: steps[step - 1] };
 });
-
-// ---- the first screen ----
-
-const fault = states.find((s) => s.name === "driver").event, said = readState(fault);
-// The rest of the line to the card is the border of .path: here the card is a small pill.
-buildScene($("photo").querySelector(".frame"), { ...scene, leader: scene.leader.slice(0, 2) })(said, fault.scene);
-$("photo").dataset.tone = said.tone;
-$("word").textContent = said.word;
-$("cause").textContent = said.cause;
 
 // ---- the second screen: the film of the real car when there is one, and the player of the three states until then ----
 

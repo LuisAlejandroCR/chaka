@@ -10,14 +10,18 @@ const KEEP = 1000;
 /** An empty recording that will take all the events the server still has; or, given an answer of /live.json, one that starts there. */
 export function newRecording(answer) {
   const lines = answer?.source ? [{ ...answer.step, source: answer.source }] : [];
-  return { last: answer?.last ?? 0, date: answer?.date, dropped: false, lines };
+  return { server: answer?.server, last: answer?.last ?? 0, date: answer?.date, dropped: false, lines };
 }
 
-/** The recording with what one answer of /live.json?after=<recording.last> adds to it. */
-export function addEvents(recording, { events, last, date }) {
+/** Whether the server started again after this recording: its count did too, so it has to be asked for everything. */
+export const isOther = (recording, { server }) => recording.last > 0 && server !== recording.server;
+
+/** The recording with what one answer of /live.json?after=<recording.last> adds to it, or of ?after=0 when isOther. */
+export function addEvents(recording, answer) {
+  const { server, events, last, date } = answer, from = isOther(recording, answer) ? 0 : recording.last;
   const lines = [...recording.lines, ...events.map((e) => ({ ...e.step, source: e.source }))];
-  const missed = events.length > 0 && events[0].n > recording.last + 1;
-  return { last, date: recording.date ?? date, dropped: recording.dropped || missed || lines.length > KEEP, lines: lines.slice(-KEEP) };
+  const missed = events.length > 0 && events[0].n > from + 1;
+  return { server, last, date: recording.date ?? date, dropped: recording.dropped || missed || lines.length > KEEP, lines: lines.slice(-KEEP) };
 }
 
 const same = (a, b) => a?.decision === b.decision && a?.reason === b.reason;
