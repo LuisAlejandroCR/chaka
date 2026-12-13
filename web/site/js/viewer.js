@@ -1,7 +1,7 @@
 // viewer.js: the viewer. It draws the state and moves the replay, event by event; at every press of the driver button it gives
 // the person time to be the driver, because that is the rule it tells, and then goes on. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
 // reads; anywhere else it replays the run that was recorded there, data/real-run.json. The parts of the path that can fail are
-// buttons of the replay, as the cards are. What each state says is in state.js, the picture in scene.js, and the table with its two files in panel.js.
+// buttons of the replay, as the cards are. What each state says is in state.js, the picture in scene.js, and the drawer with the record and its two files in panel.js.
 import { addEvents, newRecording, toRun } from "./data.js";
 import { createPanel } from "./panel.js";
 import { buildScene, el } from "./scene.js";
@@ -25,8 +25,7 @@ const getJson = async (path, options) => {
 
 // ---- the card ----
 
-const panel = createPanel($("data"));
-let drawScene, limits = { stop: 300, range: 1200 };
+let panel, drawScene, limits = { stop: 300, range: 1200 };
 const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
 
 function drawMeter(id, mm) {
@@ -85,7 +84,7 @@ function go(to) {
   if (!all[to]) return;
   at = to;
   opening = all[to].s === 0;
-  history.replaceState(null, "", `?mode=${mode}&step=${at + 1}`);
+  try { history.replaceState(null, "", `?mode=${mode}&step=${at + 1}`); } catch {}  // Safari refuses many in a row: the replay goes on
   render();
   plan();
 }
@@ -152,12 +151,12 @@ function startReplay() {
     if (e.key === "ArrowRight") move(1);
     else if (e.key === "ArrowLeft") move(-1);
   });
-  panel.table(run);
+  panel = createPanel($("drawer"), $("record"), (to) => { stop(); go(to); });
+  panel.record(run);
   playing = !calm.matches && !params.has("step");
   calm.addEventListener("change", () => { if (calm.matches) stop(); });
   render(false);
   plan();
-  $("elsewhere").hidden = mode !== "live";
   $("show").hidden = false;
 }
 
@@ -169,9 +168,9 @@ async function watch() {
   setText($("press"), "Use the button on the car");
   setText($("hint"), "This page only watches. It sends nothing to the car.");
   setText($("count"), "Live from QNX");
-  $("data").open = true;
   let before = "", decided = false, recording = newRecording();
-  panel.table(toRun(recording));
+  panel = createPanel($("drawer"), $("record"));
+  panel.record(toRun(recording));
   for (;;) {
     let step = { decision: null, lost: ["qnx"] };
     let note = "The page gets no answer from the server on this computer.", label = "Live: no connection", state = "gone";
@@ -180,7 +179,7 @@ async function watch() {
       step = answer.step;
       ({ note, label, state } = answer);
       recording = addEvents(recording, answer);
-      if (answer.events.length) panel.table(toRun(recording));
+      if (answer.events.length) panel.record(toRun(recording));
     } catch {}  // what it already recorded stays, and can be downloaded
     decided ||= readState(step).answered;
     step = { ...step, waiting: !decided };

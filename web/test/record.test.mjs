@@ -135,7 +135,8 @@ test("a simulated run says so, and the viewer is right before the script runs", 
   const s = readState(run.cases[0].steps[0]);
   for (const part of [run.source.label, run.cases[0].steps[0].what, `id="word">${s.word}<`, `id="cause">${s.cause}<`, `${s.laser} mm`])
     assert.ok(viewer.includes(part), part);
-  for (const page of [landing, viewer]) assert.ok(page.includes(JSON.parse(read("data/scene.json")).credit));
+  assert.ok(landing.includes(JSON.parse(read("data/scene.json")).credit));
+  assert.match(viewer, /class="badge">Illustration \u00b7 </, "the label stays on the picture");
 });
 
 test("the landing is right before the script runs, and says what the player shows", () => {

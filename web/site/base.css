@@ -5,7 +5,7 @@
 @font-face { font-family: Inter; font-weight: 700 900; src: url(assets/inter-700.woff) format("woff"); font-display: swap; }
 
 :root {
-  --night: #09090a; --panel: #141416; --edge: #26262a; --rule: #222226; --rule-soft: #1e1e22;
+  --night: #09090a; --panel: #131316; --drawer: #111114; --edge: #26262a; --rule: #222226; --rule-soft: #1e1e22;
   --ink: #f4f4f5; --soft: #8e8e93; --light: #fff; --bright: #e4e4e7; --mute: #a1a1aa; --dim: #3a3a40;
   --line: #ffffff2e; --wash: #ffffff12; --track: #ffffff24;
   --auto: #22c55e; --stop: #ef4444; --driver: #3b82f6; --driver-fill: #2563eb; --unsure: #f5b800;
@@ -29,7 +29,7 @@ h2 { font-size: 1.625rem; }
 code { font: 500 .875rem/1.5 ui-monospace, Consolas, Menlo, monospace; overflow-wrap: anywhere; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.pill { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 22px; border: 1px solid var(--dim); border-radius: 99px; color: var(--ink); line-height: 1.2; text-align: center; text-decoration: none; }
+.pill { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 22px; border: 1px solid var(--dim); border-radius: 99px; background: none; color: var(--ink); line-height: 1.2; text-align: center; text-decoration: none; }
 .pill:hover { border-color: var(--bright); }
 .pill.full { border-color: var(--light); background: var(--light); color: var(--night); }
 .pill.full:hover { background: var(--bright); }

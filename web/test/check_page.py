@@ -20,8 +20,8 @@ RUN, REAL = (json.load(open(os.path.join(HERE, "..", "site", "data", name), enco
 STEPS = [s for c in RUN["cases"] for s in c["steps"]]
 TOTAL = len(STEPS)
 FAULT = next(i for i, s in enumerate(STEPS, 1) if s["reason"] == "sensors disagree")
-SIZES = [(256, 500), (320, 640), (375, 812), (390, 844), (430, 932), (759, 900), (768, 1024), (800, 691), (1024, 768), (1366, 768), (1440, 900), (1920, 1080)]
-ONE_SCREEN = [(1024, 768), (1366, 768), (1440, 900), (1920, 1080)]
+SIZES = [(256, 500), (320, 640), (375, 812), (390, 844), (430, 932), (759, 900), (768, 1024), (800, 691), (1024, 768), (1366, 625), (1440, 900), (1920, 1080)]
+ONE_SCREEN = [(1024, 768), (1366, 625), (1440, 900), (1920, 1080)]
 failed = []
 
 # What must be empty on every step: small targets, sideways scroll, text cut or covered, overlapping layers.
@@ -30,7 +30,7 @@ MEASURE = """() => {
   for (const e of document.querySelectorAll('a,button')) if (shown(e) && box(e).height < 44) bad.push('small ' + e.textContent);
   if (document.documentElement.scrollWidth > document.documentElement.clientWidth) bad.push('sideways scroll');
   if (document.querySelectorAll('h1').length !== 1) bad.push('h1');
-  const layers = ['.top', '.badge', '.card', '.chain', '.now', '.transport', '.cases', '.last'].map((s) => [s, box(document.querySelector(s))]);
+  const layers = ['.top', '.badge', '.card', '.chain', '.now', '.transport', '.cases'].map((s) => [s, box(document.querySelector(s))]);
   layers.forEach(([s, a], i) => layers.slice(i + 1).forEach(([t, b]) => {
     if (a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1) bad.push(s + ' over ' + t); }));
   const card = box(document.querySelector('.card')), stage = document.querySelector('.stage');
@@ -38,7 +38,7 @@ MEASURE = """() => {
     const b = r.getBoundingClientRect(); if (b.right > card.right || b.bottom > card.bottom) bad.push(s + ' out of the card'); }
   for (const d of document.querySelectorAll('.device')) for (const s of ['word', 'cause'])
     if (d.dataset[s] !== document.getElementById(s).textContent) bad.push('the small screen says ' + d.dataset[s]);
-  if (getComputedStyle(stage).display !== 'contents' && card.top < box(stage).top) bad.push('card out of the stage');
+  if (getComputedStyle(stage).display !== 'contents' && card.height && card.top < box(stage).top) bad.push('card out of the stage');
   return bad; }"""
 
 # The same for the landing. The boxes of the car and of the glass are in pixels of table.webp.
@@ -255,39 +255,68 @@ def download(page, part):
 
 
 def rows(page):
-    return page.eval_on_selector_all(".steps tbody tr:not(.case)", "(all) => all.map((r) => [...r.cells].map((c) => c.textContent))")
+    return page.eval_on_selector_all(".steps li", "(all) => all.map((li) => [...li.firstChild.children].map((e) => e.textContent))")
 
 
-def data(browser, name):
-    """The panel of the demo: the same table, the same two files, at three widths."""
+# With the record open: the list is as wide as the drawer, and where the drawer is at the side it covers nothing.
+DRAWER = """() => {
+  const bad = [], box = (e) => e.getBoundingClientRect(), d = box(document.querySelector('.drawer')), list = document.querySelector('.list');
+  if (d.bottom > innerHeight + 1 || d.right > innerWidth + 1 || d.left < 0) bad.push('drawer out of the screen');
+  if (list.scrollWidth > list.clientWidth || list.clientHeight < 90) bad.push('list cut');
+  for (const b of document.querySelectorAll('.files button')) if (box(b).bottom > innerHeight || b.scrollWidth > b.clientWidth) bad.push('files cut');
+  if (innerWidth >= 760) for (const e of document.querySelectorAll('main button, .badge, .what')) if (box(e).width && box(e).right > d.left + 1) bad.push('the drawer covers ' + e.textContent);
+  if (innerWidth >= 1024 && document.documentElement.scrollHeight > innerHeight) bad.push('more than one screen');
+  return bad; }"""
+
+
+def data(browser, name, shots):
+    """The record of the demo: the drawer with the steps of one case, the jump to each one, the keyboard, and the two files."""
     errors = []
     page = open_page(browser, (1440, 900), errors, f"{VIEWER}&step={FAULT}", reduced_motion="reduce")
     page.wait_for_selector("#cases button")
-    check(not page.is_visible(".steps"), f"{name} data: closed until somebody asks")
-    page.focus(".data summary")
+    focus = lambda: page.evaluate("[document.activeElement.id, document.querySelector('#record').getAttribute('aria-expanded'), !document.querySelector('#drawer').hidden]")
+    check(not page.is_visible("#drawer"), f"{name} record: closed until somebody asks")
+    page.focus("#record")
     page.keyboard.press("Enter")
+    check(focus() == ["drawer-title", "true", True], f"{name} record: its button opens it, and the focus goes in", focus())
+    want = [["Step 1", "AUTO", "Path clear"], ["Step 2", "DRIVER", "The sensors disagree"], ["Step 3", "DRIVER", "You are driving"], ["Step 4", "AUTO", "Give back control"]]
+    check(rows(page) == want, f"{name} record: only the steps of the case on screen", rows(page))
+    said = [page.inner_text(f"[data-part={p}]") for p in ("label", "laser", "sound")]
+    check(said == ["Simulated replay", "900 mm", "200 mm"] and not page.is_visible("[data-part=link]") and not page.is_visible("[data-part=pilot]"), f"{name} record: where it comes from, and the readings", said)
     here = page.locator(".steps [aria-current=step]")
-    got = here.locator("td").all_inner_texts()
-    check(got[:4] == ["DRIVER", "The sensors disagree", "900", "200"] and len(rows(page)) == TOTAL, f"{name} data: a row for every step, and the one of now", got)
-    said = [page.inner_text(f"[data-part={p}]") for p in ("link", "label", "laser", "sound", "pilot")]
-    check(said == ["Not connected", "Simulated replay", "900 mm", "200 mm", "no reading"], f"{name} data: the demo says that it is not connected", said)
+    page.keyboard.press("Tab")
+    for _ in range(4):
+        page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    check((here.inner_text().split("\n")[0], "step 4 of 4" in page.inner_text("#count"), page.url) == ("Step 4", True, f"{VIEWER}&step={FAULT + 2}"), f"{name} record: a step takes the replay there, with the keyboard", page.inner_text("#count"))
     page.click("#next")
-    check(here.locator("td").nth(1).inner_text() == page.inner_text("#cause"), f"{name} data: the row follows the step")
-    for size in ((375, 812), (800, 691), (1440, 900)):
+    check([r[0] for r in rows(page)] == ["Step 1", "Step 2", "Step 3", "Step 4"] and here.count() == 1 and page.get_attribute(".steps", "aria-label") == "Steps of CAN cable out", f"{name} record: the next case brings its own steps")
+    page.keyboard.press("Escape")
+    check(focus() == ["record", "false", False], f"{name} record: Esc closes it, and the focus goes back to its button", focus())
+    page.click("#record")
+    page.click("[data-part=close]")
+    check(focus() == ["record", "false", False], f"{name} record: and so does its cross", focus())
+    page.click("#record")
+    for size in [(256, 500), (320, 640), (375, 812), (759, 900), (768, 1024), (800, 691), *ONE_SCREEN]:
         page.set_viewport_size(dict(zip(("width", "height"), size)))
-        bad = page.evaluate(MEASURE)
-        cut = page.evaluate("(() => { const s = document.querySelector('.steps'); return s.scrollWidth > s.clientWidth + 1; })()")
-        check(not bad and not cut, f"{name} data: open, it fits {size[0]}", (bad, cut))
+        bad = []
+        for c in range(1, 7):
+            page.evaluate("(c) => document.querySelector(`#cases button:nth-child(${c})`).click()", c)
+            for s in (2, 3):
+                page.evaluate("(s) => document.querySelector(`.steps li:nth-child(${s}) button`).click()", s)
+                bad += [f"case {c}, step {s}: {b}" for b in page.evaluate(MEASURE) + page.evaluate(DRAWER)]
+        check(not bad, f"{name} record: open, it fits {size[0]}x{size[1]}", bad[:4])
+        if shots:
+            page.screenshot(path=os.path.join(shots, f"record-{size[0]}.png"))
     (as_csv, table), (as_json, text) = download(page, "csv"), download(page, "json")
     table, run = list(csv.DictReader(table.splitlines())), json.loads(text)
-    check((as_csv, as_json) == ("chaka-simulated.csv", "chaka-simulated.json") and run["cases"] == RUN["cases"] and run["source"] == RUN["source"], f"{name} data: the JSON is the record", run["source"])
+    check((as_csv, as_json) == ("chaka-simulated.csv", "chaka-simulated.json") and run["cases"] == RUN["cases"] and run["source"] == RUN["source"], f"{name} record: the JSON is the whole record", run["source"])
     check([(r["decision"], r["laser_mm"], r["source"]) for r in table] == [(s["decision"] or "", "" if s["laser"] is None else str(s["laser"]), "Simulated replay") for s in STEPS],
-          f"{name} data: the CSV has a line for every step, and each one says that it is simulated", table[:2])
-    check((page.text_content(".data summary"), run["date"], [r["date"] for r in table]) == ("Data Simulated", "Simulated", ["Simulated"] + [""] * (TOTAL - 1)),
-          f"{name} data: where the date would be, the header and both files say Simulated once", page.text_content(".data summary"))
-    check(not TIME.search(str(table) + text + page.inner_text("main")), f"{name} data: no times, in the page or in the files")
+          f"{name} record: the CSV has a line for every step, and each one says that it is simulated", table[:2])
+    check((page.is_visible(".date"), run["date"], [r["date"] for r in table]) == (False, "Simulated", ["Simulated"] + [""] * (TOTAL - 1)), f"{name} record: no date, and both files say Simulated once")
+    check(not TIME.search(str(table) + text + page.inner_text("body")), f"{name} record: no times, in the page or in the files")
     page.context.close()
-    check(not errors, f"{name} data: no errors in the console", errors)
+    check(not errors, f"{name} record: no errors in the console", errors)
 
 
 def recording(browser):
@@ -296,16 +325,17 @@ def recording(browser):
     try:
         page = open_page(browser, (1440, 900), errors, LIVE)
         page.on("request", lambda r: sent.append(r.method))
-        page.wait_for_function("() => document.querySelectorAll('.steps tbody tr:not(.case)').length >= 5", timeout=30000)
-        agree = page.evaluate("() => [document.querySelector('.steps [aria-current] b').textContent, document.querySelector('.device').dataset.word, document.querySelector('#word').textContent]")
-        check(len(set(agree)) == 1, "live data: the last row, the small screen and the card say the same", agree)
+        page.click("#record")
+        page.wait_for_timeout(13000)  # the made-up QNX is in its second case
+        agree = page.evaluate("() => [document.querySelector('.steps li:last-child [aria-current] b').textContent, document.querySelector('.device').dataset.word, document.querySelector('#word').textContent]")
+        check(len(set(agree)) == 1, "live data: the last step, the small screen and the card say the same", agree)
         labels = [page.inner_text(s) for s in ("#source", "[data-part=label]")]
         check(labels == ["Simulated source"] * 2, "live data: it says that the source is simulated", labels)
         p.kill()
         page.wait_for_function("() => document.querySelector('[data-part=link]').textContent === 'Not connected'")
         seen, (as_csv, table), (as_json, text) = rows(page), download(page, "csv"), download(page, "json")
         table, run = list(csv.DictReader(table.splitlines())), json.loads(text)
-        check(len(seen) == len(table) == sum(len(c["steps"]) for c in run["cases"]) >= 5 and [r[0] for r in seen] == [r["step"] for r in table],
+        check(len(table) == sum(len(c["steps"]) for c in run["cases"]) >= 5 and len(seen) == len(run["cases"][-1]["steps"]) and page.locator(".steps button").count() == 0,
               "live data: without the server the steps stay, and both files have them", (len(seen), len(table)))
         check(as_csv == "chaka-simulated.csv" and {r["source"] for r in table} == {"Simulated source"} == {run["source"]["label"]}, "live data: both files say that it is simulated", run["source"])
         check(not TIME.search(str(table) + text + page.inner_text("main")), "live data: no times, in the page or in the files")
@@ -320,7 +350,7 @@ def recording(browser):
         page.route(re.compile(r"/(js|data|assets)/|\.css"), lambda r: r.fulfill(path=os.path.join(HERE, "..", "site", r.request.url.removeprefix(URL))))
         page.goto(LIVE)
         expect(page.locator("[data-part=link]")).to_have_text("Connected")
-        check(page.is_visible(".empty") and page.is_disabled("[data-part=csv]") and not page.is_visible(".steps"), "live data: before the first frame of the car there is nothing to download")
+        check(page.click("#record") or page.is_visible(".empty") and page.is_disabled("[data-part=csv]") and not page.is_visible(".steps"), "live data: before the first frame of the car there is nothing to download")
         waiting["step"] = STEPS[FAULT - 1]
         expect(page.locator("#cause")).to_have_text("The sensors disagree")
         begins = page.evaluate(PULSE)
@@ -368,7 +398,7 @@ def behavior(browser):
     for _ in range(40):
         page.keyboard.press("Tab")
         seen.append(page.evaluate("document.activeElement.id || document.activeElement.textContent.slice(0, 20)"))
-    want = ["demo-link", "live-link", "press", "back", "play", "next", "Obstacle", "Driver steps in", "Data Simulated", "What is real, and wha"[:20]]
+    want = ["demo-link", "live-link", "press", "back", "play", "next", "Obstacle", "Driver steps in", "record"]
     check(all(w in seen for w in want), "keyboard: Tab reaches every control", seen)
     page.set_viewport_size({"width": 375, "height": 812})
     page.click("#cases button:nth-child(2)")
@@ -529,16 +559,16 @@ def real_run(browser, shots):
     page.goto(public)
     page.wait_for_selector("#cases button")
     shown = page.inner_text("main")
-    check(page.inner_text("#source") == REAL["source"]["label"] and "On the computer that runs QNX, this tab reads it live." in shown and "Simulated replay" not in shown
-          and page.get_attribute("#live-link", "aria-current") == "page", "real run: it says what was real, what was typed, and where it is live", shown)
-    page.click(".data summary")
+    check(page.inner_text("#source") == REAL["source"]["label"] and "Illustration" in page.inner_text(".badge") and "Simulated replay" not in shown
+          and page.get_attribute("#live-link", "aria-current") == "page", "real run: it says what was real and what was typed, and that the picture is an illustration", shown)
+    page.click("#record")
     (as_csv, table), (as_json, text) = download(page, "csv"), download(page, "json")
     rows_of = list(csv.DictReader(table.splitlines()))
     check([t.count(REAL["date"]) for t in (page.inner_text("body"), table, text)] == [1, 1, 1] and rows_of[0]["date"] == REAL["date"] == json.loads(text)["date"],
-          "real run: the date is there once, in the header and in both files", page.text_content(".data summary"))
-    check((as_csv, as_json) == ("chaka-recorded.csv", "chaka-recorded.json") and json.loads(text)["cases"] == REAL["cases"] and len(rows(page)) == len(rows_of) == len(steps),
-          "real run: the table and both files have every step as it was recorded")
-    check(not TIME.search((table + text + page.inner_text("main")).replace(REAL["date"], "")), "real run: no times, in the page or in the files")
+          "real run: the date is there once, in the record and in both files", page.text_content(".from"))
+    check((as_csv, as_json) == ("chaka-recorded.csv", "chaka-recorded.json") and json.loads(text)["cases"] == REAL["cases"] and rows(page)[1][1:] == ["STOP", "Obstacle ahead"] and len(rows_of) == len(steps),
+          "real run: both files have every step as it was recorded")
+    check(not TIME.search((table + text + page.inner_text("body")).replace(REAL["date"], "")), "real run: no times, in the page or in the files")
     page.click("#next")
     check(page.url == public + "&step=2", "real run: the address follows the step", page.url)
     page.reload()
@@ -586,7 +616,7 @@ def main():
                     continue
                 landing(browser, name, shots if name == "chromium" else None)
                 every_step(browser, name, shots if name == "chromium" else None)
-                data(browser, name)
+                data(browser, name, shots if name == "chromium" else None)
                 if name != "webkit":  # the one of Playwright has no depth here: there the picture stays whole
                     picture(browser)
                 if name == "chromium":
