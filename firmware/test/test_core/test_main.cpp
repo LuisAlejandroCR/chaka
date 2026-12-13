@@ -340,6 +340,26 @@ static void test_sensor_readings() {
   TEST_ASSERT_EQUAL_UINT16(200, ultrasonic_distance(true, true, 1167).mm);  // 1.167 ms there and back is 20 cm
 }
 
+void test_an_echo_is_timed_by_its_edges() {
+  EchoPulse echo;
+  const auto mm = [&] { return ultrasonic_distance(echo.started(), echo.ended(), echo.lasted_us()); };
+  for (const uint32_t rose : {1000u, 4294967000u}) {  // also while the clock of microseconds wraps around
+    echo.start();
+    TEST_ASSERT_FALSE(mm().valid);
+    echo.edge(rose);
+    TEST_ASSERT_TRUE(echo.started() && !echo.ended());
+    TEST_ASSERT_EQUAL_UINT16(kFarMm, mm().mm);  // the task gave up waiting: no echo in range
+    echo.edge(rose + 1167);
+    echo.edge(rose + 9000), echo.edge(rose + 9100);  // whatever comes later does not change it
+    TEST_ASSERT_EQUAL_UINT16(200, mm().mm);
+  }
+  echo.start();  // a spike of the motors before the echo is not an echo
+  echo.edge(500), echo.edge(503);
+  TEST_ASSERT_FALSE(echo.started());
+  echo.edge(900), echo.edge(900 + 1167);
+  TEST_ASSERT_EQUAL_UINT16(200, mm().mm);
+}
+
 static void test_typed_distances() {
   TEST_ASSERT_TRUE(typed_distance(0).valid);
   TEST_ASSERT_EQUAL_UINT16(200, typed_distance(200).mm);
@@ -2180,6 +2200,7 @@ int main(int, char**) {
   RUN_TEST(test_undelivered_auto_is_not_shown);
   RUN_TEST(test_knobs);
   RUN_TEST(test_sensor_readings);
+  RUN_TEST(test_an_echo_is_timed_by_its_edges);
   RUN_TEST(test_typed_distances);
   RUN_TEST(test_sources);
   RUN_TEST(test_one_press_is_always_enough);

@@ -12,24 +12,26 @@
 
 namespace chaka {
 
-// Phone to car, 20 times per second the first one:
-//   c <throttle 0-100> <steering -100 to 100> <brake 0|1> <touched 0|1> <level 1-3> <the last "k" it heard>
-//   g P|R|N|D   the lever was moved there
-//   b           the button was pressed
-//   x           goodbye: the page is hidden, the phone is locked or turned
+// Phone to car, 20 times per second the first one. k and n are the last ones it heard from the car:
+//   c <throttle 0-100> <steering -100 to 100> <brake 0|1> <touched 0|1> <level 1-3> <k> <n>
+//   g P|R|N|D <n>   the lever was moved there
+//   b <n>           the button was pressed
+//   x               goodbye: the page is hidden, the phone is locked or turned
+// So the car knows how old an order is without the clock of the phone: not more than the time since it said that n.
 constexpr size_t kPhoneTextMax = 31;
 
 struct PhoneMessage {
   enum class Kind : uint8_t { Controls, Shift, Button, Goodbye } kind = Kind::Goodbye;
   Controls controls;
   Gear gear = Gear::P;
+  uint32_t heard_ms = 0;  // n
 };
 bool parse_phone(const char* text, PhoneMessage& out);  // false, and out untouched, if it is anything else
 
 enum class PhoneAsks : uint8_t { Nothing = 0, Press = 1, Refused = 2 };  // Refused: the gear did not change
 
-// The first phone that talks drives, and the others only watch. It keeps its place for kSeatMs without a message (the car
-// stops long before, at kRemoteLostMs); after that, or if it says goodbye, the next one that talks gets it, in gear P.
+// The first phone that talks drives, and the others only watch. It keeps its place for kSeatMs without an order that counts
+// (the car stops long before, at kRemoteLostMs); after that, or if it says goodbye, the next one that talks gets it, in P.
 constexpr uint32_t kSeatMs = 3000;
 
 class Phones {
@@ -55,13 +57,30 @@ struct CarView {
   bool moving;
   bool gives_back;          // a press of the button would give the car to the autopilot
   uint8_t cuts;             // ManualDrive::cuts()
+  uint32_t said_ms;         // the clock of the car
 };
 // Driving by hand towards something in the way is STOP here: QNX calls it DRIVER, because it is not the one who drives.
-CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const ManualDrive& drive);
+CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const ManualDrive& drive, uint32_t now_ms);
 
-// Car to phone: {"s":state,"w":why,"f":still wrong,"t":seconds,"r":raised,"g":gear,"m":moving,"b":gives back,"k":cuts}
+// Car to phone: {"s":state,"w":why,"f":still wrong,"t":seconds,"r":raised,"g":gear,"m":moving,"b":gives back,"k":cuts,
+// "n":the clock of the car}
 constexpr size_t kViewSize = 160;
 void write_view(char* out, size_t size, const CarView& v);
+
+// What a browser says of the page that opens the socket: only the one that the car itself serves may.
+bool is_own_page(const char* origin, const char* address_of_the_car);
+
+// How much one phone may say. The page sends 20 messages per second, and after a stall at most those of the two seconds
+// that it waits before it gives up; whoever says more than this is not the page, and is sent away.
+constexpr uint32_t kTalkMax = 100, kTalkWindowMs = 1000;
+
+class Talk {
+ public:
+  bool takes_one(uint32_t now_ms);
+
+ private:
+  uint32_t since_ = 0, said_ = 0;
+};
 
 // The password of the car's Wi-Fi: ten letters and digits that nobody mistakes for another one when typing them.
 constexpr size_t kPasswordSize = 11;
