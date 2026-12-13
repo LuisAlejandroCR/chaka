@@ -32,7 +32,8 @@ function save(text, type, name) {
 
 /** button opens and closes the drawer. @param jump goes to a step of the record; without it the steps are only text.
  *  @returns now(step, label, state) for the source and the readings, record(run) for the steps and the files, and mark(i) for
- *  the step of now, which is the last one until somebody says another. */
+ *  the step of now, which is the last one until somebody says another. In live, when what is true now is not the last step,
+ *  as without a connection, no step is marked and the word goes above them. */
 export function createPanel(root, button, jump) {
   const $ = (name) => root.querySelector(`[data-part="${name}"]`);
   let run, all = [], shown = null;
@@ -43,7 +44,16 @@ export function createPanel(root, button, jump) {
   }
 
   function now(step, label, state) {
-    const { laser, sound } = readState(step);
+    const { laser, sound, word, cause, tone } = readState(step), last = all.length ? readState(all.at(-1).step) : {};
+    if (!jump) {
+      const past = last.word !== word || last.cause !== cause, marked = $("steps").querySelector("[aria-current]");
+      $("verdict").hidden = !past;
+      $("verdict").dataset.tone = tone;
+      $("word").textContent = word;
+      $("cause").textContent = cause;
+      if (past) marked?.removeAttribute("aria-current");
+      else if (!marked) mark(all.length - 1);
+    }
     $("link").hidden = !state;
     $("link").textContent = LINKS[state] ?? "";
     $("from").dataset.tone = state === "live" ? "auto" : state ? "unsure" : "";
@@ -75,7 +85,7 @@ export function createPanel(root, button, jump) {
   }
 
   function mark(i) {
-    const { c, s } = all[i], { title, steps } = run.cases[c], list = $("steps");
+    const { c, s } = all[i], { title, steps } = run.cases[c], list = $("steps"), focused = list.contains(document.activeElement);
     if (shown !== c) {
       shown = c;
       list.setAttribute("aria-label", `Steps of ${title}`);
@@ -85,6 +95,7 @@ export function createPanel(root, button, jump) {
       if (place === s) li.firstChild.setAttribute("aria-current", "step");
       else li.firstChild.removeAttribute("aria-current");
     });
+    if (focused && !list.contains(document.activeElement)) list.children[s].firstChild.focus({ preventScroll: true });  // its step went with the case before
     const box = $("list"), { top, bottom } = box.getBoundingClientRect(), r = list.children[s].getBoundingClientRect();
     if (r.top < top || r.bottom > bottom) box.scrollTop += r.top - top - 8;  // only the list moves, never the page
   }
@@ -96,6 +107,12 @@ export function createPanel(root, button, jump) {
     if (on) $("title").focus({ preventScroll: true });
     else button.focus({ preventScroll: true });
   }
+
+  // On a phone the drawer is a sheet over the page: what gets the focus out of sight goes above it, before the browser moves it.
+  addEventListener("focusin", ({ target }) => {
+    const sheet = root.getBoundingClientRect(), { top, bottom } = target.getBoundingClientRect(), under = bottom + 8 - sheet.top;
+    if (!root.hidden && sheet.left === 0 && (under > 0 || top < 0) && !root.contains(target)) scrollBy(0, under);
+  });
 
   button.addEventListener("click", () => open(root.hidden));
   $("close").addEventListener("click", () => open(false));

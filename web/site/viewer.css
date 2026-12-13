@@ -144,6 +144,8 @@ main { container: main / inline-size; margin-right: var(--side); }
 .from b::after { content: " \00b7"; }
 .date { white-space: nowrap; }
 .date::before { content: "\00b7\00a0"; }
+.verdict { margin-top: 8px; font-size: 1.125rem; line-height: 1.3; }
+.verdict b { margin-right: 6px; color: var(--tone); font-weight: 800; font-size: 1.75rem; letter-spacing: -.02em; }
 .readings { display: flex; gap: 8px 32px; margin-top: 12px; }
 .readings dt { color: var(--soft); font-size: .8125rem; letter-spacing: .06em; text-transform: uppercase; }
 .readings dd { margin: 0; font: 500 1rem/1.5 ui-monospace, Consolas, Menlo, monospace; }
@@ -164,6 +166,7 @@ main { container: main / inline-size; margin-right: var(--side); }
 .files { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--edge); }
 .files button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; color: var(--bright); white-space: nowrap; }
 .files button:disabled { opacity: .4; cursor: default; }
+@media (max-width: 360px) { .verdict { margin-top: 4px; } .verdict:not([hidden]) + .readings { display: none; } }  /* the word first, and room for the steps */
 @media (min-width: 760px) {
   .recording { --side: 360px; }
   .drawer { inset: var(--bar) 0 0 auto; width: 360px; height: auto; border: 0; border-left: 1px solid var(--edge); border-radius: 0; }
