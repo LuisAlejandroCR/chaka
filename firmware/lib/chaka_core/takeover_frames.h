@@ -59,11 +59,12 @@ enum class TakeoverReason : uint8_t {
 };
 
 // Five bytes: decision, reason, counter, one more, and the counter of the last CarStatus that QNX had heard when it
-// decided: with it the car knows which decisions are older than what it has just seen. The one before it is 0 or:
+// decided: with it the car knows which decisions are older than what it has just seen. With any other length, so from a
+// guard or a board of another version, it is refused. The byte before that counter is 0 or:
 //   TakeOver            always: the seconds left in the low 7 bits, 1 or more, and kRaised once the warning gets stronger.
 //   Driver              only with DriverTook or NobodyTook while something is still wrong: that fault. Without it, a press
 //                       of the button gives the car back.
-// Boards and guards from before this length refuse each other's decisions: the car hears none and stops.
+// A firmware from before TakeOver refuses every frame it does not know, hears no fresh decision and stops.
 constexpr uint8_t kRaised = 0x80;
 
 struct TakeoverDecision {
