@@ -4,6 +4,7 @@
 
 #define LASER_VALID 0x01u
 #define ULTRASONIC_VALID 0x02u
+#define RAISED 0x80u
 
 static bool is(const can_frame_t *f, uint32_t id, uint8_t dlc) {
     return !f->extended && !f->remote && f->id == id && f->dlc == dlc;
@@ -28,6 +29,10 @@ bool takeover_read_pilot(const can_frame_t *f, pilot_status_t *out) {
 }
 
 can_frame_t takeover_decision_frame(takeover_verdict_t v, uint8_t counter) {
-    return (can_frame_t){
-        .id = ID_TAKEOVER_DECISION, .dlc = 3, .data = {(uint8_t)v.decision, (uint8_t)v.reason, counter}};
+    const uint8_t more = v.decision == TAKEOVER_WARNING  ? (uint8_t)(v.seconds_left | (v.raised ? RAISED : 0))
+                         : v.decision == TAKEOVER_DRIVER ? (uint8_t)v.still_wrong
+                                                         : 0;
+    return (can_frame_t){.id = ID_TAKEOVER_DECISION,
+                         .dlc = more ? 4 : 3,
+                         .data = {(uint8_t)v.decision, (uint8_t)v.reason, counter, more}};
 }

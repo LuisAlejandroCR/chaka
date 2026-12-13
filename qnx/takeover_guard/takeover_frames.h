@@ -18,6 +18,7 @@ extern "C" {
 bool takeover_read_car(const can_frame_t *f, car_status_t *out);
 bool takeover_read_pilot(const can_frame_t *f, pilot_status_t *out);
 
+// Three bytes, and a fourth one only if it says something: the seconds left of a warning, or the fault still there.
 can_frame_t takeover_decision_frame(takeover_verdict_t v, uint8_t counter);
 
 #ifdef __cplusplus
