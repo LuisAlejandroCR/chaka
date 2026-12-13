@@ -90,7 +90,8 @@ bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now
     // Latched here and not in the car: a car that restarts says NONE, and that must not give the control back.
     if (car->driver == DRIVER_TAKE) {
         t->driver_has_control = true;
-        t->refused = answer(TAKEOVER_DRIVER, REASON_DRIVER_TOOK);
+        // A STOP becomes DRIVER at once. A fault stays the reason until the button works again: the car relies on that.
+        if (t->refused.decision != TAKEOVER_DRIVER) t->refused = answer(TAKEOVER_DRIVER, REASON_DRIVER_TOOK);
     }
     const bool pressed = car->driver == DRIVER_GIVE_BACK && !t->give_back_spent;
     t->give_back_spent = car->driver == DRIVER_GIVE_BACK;

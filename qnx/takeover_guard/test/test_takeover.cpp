@@ -404,6 +404,32 @@ static void a_press_in_the_same_frame_as_a_fault_does_not_count() {
     CHECK(b.drives());
 }
 
+// "driver took over" is how the car knows that a press counts. After a loss the car asks for DRIVER as soon as it is
+// heard, and the button does not work until everything was fine for a while: until then the reason is still the loss.
+static void the_reason_says_when_a_press_counts() {
+    Bench b = healthy();
+    b.car_talks = false;
+    b.step(10);
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_CAR_SILENT));
+    b.car_talks = true;
+    b.car.driver = DRIVER_TAKE;
+    for (int i = 0; i < 5; i++) {
+        b.step();
+        CHECK(b.says(TAKEOVER_DRIVER, REASON_CAR_SILENT));
+        b.car.driver = DRIVER_NONE;
+    }
+    b.step();
+    CHECK(b.waits_for_the_button());
+    b.press();
+    CHECK(b.drives());
+    b.car.laser_mm = b.car.ultrasonic_mm = kNear;       // taken during a STOP: DRIVER at once, with its own reason
+    b.step(3);
+    CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+    b.car.driver = DRIVER_TAKE;
+    b.step();
+    CHECK(b.waits_for_the_button());
+}
+
 static void a_repeated_give_back_is_one_press() {
     Bench b;
     b.car.driver = DRIVER_GIVE_BACK;                    // the guard starts next to a car that already says it
@@ -714,6 +740,7 @@ int main() {
     a_fixed_fault_waits_for_the_button();
     a_press_during_the_fault_is_not_kept();
     a_press_in_the_same_frame_as_a_fault_does_not_count();
+    the_reason_says_when_a_press_counts();
     a_repeated_give_back_is_one_press();
     the_button_of_the_firmware_needs_one_press();
     decisions_that_do_not_arrive_need_the_button();
