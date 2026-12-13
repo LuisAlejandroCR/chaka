@@ -631,7 +631,7 @@ def cards(browser):
         page = open_page(browser, size, errors, VIEWER + "&step=1", reduced_motion=motion)  # paused
         for i, c in enumerate(RUN["cases"]):
             got = page.evaluate(PRESSED, f"#cases button:nth-child({i + 1})")
-            want = {"first": "AUTO", "marked": c["title"], "play": "Pause", "word": c["steps"][1]["decision"] or "UNSURE", "soon": True}
+            want = {"first": "AUTO", "marked": c["title"], "play": "Pause", "word": {None: "UNSURE", "TAKEOVER": "TAKE OVER"}.get(c["steps"][1]["decision"], c["steps"][1]["decision"]), "soon": True}
             check({k: got[k] for k in want} == want and in_sight(page) and in_sight(page, "#what"), f"cards {size[0]}, {motion}: {c['title']} shows {want['word']} at once", got)
         page.context.close()
 
