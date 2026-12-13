@@ -16,8 +16,8 @@ QNX 8.0 is free for non-commercial use and runs in QEMU, but a virtual machine h
 ESP32-S3 carries the frames of a CAN bus over Wi-Fi into QEMU, where the **bridge** turns the bus into a path. `cat
 /dev/chaka/can` shows the frames, and writing a line sends one.
 
-The demo on top is a **takeover guard**: a QNX process that takes the car away from a simulated autopilot when the two
-distance sensors contradict each other, something goes silent, or the driver steps in.
+The demo on top is a **takeover guard**: a QNX process that hands the car from a simulated autopilot to the person when the
+two distance sensors contradict each other, something goes silent, or the driver steps in.
 
 ```mermaid
 flowchart LR
@@ -31,11 +31,17 @@ flowchart LR
 | Answer | When |
 |---|---|
 | `AUTO` | Everyone talks, both sensors agree, the way is clear, and the driver handed the car over |
-| `STOP` | Both sensors see an obstacle close. `AUTO` returns by itself when it goes away |
-| `DRIVER` | The driver took the car, or anything failed. `AUTO` returns only when the fault is gone **and** the driver presses the button |
+| `STOP` | A sensor sees an obstacle close: the wheels are cut. `AUTO` returns by itself when it goes away |
+| `TAKEOVER` | Something failed and a sensor still watches the road. The car keeps driving for ten seconds, unless an obstacle appears, and asks the person to take it; after four the warning gets stronger |
+| `DRIVER` | The driver took the car, nobody answered the warning, or nobody is left to watch. The car slows down gently to a stop. `AUTO` returns only when the fault is gone **and** the driver presses the button |
+
+The order is the one of UN Regulation No. 157 for automated lane keeping: warn, keep driving, and stop gently if nobody
+answers. chaka follows that order; it is a toy car, and it is neither certified nor compliant. Nobody steers it by hand: to
+take over is to make it stop.
 
 The person starts at the wheel: at power-on the box shows `DRIVER` and waits for QNX. If QNX was deciding and its answers stop, because
-the Wi-Fi or QNX is down, the wheels stop and the box shows `UNSURE` and the cause; `AUTO` comes back the same way, with the button.
+the Wi-Fi or QNX is down, the car slows down to a stop by itself, still braking for what its own sensors see, and the box shows
+`UNSURE` and the cause; `AUTO` comes back the same way, with the button.
 
 ## Status
 
@@ -44,7 +50,7 @@ Last run on 2026-12-12.
 | Piece | State | Check it with |
 |---|---|---|
 | Bridge and guard in QNX 8.0, with simulated boards | Runs | `tools/qemu/run_takeover_test.sh` |
-| The two real boards, the CAN bus, Wi-Fi and QNX, with **typed distances** instead of sensors | Runs: 82 of 82 checks | `tools/host/rehearse.py` |
+| The two real boards, the CAN bus, Wi-Fi and QNX, with **typed distances** instead of sensors | Ran before `TAKEOVER` existed: 82 of 82 checks. **Pending** with it | `tools/host/rehearse.py` |
 | Laser and ultrasonic sensors, motors and the small car | **Pending**: the code builds, the parts have not arrived | — |
 | Web page and video | **Pending** | — |
 
@@ -55,7 +61,7 @@ Last run on 2026-12-12.
 | `resmgr_attach()` | [`bridge/main.c`](qnx/bridge/main.c): `attach_devices()`, `on_can_read()`, `on_can_write()` | The bus as `/dev/chaka/can`; two readers both see every frame |
 | Delayed `MsgReply()`, unblock pulse, `iofunc_notify()` | [`bridge/main.c`](qnx/bridge/main.c): `wake_readers()`, `on_can_unblock()`, `on_can_notify()` | A read waits for a frame without holding the bridge; `select()` works on the bus |
 | `select_attach()` | [`takeover_guard/main.c`](qnx/takeover_guard/main.c): `find_bridge()`, `on_bridge()` | Frames reach the guard's only thread as events |
-| `timer_create()` with a pulse | [`takeover_guard/main.c`](qnx/takeover_guard/main.c): `attach_timer()`, `push_back()`, `on_deadline()` | One deadline for the car and one for the autopilot: silence takes the car away |
+| `timer_create()` with a pulse | [`takeover_guard/main.c`](qnx/takeover_guard/main.c): `attach_timer()`, `push_back()`, `on_deadline()` | One deadline for the car and one for the autopilot: silence is a fault |
 | `resmgr_attach()` | [`takeover_guard/main.c`](qnx/takeover_guard/main.c): `attach_decision()`, `on_read()` | `cat /dev/chaka/decision` tells who drives and why |
 | None, on purpose | [`takeover_policy.c`](qnx/takeover_guard/takeover_policy.c): `takeover_decide()` | The rule, in plain C, so it can also be tested on a PC |
 
