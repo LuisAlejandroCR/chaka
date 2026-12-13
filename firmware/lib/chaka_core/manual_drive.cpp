@@ -40,7 +40,7 @@ void ManualDrive::lost() {
 
 bool ManualDrive::shift(Gear wanted, uint32_t now_ms) {
   if (wanted == gear_) return true;
-  if (!here(now_ms) || autopilot_has_it_ || !c_.brake || moving_ || rolls_) return false;
+  if (!here(now_ms) || autopilot_has_it_ || !c_.brake || c_.throttle != 0 || moving_ || rolls_) return false;
   gear_ = wanted;
   return true;
 }

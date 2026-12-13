@@ -55,7 +55,8 @@ struct Turning {
 //                                     lever goes to D, and kShowDriveMs later QNX is asked (start_giving, goes_on_giving)
 //   9  The paddles                    only in D: R always goes at speed 1, and each time that the lever gets to D it starts
 //                                     at 1 too, whatever the phone says, until the phone says 1 and then another one
-// The gear changes only with the car standing still and the brake held. While the autopilot has the car, it is D.
+// The gear changes only with the car standing still, the brake held and the throttle released: HOLD keeps the brake by itself,
+// so a thumb can rest on the throttle in P, and the new gear would set the car off. While the autopilot has the car, it is D.
 // The button of row 8 is the other way to D, and it needs no brake: the car stands still and the throttle moves nothing.
 // Nothing here can give the car to the autopilot. And what moves, gives or shifts needs a fresh order, while what stops
 // does not: a brake, or a hand that takes the car, counts however late it arrives.

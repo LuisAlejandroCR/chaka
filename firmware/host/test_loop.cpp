@@ -222,6 +222,26 @@ static void in_d_by_hand() {
   CHECK(manual.gear() == chaka::Gear::D);
 }
 
+// HOLD keeps the brake by itself, so in P a thumb can be on the throttle and nothing shows it: the lever does not move then.
+static void a_gear_with_the_throttle_pressed_is_refused() {
+  for (const char* to : {"g R", "g D"}) {
+    in_gear('P');
+    phone_talks("c 60 0 1 1 1", 500);
+    phone(to, heard());
+    phone_talks("c 60 0 1 1 1", 100);
+    CHECK(manual.gear() == chaka::Gear::P);
+    for (int i = 0; i < 40; ++i) {  // in a gear that moves, the page lets HOLD go as soon as the throttle asks
+      phone_talks("c 60 0 0 1 1", 50);
+      CHECK(!turning);
+    }
+    phone_talks("c 0 0 1 1 1", 500);
+    phone(to, heard());
+    phone_talks("c 0 0 1 1 1", 100);
+    CHECK(manual.gear() != chaka::Gear::P);
+    phone_leaves();
+  }
+}
+
 // The autopilot sets off about a second after the press: only if the phone that gave it the car is still there.
 static void a_phone_that_left_gives_nothing() {
   for (const int stays : {0, 50, 200, 390, 800, 1000, 1500}) {  // at 390, it is lost right before the autopilot may drive
@@ -350,6 +370,7 @@ int main() {
   a_press_together_with_driver_takes_the_car();
   an_obstacle_reaches_qnx_at_once();
   a_car_that_asks_by_itself_says_so();
+  a_gear_with_the_throttle_pressed_is_refused();
   a_phone_that_left_gives_nothing();
   the_lever_goes_to_d_before_the_car_is_given();
   an_order_that_waited_is_an_old_one();

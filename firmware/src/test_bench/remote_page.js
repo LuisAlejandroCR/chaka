@@ -15,7 +15,7 @@ const remote = createRemote(document.getElementById("remote"), {
   keys: document,
   // A thumb that arrives or leaves is told at once: the brake does not wait for the next message.
   onHands: (h) => { if (h.brake !== sent.brake || h.touched !== sent.touched) controls(); },
-  onGear: (letter) => order("g " + letter),
+  onGear: (letter) => { controls(); order("g " + letter); },  // first, what the thumbs do now: no gear with the throttle pressed
   onButton: () => { controls(); order("b"); },  // first, that nothing is pressed any more: it would take the car again
 });
 

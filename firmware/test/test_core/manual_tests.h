@@ -468,6 +468,7 @@ void test_gears_change_standing_still_with_the_brake() {
   c.put_in(Gear::D);
   c.throttle(100);
   for (const Gear g : {Gear::R, Gear::N, Gear::P}) TEST_ASSERT_FALSE(c.manual.shift(g, c.now));  // moving
+  c.phone.throttle = 0;
   c.phone.brake = true;
   c.run(51);
   TEST_ASSERT_TRUE(c.still());
@@ -477,7 +478,6 @@ void test_gears_change_standing_still_with_the_brake() {
   TEST_ASSERT_TRUE(c.manual.shift(Gear::R, c.now));
   TEST_ASSERT_EQUAL(Gear::R, c.manual.gear());
   c.phone.brake = false;
-  c.phone.throttle = 0;
   c.run(400);
   TEST_ASSERT_FALSE(c.manual.shift(Gear::D, c.now));  // still, and no brake
   c.phone.throttle = 100;
@@ -498,6 +498,29 @@ void test_gears_change_standing_still_with_the_brake() {
   own.drive_alone();
   TEST_ASSERT_FALSE(own.manual.shift(Gear::P, own.now));
   TEST_ASSERT_EQUAL(Gear::D, own.manual.gear());
+}
+
+void test_no_gear_changes_with_the_throttle_pressed() {
+  // With HOLD the brake stays pressed by itself, and in P a thumb on the throttle does nothing that anybody sees. The first
+  // gear would set the car off at once, at all that the thumb asks.
+  for (const Gear from : {Gear::P, Gear::R, Gear::N, Gear::D}) {
+    for (const Gear to : {Gear::P, Gear::R, Gear::N, Gear::D}) {
+      if (from == to) continue;
+      for (const int pct : {1, 50, 100}) {
+        HandCar c;
+        c.put_in(Gear::D), c.put_in(from);
+        c.throttle(pct);
+        c.phone.brake = true;
+        c.run(500);
+        TEST_ASSERT_TRUE(c.still() && !c.manual.shift(to, c.now) && c.manual.gear() == from);
+        c.phone.throttle = 0;  // the thumb may stay there, if it asks for nothing
+        c.phone.touched = true;
+        c.run(51);
+        TEST_ASSERT_EQUAL(from, c.manual.gear());  // what was refused is not kept for later
+        TEST_ASSERT_TRUE(c.manual.shift(to, c.now) && c.manual.gear() == to);
+      }
+    }
+  }
 }
 
 void test_row_8_the_phone_never_grants_auto() {
@@ -897,6 +920,7 @@ void run_manual_tests() {
   RUN_TEST(test_row_7_an_obstacle_cuts_forward_and_lets_r_out);
   RUN_TEST(test_a_message_from_before_the_cut_does_not_move_the_car_forward);
   RUN_TEST(test_gears_change_standing_still_with_the_brake);
+  RUN_TEST(test_no_gear_changes_with_the_throttle_pressed);
   RUN_TEST(test_row_8_the_phone_never_grants_auto);
   RUN_TEST(test_row_8_the_lever_goes_to_d_before_the_car_is_given);
   RUN_TEST(test_whatever_happens_in_the_middle_leaves_the_car_with_the_person);
