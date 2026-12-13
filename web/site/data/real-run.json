@@ -1,6 +1,6 @@
 {
-  "about": "real-run.json: what web/live_server.py --qnx recorded from the guard on QNX 8.0, in its virtual machine, with the two real boards on a CAN bus. They had no sensors: the distances and the presses of the button were typed on the serial port of the car. Every answer is as QNX gave it; only the sentences were written later. No times on purpose.",
-  "source": {"kind":"recorded","label":"Recorded on the real boards and QNX, distances typed by hand"},
+  "about": "real-run.json: what web/live_server.py --qnx recorded from the guard on QNX 8.0, in its virtual machine, with the two real boards on a CAN bus. They had no sensors: the distances, the presses of the button and the faults were typed on the serial ports of the boards, and the guard was stopped with a command. Every answer is as QNX gave it; only the sentences were written later. No times on purpose.",
+  "source": {"kind":"recorded","label":"Recorded on the real boards and QNX, events typed by hand"},
   "date": "2026-12-13",
   "stop_mm": 300,
   "range_mm": 1200,
