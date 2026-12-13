@@ -8,7 +8,7 @@ import { LOCAL, isLive } from "../site/js/connect.js";
 const read = (path) => readFileSync(new URL(`../site/${path}`, import.meta.url), "utf8");
 const source = { kind: "simulated", label: "Simulated source" };
 const step = { scene: "clear", decision: "AUTO", reason: "path clear", laser: 900, sound: null, confidence: 90, lost: [] };
-const answer = { state: "live", label: "Live from QNX", date: "Simulated", note: "Connected.", source, step, last: 1, events: [{ n: 1, source, step: { ...step, press: "take" } }] };
+const answer = { server: 1, state: "live", label: "Live from QNX", date: "Simulated", note: "Connected.", source, step, last: 1, events: [{ n: 1, source, step: { ...step, press: "take" } }] };
 
 test("an answer of the server passes, also with nothing recorded, without a source and with the warning before DRIVER", () => {
   for (const more of [{}, { events: [] }, { source: null }, { state: "off", step: { ...step, decision: null, reason: null, laser: null } }, { step: { ...step, decision: "TAKEOVER", reason: "sensors disagree" } }])
@@ -17,7 +17,7 @@ test("an answer of the server passes, also with nothing recorded, without a sour
 
 test("another program on that port does not", () => {
   for (const other of [null, undefined, "ok", 1, [], {}, { state: "live" }]) assert.equal(isLive(other), false, JSON.stringify(other));
-  for (const more of [{ state: "fine" }, { label: 3 }, { note: "x".repeat(300) }, { last: "1" }, { events: {} }, { events: [{}] }, { events: [{ n: 1, source: null, step }] },
+  for (const more of [{ state: "fine" }, { server: undefined }, { label: 3 }, { note: "x".repeat(300) }, { last: "1" }, { events: {} }, { events: [{}] }, { events: [{ n: 1, source: null, step }] },
     { source: { kind: "real", label: "x" } }, { step: null }, { step: { ...step, scene: "moon" } }, { step: { ...step, decision: "PROCEED" } }, { step: { ...step, laser: "900" } }, { step: { ...step, laser: -1 } }, { step: { ...step, lost: "qnx" } }])
     assert.equal(isLive({ ...answer, ...more }), false, JSON.stringify(more));
 });
