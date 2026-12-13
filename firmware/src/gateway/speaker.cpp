@@ -46,6 +46,7 @@ struct Request {
 QueueHandle_t queue = nullptr;
 volatile bool muted_ = false;
 std::atomic<bool> busy_{false};  // written by the task alone
+volatile int tail_ms_ = 128;  // silence after each sound; under 96 the DMA ring would cut its end
 int64_t last_write_us = 0;
 uint32_t worst_gap_us = 0;  // between two writes: over 96 ms the DMA ran dry and the sound broke
 int16_t buf[kBlock * 2];  // stereo frames, only touched by the task
@@ -84,7 +85,8 @@ void write_frames(size_t frames) {
 
 void close_i2s() {
   memset(buf, 0, sizeof(buf));
-  for (int i = 0; i < 8; ++i) write_frames(kBlock);  // ~130 ms of silence pushes the last sound out of the DMA
+  // The silence pushes the last sound out of the DMA.
+  for (int left = static_cast<int>(kRate) * tail_ms_ / 1000; left > 0; left -= static_cast<int>(kBlock)) write_frames(kBlock);
   i2s_driver_uninstall(kPort);
   pins_low();
 }
@@ -205,6 +207,8 @@ void set_muted(bool on) {
     voice_pending = false;
   }
 }
+
+void set_tail(int ms) { tail_ms_ = ms; }
 
 bool muted() { return muted_; }
 bool busy() { return busy_; }

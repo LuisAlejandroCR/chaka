@@ -286,7 +286,7 @@ or the USB battery that powers both boards. The pins of the motors will be liste
 
 | Board | Commands |
 |---|---|
-| `gateway` | `dump`, `ip`, `demo 0-8`, `say`, `cue 0-6`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1`, `spi 5-80`, `drive 0-3`, `hold 0\|1`, `intro` |
+| `gateway` | `dump`, `ip`, `demo 0-8`, `say`, `cue 0-6`, `mute 0\|1` (tones only), `rot 0-7`, `inv 0\|1`, `bgr 0\|1`, `spi 5-80`, `drive 0-3`, `hold 0\|1`, `tail 96-3000`, `intro` |
 | `test_bench` | `source knobs\|sensors`, `laser on\|off`, `ultra on\|off`, `pilot on\|off`, `car on\|off`, `driver`, `conf <0-100>` |
 | `bms_sim` | `mute`, `talk`, `fault ot\|ov\|cell`, `clear`, `soc <0-100>`, `led <gpio>` |
 

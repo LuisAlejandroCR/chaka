@@ -14,6 +14,7 @@ void tone(chaka::Announce a, bool even_muted = false);  // the state's tone, que
 void say(chaka::Announce a);   // the state's phrase, queued; ignored while a phrase is queued or playing
 void set_muted(bool on);       // mutes the automatic tones (and drops queued ones); say() always speaks
 bool muted();
+void set_tail(int ms);         // silence after each sound, in ms
 bool busy();             // from the moment a sound is taken until the pins are low again
 
 }  // namespace speaker
