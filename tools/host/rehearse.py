@@ -393,7 +393,7 @@ class Rehearsal:
         self.result(not self.changes(mark) or all(w == "phone" for _, w, _ in self.changes(mark)), "row 5",
                     "a phone that nobody touches takes nothing from the autopilot")
         mark = len(self.car.lines)
-        phone.hand(brake=1)
+        phone.hand(brake=1, touched=1)  # the page says so for every finger; a brake alone is HOLD, and takes nothing
         self.expect("row 5: brake", "DRIVER", "driver took over", NOT_AUTO)
         self.stop_is("row 4", False, mark, "the brake, in AUTO")
         self.give_back_by_phone("row 8")
