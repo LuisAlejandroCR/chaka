@@ -3,8 +3,9 @@
 //   0x121 autopilot status every 100 ms: how sure the simulated autopilot is. There is no real autopilot.
 // Distances come from the real sensors or, for tests without them, from knobs ("source knobs|sensors", remembered) or
 // from the serial port ("source sim", forgotten at every reset; tools/host/rehearse.py types them).
-// The GPIO7 button is the driver taking the control or giving it back; BOOT silences the whole car. After any fault, and
-// after a start, QNX says DRIVER until that button gives the control back: one press (DriverRequests in car_inputs.h).
+// The GPIO7 button is the driver taking the control or giving it back; BOOT silences the whole car. At
+// the start, and once a fault ended in DRIVER, it stays DRIVER until that button gives the control back: one press
+// (DriverRequests in car_inputs.h).
 // The motors turn only with a fresh AUTO or TAKEOVER from QNX, once the driver handed the car over, and slow down gently
 // when that ends (lib/chaka_core/motor_rule.h). If the decisions stop arriving, the car asks for DRIVER itself: QNX may
 // still hear it and know nothing.
@@ -97,6 +98,14 @@ void send_pilot() {
   if (!pilot_silent) send(chaka::pack(pilot));
 }
 
+// What QNX says, for the log: the reason, and after a warning the fault that is still there.
+void print_decision() {
+  Serial.printf("qnx %s (%s", chaka::takeover_name(decision.decision), chaka::takeover_reason_name(decision.reason));
+  if (decision.still_wrong != chaka::TakeoverReason::None)
+    Serial.printf(", still %s", chaka::takeover_reason_name(decision.still_wrong));
+  Serial.printf(")");
+}
+
 // QNX hears an obstacle, or that no sensor is left, when it happens and not in the next period.
 void watch_the_road(uint32_t now) {
   read_distances(now);
@@ -123,6 +132,14 @@ void poll_can(uint32_t now) {
     if (!qnx_off && chaka::unpack(f, decision)) {
       decision_seen.seen(now);
       motor_rule.decision(decision, now);
+      static chaka::TakeoverDecision last;
+      if (decision.decision != last.decision || decision.reason != last.reason || decision.raised != last.raised ||
+          decision.still_wrong != last.still_wrong) {
+        Serial.printf("at %lu ", (unsigned long)now);
+        print_decision();
+        Serial.println(decision.raised ? " raised" : "");
+      }
+      last = decision;
     }
 }
 
@@ -280,7 +297,7 @@ void loop() {
   const chaka::Speeds turning = motor_rule.update(now);
   motors::drive(turning.left, turning.right);
   static chaka::MotorState last_state = chaka::MotorState::NoFreshDecision;
-  if (motor_rule.state() != last_state) {  // with the clock of the board: rehearse.py measures the gentle stop here
+  if (motor_rule.state() != last_state) {  // on the clock of the board: rehearse.py measures with it
     last_state = motor_rule.state();
     Serial.printf("at %lu motors %s\n", (unsigned long)now, chaka::motor_state_name(last_state));
   }
@@ -298,11 +315,12 @@ void loop() {
     Serial.printf("stat %s", chaka::source_name(source));
     print_distance("laser", car.laser_mm, car.flags & chaka::kLaserValid);
     print_distance("ultra", car.ultrasonic_mm, car.flags & chaka::kUltrasonicValid);
-    Serial.printf(" conf %u driver %u qnx %s (%s) tx %lu fail %lu bus %u tec %u rec %u%s%s\n", pilot.confidence_pct,
-                  (unsigned)car.driver, fresh ? chaka::takeover_name(decision.decision) : "UNSURE",
-                  fresh ? chaka::takeover_reason_name(decision.reason) : "no fresh decision", (unsigned long)tx_ok,
-                  (unsigned long)tx_fail, (unsigned)h.state, h.tx_err, h.rx_err, muted ? " SILENT" : "",
-                  pilot_silent ? " pilot silent" : "");
+    Serial.printf(" conf %u driver %u ", pilot.confidence_pct, (unsigned)car.driver);
+    if (fresh) print_decision();
+    else Serial.printf("qnx UNSURE (no fresh decision)");
+    if (fresh && decision.seconds_left != 0) Serial.printf(" %u s left", decision.seconds_left);
+    Serial.printf(" tx %lu fail %lu bus %u tec %u rec %u%s%s\n", (unsigned long)tx_ok, (unsigned long)tx_fail,
+                  (unsigned)h.state, h.tx_err, h.rx_err, muted ? " SILENT" : "", pilot_silent ? " pilot silent" : "");
     const chaka::Speeds s = motor_rule.speed();
     Serial.printf("motors %s, speed %u/%u, now %u/%u%s\n", chaka::motor_state_name(motor_rule.state()), s.left, s.right,
                   turning.left, turning.right, motor_rule.hazard() ? ", hazard lights" : "");

@@ -29,9 +29,11 @@ import time
 MAGIC, VERSION = b"CH", 1
 HELLO, CAN_RX, CAN_TX, STATUS = 1, 2, 3, 4
 ID_CAR, ID_PILOT, ID_DECISION = 0x120, 0x121, 0x230
-BOX = {0: "DRIVER", 1: "AUTO", 2: "STOP"}
+BOX = {0: "DRIVER", 1: "AUTO", 2: "STOP", 3: "TAKEOVER"}
+FAULTS = range(2, 7)  # of REASONS: the causes of a warning, and what may still be wrong after it
+RAISED = 0x80
 REASONS = {1: "driver took over", 2: "car silent", 3: "sensor missing", 4: "sensors disagree", 5: "pilot silent",
-           6: "low confidence", 7: "obstacle ahead", 8: "path clear"}
+           6: "low confidence", 7: "obstacle ahead", 8: "path clear", 9: "nobody took over"}
 DRIVER = {"none": 0, "take": 1, "give": 2, "hold": 2}
 GIVE_BACK_FRAMES = 3  # what one press lasts in the firmware (kGiveBackMs)
 QNX_WINDOW, DECISION_WINDOW = 1.5, 1.0  # seconds, as in the firmware
@@ -52,6 +54,15 @@ class Car:
         self.heard_at = now
         if decision == "DRIVER" and self.driver == DRIVER["take"]:
             self.driver = DRIVER["none"]
+
+    @staticmethod
+    def understands(data):
+        """As unpack() in firmware/lib/chaka_core/takeover_frames.cpp: a fourth byte only where it says something."""
+        if len(data) not in (3, 4) or data[0] not in BOX or data[1] not in REASONS:
+            return False
+        if BOX[data[0]] == "TAKEOVER":
+            return len(data) == 4 and data[1] in FAULTS and data[3] & ~RAISED != 0
+        return len(data) == 3 or BOX[data[0]] == "DRIVER" and data[3] in FAULTS
 
     def car_status(self, now):
         if self.heard_at is not None and now - self.heard_at >= CAR_WINDOW:  # it asks for the driver by itself
@@ -99,6 +110,7 @@ def main():
     last_qnx = last_decision = None
     last_car = last_status = start
     decision = (0, 1)
+    warned_at = raised_at = None  # the warning that is on
     seq = rx_frames = tx_frames = 0
     inputs, typed = [sock, sys.stdin], ""
 
@@ -167,8 +179,14 @@ def main():
             data = buf[13:13 + dlc]
             if can_id != ID_DECISION:
                 print(f"bus: {can_id:03X}#{data.hex().upper()}")  # any other frame QNX wrote
-            elif dlc == 3 and data[0] in BOX and data[1] in REASONS:
+            elif car.understands(data):
                 decision, last_decision = (data[0], data[1]), now
+                if BOX[data[0]] == "TAKEOVER":
+                    warned_at = warned_at or now
+                    raised_at = raised_at or (now if data[3] & RAISED else None)
+                elif warned_at:
+                    print(f"warning: {now - warned_at:.1f} s" + (f", raised at {raised_at - warned_at:.1f} s" if raised_at else ""))
+                    warned_at = raised_at = None
                 if car.qnx:
                     car.hears(BOX[data[0]], now)
             else:
