@@ -3,7 +3,8 @@
 //   0x121 autopilot status every 100 ms: how sure the simulated autopilot is. There is no real autopilot.
 // Distances come from the real sensors or, for tests without them, from knobs ("source knobs|sensors", remembered) or
 // from the serial port ("source sim", forgotten at every reset; tools/host/rehearse.py types them).
-// The GPIO7 button is the driver taking the control or giving it back; BOOT silences the whole car.
+// The GPIO7 button is the driver taking the control or giving it back; BOOT silences the whole car. After any fault, and
+// after a start, QNX says DRIVER until that button gives the control back: one press (DriverRequests in car_inputs.h).
 // The motors turn only with a fresh AUTO from QNX, once the driver handed the car over (lib/chaka_core/motor_rule.h).
 // It decides nothing: who drives is decided by qnx/takeover_guard, and the board LED repeats that answer.
 #include <Arduino.h>
@@ -20,7 +21,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-test-bench/0.3.1";
+constexpr char kFirmware[] = "chaka-test-bench/0.4.0";
 constexpr uint32_t kFrameMs = 100;
 
 Preferences settings;
@@ -35,6 +36,7 @@ chaka::PilotStatus pilot;
 chaka::TakeoverDecision decision;
 chaka::Freshness decision_seen(chaka::kMotorDecisionMs);  // the LED and the motors agree on what is fresh
 chaka::MotorRule motor_rule;
+chaka::DriverRequests driver_requests;
 uint8_t speed_left = chaka::kSpeedStartPct, speed_right = chaka::kSpeedStartPct;
 uint32_t last_frame = 0, last_log = 0;
 uint32_t tx_ok = 0, tx_fail = 0;
@@ -49,6 +51,10 @@ uint32_t knob_mv(int pin) {
   uint32_t sum = 0;
   for (int i = 0; i < 8; ++i) sum += analogReadMilliVolts(pin);
   return sum / 8;
+}
+
+bool qnx_says_driver(uint32_t now) {
+  return decision_seen.alive(now) && decision.decision == chaka::Takeover::Driver;
 }
 
 void send_car(uint32_t now) {
@@ -68,6 +74,7 @@ void send_car(uint32_t now) {
   car.laser_mm = laser.mm;
   car.ultrasonic_mm = ultrasonic.mm;
   car.flags = chaka::car_flags(laser, ultrasonic, source);
+  car.driver = driver_requests.now(qnx_says_driver(now), now);
   ++car.counter;
   send(chaka::pack(car));
 }
@@ -81,12 +88,12 @@ void send_pilot() {
 }
 
 void press_driver_button(uint32_t now) {
-  const bool driver_has_it =
-      decision_seen.alive(now) && decision.reason == chaka::TakeoverReason::DriverTook;
-  car.driver = chaka::next_request(car.driver, driver_has_it);
-  motor_rule.driver(car.driver);
+  // The wheels may wait for the driver while QNX says AUTO: after a reset it did not notice, or with a new source.
+  const bool driver_has_it = qnx_says_driver(now) || motor_rule.state() == chaka::MotorState::WaitsForDriver;
+  const chaka::DriverRequest asked = driver_requests.press(driver_has_it, now);
+  motor_rule.driver(asked);
   send_car(now);  // at once: a driver does not wait for the next period
-  Serial.printf("driver: %s\n", car.driver == chaka::DriverRequest::Take ? "takes the control" : "gives it back");
+  Serial.printf("driver: %s\n", asked == chaka::DriverRequest::Take ? "takes the control" : "asks QNX to give it back");
 }
 
 void poll_can(uint32_t now) {

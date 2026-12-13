@@ -290,13 +290,37 @@ static void test_sources() {
   TEST_ASSERT_EQUAL_UINT8(kLaserValid | kFromSensors, car_flags(near, missing, Source::Sensors));
 }
 
-static void test_driver_button() {
-  TEST_ASSERT_EQUAL(DriverRequest::Take, next_request(DriverRequest::None, false));
-  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, next_request(DriverRequest::Take, true));
-  // Given back a moment ago and pressed again: take, even if the guard's last answer still says driver.
-  TEST_ASSERT_EQUAL(DriverRequest::Take, next_request(DriverRequest::GiveBack, true));
-  // The bench restarted while the driver had the control: one press is enough to give it back.
-  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, next_request(DriverRequest::None, true));
+static void test_one_press_is_always_enough() {
+  DriverRequests r;
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, 0));                // a car that starts asks for nothing
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 1000));       // it starts with the driver in QNX
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, 3000));          // QNX says AUTO: the driver takes it
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 5000));
+  // Handed over, then a fault took the car away from the autopilot: one press again, not two.
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 9000));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, 12000));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, 14000));         // QNX did not hear the first one
+}
+
+static void test_give_back_does_not_stay() {
+  for (const bool qnx_says_driver : {true, false}) {
+    DriverRequests r;
+    r.press(true, 1000);
+    for (uint32_t t = 1000; t < 1000 + kGiveBackMs; t += 100)
+      TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.now(qnx_says_driver, t));
+    TEST_ASSERT_EQUAL(DriverRequest::None, r.now(qnx_says_driver, 1000 + kGiveBackMs));
+    TEST_ASSERT_EQUAL(DriverRequest::None, r.now(qnx_says_driver, 900));  // not even when the clock wraps around
+  }
+  TEST_ASSERT_GREATER_OR_EQUAL(300, kGiveBackMs);                        // three frames, for the ones that get lost
+  TEST_ASSERT_LESS_OR_EQUAL(kButtonRestMs, kGiveBackMs + 200);           // and two without it before the next press
+}
+
+static void test_take_stays_until_qnx_says_driver() {
+  DriverRequests r;
+  r.press(false, 1000);
+  for (uint32_t t = 1000; t < 60000; t += 100) TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, t));
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, 60000));
+  TEST_ASSERT_EQUAL(DriverRequest::None, r.now(false, 60100));           // done: it does not come back later
 }
 
 static void test_press_needs_to_hold() {
@@ -516,7 +540,9 @@ int main(int, char**) {
   RUN_TEST(test_sensor_readings);
   RUN_TEST(test_typed_distances);
   RUN_TEST(test_sources);
-  RUN_TEST(test_driver_button);
+  RUN_TEST(test_one_press_is_always_enough);
+  RUN_TEST(test_give_back_does_not_stay);
+  RUN_TEST(test_take_stays_until_qnx_says_driver);
   RUN_TEST(test_press_needs_to_hold);
   RUN_TEST(test_loose_button_counts_once);
   RUN_TEST(test_motors_start_stopped);

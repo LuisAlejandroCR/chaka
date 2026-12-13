@@ -59,9 +59,16 @@ uint8_t car_flags(const Distance& laser, const Distance& ultrasonic, Source s) {
          (s == Source::Sensors ? kFromSensors : 0);
 }
 
-DriverRequest next_request(DriverRequest last, bool guard_says_driver_has_control) {
-  if (last == DriverRequest::None && guard_says_driver_has_control) return DriverRequest::GiveBack;
-  return last == DriverRequest::Take ? DriverRequest::GiveBack : DriverRequest::Take;
+DriverRequest DriverRequests::press(bool driver_has_it, uint32_t now_ms) {
+  asked_ = driver_has_it ? DriverRequest::GiveBack : DriverRequest::Take;
+  since_ = now_ms;
+  return asked_;
+}
+
+DriverRequest DriverRequests::now(bool qnx_says_driver, uint32_t now_ms) {
+  const bool done = asked_ == DriverRequest::Take ? qnx_says_driver : now_ms - since_ >= kGiveBackMs;
+  if (done) asked_ = DriverRequest::None;
+  return asked_;
 }
 
 bool PressDetector::pressed(bool down, uint32_t now_ms) {

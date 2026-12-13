@@ -42,9 +42,22 @@ inline bool source_is_remembered(Source s) { return s != Source::Simulated; }
 // The flags of CarStatus: which sensors answer, and whether they are real ones.
 uint8_t car_flags(const Distance& laser, const Distance& ultrasonic, Source s);
 
-// What a press of the driver's button asks for: the opposite of the last request. After a reset the bench does not
-// remember one, so it asks the guard's last decision who has the control.
-DriverRequest next_request(DriverRequest last, bool guard_says_driver_has_control);
+// What CarStatus says the driver asks for. QNX keeps the control with the driver, not the car, so the car never insists:
+//   Take is repeated until QNX says DRIVER, and then it is done.
+//   GiveBack is repeated for kGiveBackMs, so a lost frame does not lose the press, and then it is over, obeyed or not.
+//   A GiveBack that stayed would look like a driver who hands the car over again after every fault.
+constexpr uint32_t kGiveBackMs = 300;
+
+class DriverRequests {
+ public:
+  // A press asks for the opposite of who has the car now, whatever was asked before: one press is always enough.
+  DriverRequest press(bool driver_has_it, uint32_t now_ms);
+  DriverRequest now(bool qnx_says_driver, uint32_t now_ms);  // for every frame
+
+ private:
+  DriverRequest asked_ = DriverRequest::None;
+  uint32_t since_ = 0;
+};
 
 // A push button whose wire runs next to motors: a press counts once it held for 30 ms, so a spike never hands the
 // car over. The next press counts only after the button was up for half a second: with a loose contact, one press

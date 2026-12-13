@@ -1,6 +1,7 @@
 // takeover_policy.h: who drives, AUTO, STOP or DRIVER, as pure C with no QNX API.
 // The caller feeds it what the car and the autopilot said and the current time; it answers who drives and why.
-// Anything missing, late or contradictory is DRIVER. The numbers are in takeover_limits.h.
+// Anything missing, late or contradictory is DRIVER, and it stays DRIVER until a person presses the driver's button:
+// a fault that fixes itself never gives the car back. STOP ends by itself. The numbers are in takeover_limits.h.
 // Tested on the host by test/test_takeover.cpp.
 #pragma once
 
@@ -55,15 +56,20 @@ typedef struct {
     takeover_sender_t car, pilot;
     car_status_t last_car;
     pilot_status_t last_pilot;
-    bool driver_has_control;     // stays set until the driver gives the control back
-    bool settling;               // all is well, but not yet for TAKEOVER_SETTLE_MS
+    bool driver_has_control;     // from the start, and after every DRIVER, until the driver gives it back
+    bool give_back_spent;        // the car repeats a request in every frame: only its first GIVE_BACK is a press
+    bool settling;               // nothing is wrong, but not yet for TAKEOVER_SETTLE_MS
     uint64_t settling_since_ms;
-    takeover_verdict_t refused;  // the last answer that was not AUTO
+    bool one_sided;              // since the last clear path or obstacle, only one sensor saw an obstacle
+    uint64_t one_sided_since_ms;
+    takeover_verdict_t refused;  // what is answered until things settle
 } takeover_policy_t;
 
 void takeover_init(takeover_policy_t *t);
 
 // Both return false, and the frame does not count as a sign of life, if it only repeats the previous counter.
+// A GIVE_BACK counts once, and only while the answer is DRIVER because the driver has the control: with a fault still
+// there, or just gone, it does nothing, now or later.
 bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now_ms);
 bool takeover_on_pilot(takeover_policy_t *t, const pilot_status_t *pilot, uint64_t now_ms);
 
