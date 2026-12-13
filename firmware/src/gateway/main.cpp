@@ -27,7 +27,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.9.2";
+constexpr char kFirmware[] = "chaka-gateway/0.9.3";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
@@ -199,7 +199,7 @@ ScreenModel demo_model(int v) {
   using chaka::TakeoverReason;
   ScreenModel d;
   d.bus = chaka::BusState::Running;
-  d.wifi_up = d.car_alive = d.qnx_ever = true;
+  d.wifi_up = d.car_alive = d.qnx_ever = d.decided_ever = true;
   d.qnx_alive = d.decision_fresh = v != 8;
   d.who_drives.decision = v == 5 ? Takeover::Auto : v == 6 ? Takeover::Stop : Takeover::Driver;
   d.who_drives.reason = v == 5   ? TakeoverReason::PathClear
@@ -245,7 +245,7 @@ void handle_serial() {
       demo_state = v < kFirstDemo || v > kLastDemo ? 0 : v;
       Serial.printf("demo %d\n", demo_state);
     } else if (strcmp(line, "say") == 0) {
-      const chaka::Announce a = chaka::spoken(announcer.current());
+      const chaka::Announce a = chaka::spoken(announcer.current(), model.decided_ever);
       speaker::say(a);
       Serial.printf("say %s\n", chaka::announce_name(a));
     } else if (sscanf(line, "cue %d", &v) == 1 && v >= 0 && v < chaka::kAnnounceCount) {
@@ -272,13 +272,14 @@ void handle_serial() {
 // The state behind the screen, as the speaker names it. A tone once it changed and held.
 void announce(const ScreenModel& m, uint32_t now) {
   const chaka::Announce a = chaka::announce_state(m.qnx_alive, m.qnx_ever, m.decision_fresh, m.who_drives.decision);
-  const chaka::Announce before = chaka::spoken(announcer.current());
+  static chaka::Announce said = chaka::Announce::Driver;  // power-on is silent: the person is at the wheel
   chaka::Announce changed;
   if (announcer.update(a, now, changed)) {
     Serial.printf("state %s\n", chaka::announce_name(changed));
     // One tone when the wheel changes hands. Losing the decision and then the link is one change for who listens.
-    const chaka::Announce after = chaka::spoken(changed);
-    if (after != before) speaker::tone(after);
+    const chaka::Announce now_says = chaka::spoken(changed, m.decided_ever);
+    if (now_says != said) speaker::tone(now_says);
+    said = now_says;
   }
 }
 
@@ -291,7 +292,7 @@ void handle_button(uint32_t now) {
     changed = now;
     was_down = down;
     if (down) {
-      const chaka::Announce a = chaka::spoken(announcer.current());
+      const chaka::Announce a = chaka::spoken(announcer.current(), model.decided_ever);
       Serial.printf("button: say %s\n", chaka::announce_name(a));
       speaker::say(a);
     }
@@ -344,6 +345,7 @@ void loop() {
     model.qnx_alive = qnx.alive(now);
     model.qnx_ever |= model.qnx_alive;  // the live link only: a demo state must not count as "QNX was up"
     model.decision_fresh = decision_seen.alive(now);
+    model.decided_ever |= model.qnx_alive && model.decision_fresh;
     const ScreenModel shown = demo_state ? demo_model(demo_state) : model;
     screen_task::show(shown);
     announce(shown, now);

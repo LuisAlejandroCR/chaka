@@ -65,10 +65,12 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
   out.warning = out.caption != Caption::YouAreDriving;
 }
 
-void name_cause(ClipInput& in, bool qnx_ever) {
+void name_cause(ClipInput& in, bool decided_ever) {
   if (in.caption != Caption::GuardSilent) return;
-  if (!qnx_ever) in.caption = !in.can_up ? Caption::WaitCan : !in.wifi_up ? Caption::WaitWifi : Caption::WaitQnx;
-  else if (!in.wifi_up) in.caption = Caption::NoWifi;
+  if (!decided_ever) {
+    in.scene = Scene::Home;
+    in.caption = !in.can_up ? Caption::WaitCan : !in.wifi_up ? Caption::WaitWifi : Caption::WaitQnx;
+  } else if (!in.wifi_up) in.caption = Caption::NoWifi;
   else if (!in.qnx_up) in.caption = Caption::QnxLost;
 }
 

@@ -34,8 +34,8 @@ flowchart LR
 | `STOP` | Both sensors see an obstacle close. `AUTO` returns by itself when it goes away |
 | `DRIVER` | The driver took the car, or anything failed. `AUTO` returns only when the fault is gone **and** the driver presses the button |
 
-`DRIVER` is always an answer of QNX. With no fresh one, because the Wi-Fi or QNX is down, the wheels stop and the box shows `UNSURE`
-and the cause; `AUTO` comes back the same way, with the button.
+The person starts at the wheel: at power-on the box shows `DRIVER` and waits for QNX. If QNX was deciding and its answers stop, because
+the Wi-Fi or QNX is down, the wheels stop and the box shows `UNSURE` and the cause; `AUTO` comes back the same way, with the button.
 
 ## Status
 

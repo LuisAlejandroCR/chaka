@@ -16,6 +16,7 @@ struct ScreenModel {
   bool wifi_up = false;
   bool qnx_alive = false;
   bool qnx_ever = false;        // heard since power-on: a link that is down was lost, not awaited
+  bool decided_ever = false;    // QNX gave a decision since power-on: until then the person is at the wheel, waiting for it
   bool decision_fresh = false;
   chaka::TakeoverDecision who_drives;
 };
