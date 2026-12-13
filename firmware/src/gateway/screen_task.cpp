@@ -25,7 +25,8 @@ namespace screen_task {
 namespace {
 
 constexpr uint8_t kWordsFps = 24;  // how often the words alone are looked at: as with the clips
-constexpr uint32_t kHoldPollMs = 5;
+constexpr uint32_t kHoldPollMs = 2;
+constexpr int64_t kShortHoldUs = 150000;  // after a sound shorter than this the clip keeps its time: two or three frames less
 
 // What loop() asked for and the task has not taken yet. -1: nothing.
 struct Mail {
@@ -43,6 +44,7 @@ chaka::ClipPack pack;
 DMA_ATTR uint16_t strips[2][kFrameW * kStripLines];  // not from the heap: the words need them even when memory is short
 FrameMemory mem = {{strips[0], strips[1]}, nullptr};
 std::atomic<bool> sending_{false};
+std::atomic<int> intro_frame_{0};
 
 struct Guard {
   Guard() { xSemaphoreTake(lock, portMAX_DELAY); }
@@ -108,6 +110,16 @@ void note(bool clips, uint32_t total_us, uint32_t send_us, bool failed) {
   stats.decode_us += total_us - send_us;
   stats.send_us += send_us;
   if (total_us > stats.worst_us) stats.worst_us = total_us;
+  static int64_t last_us = 0;
+  const int64_t now_us = esp_timer_get_time();
+  if (last_us != 0 && now_us - last_us > stats.gap_us) stats.gap_us = static_cast<uint32_t>(now_us - last_us);
+  last_us = now_us;
+}
+
+// loop() gives each landing its note. It hears of the frame before it is sent, so the note starts as soon as it is there.
+void tell_intro(int frame) {
+  Guard g;
+  if (!mail.intro) intro_frame_ = frame;  // else the animation is about to start again: see replay_intro()
 }
 
 // False when the frame could not be read: what is on the panel is then broken.
@@ -150,6 +162,7 @@ void task(void*) {
   bool redraw = true;
   bool swap_rb = pins::DISPLAY_SWAP_RB;
   bool hold = true, held = false;
+  int64_t held_us = 0;
   pacer.restart(esp_timer_get_time());
 
   for (;;) {
@@ -191,15 +204,18 @@ void task(void*) {
 
     chaka::ClipInput now = input_of(in.model);
     if (hold && speaker::busy()) {
-      pacer.restart(esp_timer_get_time());  // the clip goes on from here, it does not jump
+      if (!held) held_us = esp_timer_get_time();
       held = true;
       if (chaka::may_wait(shown, now)) {
         vTaskDelay(pdMS_TO_TICKS(kHoldPollMs));
         continue;
       }
+      pacer.restart(esp_timer_get_time());
     } else if (held) {
       held = false;
-      pulse.restart();
+      const int64_t now_us = esp_timer_get_time();
+      if (now_us - held_us > kShortHoldUs) pacer.restart(now_us);  // the clip goes on from here, it does not jump
+      if (!speaker::talks()) pulse.restart();  // a phrase belongs to the tone before it: the strong half stays
     }
     const uint32_t due = pacer.due(esp_timer_get_time());
     if (due > 1) {
@@ -210,6 +226,7 @@ void task(void*) {
       now.flash = pulse.next(now.raised, clips ? pack.fps() : kWordsFps);
       shot = clips ? player.next(now) : chaka::text_shot(now);
     }
+    if (due > 0) tell_intro(clips && !shot.word ? shot.frame : -1);
     if (due > 0 && (redraw || !(shot == shown))) {
       const bool ok = play_frame(shot, clips, swap_rb);
       health.painted(shot, ok);
@@ -249,9 +266,10 @@ void set_swap_rb(bool on) { Guard g; mail.swap_rb = on; }
 void set_spi_mhz(int mhz) { Guard g; mail.spi_mhz = mhz; }
 void set_drive(int level) { Guard g; mail.drive = level & 3; }
 void set_hold(bool on) { Guard g; mail.hold = on; }
-void replay_intro() { Guard g; mail.intro = true; }
+void replay_intro() { Guard g; mail.intro = true; intro_frame_ = 0; }
 
 bool sending() { return sending_; }
+int intro_frame() { return intro_frame_; }
 
 Stats take_stats() {
   Guard g;
