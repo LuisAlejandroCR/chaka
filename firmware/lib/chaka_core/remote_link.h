@@ -1,5 +1,6 @@
 // remote_link.h: what the phone and the car say to each other, as short texts, and which phone drives. Pure logic (no
-// Arduino), tested on the host. The network that carries them is src/test_bench/remote.cpp; the page, remote.html.
+// Arduino), tested on the host. The network that carries them is src/test_bench/remote.cpp; the page,
+// remote_page.js, with the control of web/site/js/remote.js.
 // What the messages do is in manual_drive.h.
 #pragma once
 

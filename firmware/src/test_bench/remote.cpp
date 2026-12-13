@@ -1,4 +1,4 @@
-// remote.cpp: the Wi-Fi access point of the car, its page (remote.html) on port 80 and its WebSocket on port 81.
+// remote.cpp: the Wi-Fi access point of the car, its page (join_remote_page.py) on port 80 and its WebSocket on port 81.
 // Two servers, so a phone that loads the page never delays the messages of the one that drives. Everything runs on core 0,
 // and loop(), on core 1, only touches two queues without waiting.
 #include "remote.h"
@@ -10,8 +10,8 @@
 #include <esp_random.h>
 #include <lwip/sockets.h>
 
-extern const uint8_t kPageStart[] asm("_binary_src_test_bench_remote_html_start");
-extern const uint8_t kPageEnd[] asm("_binary_src_test_bench_remote_html_end");
+extern const uint8_t kPageStart[] asm("_binary__pio_remote_html_gz_start");
+extern const uint8_t kPageEnd[] asm("_binary__pio_remote_html_gz_end");
 
 namespace remote {
 namespace {
@@ -47,6 +47,7 @@ void load_password() {
 
 esp_err_t on_page(httpd_req_t* req) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
+  httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");  // after loading a new firmware the old page must not stay
   return httpd_resp_send(req, reinterpret_cast<const char*>(kPageStart), kPageEnd - kPageStart);
 }

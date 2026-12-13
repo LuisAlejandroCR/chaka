@@ -24,7 +24,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-HOST, PAGE = os.path.join(ROOT, "firmware", "host"), os.path.join(ROOT, "firmware", "src", "test_bench", "remote.html")
+FIRMWARE = os.path.join(ROOT, "firmware")
+HOST = os.path.join(FIRMWARE, "host")
+sys.path.insert(0, FIRMWARE)
+from join_remote_page import join, pack  # noqa: E402  the same page that the firmware carries
+
 CAN, PHONES = (7331, 7332), (7333, 7334)  # the car, and this script
 FRAME = "<I??B8sx"  # chaka::CanFrame on this computer
 DRIVER, AUTO, STOP, TAKEOVER = 0, 1, 2, 3
@@ -147,7 +151,7 @@ class Page(BaseHTTPRequestHandler):
             return self.talk()
         kind, out = "text/plain", b""
         if self.path == "/":
-            kind, out = "text/html; charset=utf-8", open(PAGE, "rb").read()
+            kind, out = "text/html; charset=utf-8", pack(join(FIRMWARE))
         elif self.path.startswith("/do?"):
             self.car.do(unquote(self.path[4:]))
         elif self.path.startswith("/said?"):  # for the tests: what the car wrote on its serial port from line N on
@@ -156,6 +160,8 @@ class Page(BaseHTTPRequestHandler):
             return self.send_error(404)
         self.send_response(200)
         self.send_header("Content-Type", kind)
+        if self.path == "/":
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)
