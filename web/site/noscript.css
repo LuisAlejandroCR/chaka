@@ -1,0 +1,2 @@
+/* noscript.css: hides what does nothing without the script. Only loaded then; style.css has the rest. */
+.transport, .cases, .press, .hint { display: none !important; }

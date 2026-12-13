@@ -1,0 +1,42 @@
+{
+  "about": "run.json: the record that the page replays, one line per event. Change a line and the page changes. No times on purpose: the replay goes event by event.",
+  "source": { "kind": "simulated", "label": "Replay of a simulated run" },
+  "stop_mm": 300,
+  "range_mm": 1200,
+  "cases": [
+    { "id": "obstacle", "title": "Obstacle", "steps": [
+      { "what": "The way is clear, and the autopilot drives.", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "A wooden block gets in the way. Both sensors see it, and the car brakes.", "scene": "block", "decision": "STOP", "reason": "obstacle ahead", "laser": 200, "sound": 210, "lost": [] },
+      { "what": "The block is gone. Nothing failed, so the car goes on by itself.", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] }
+    ] },
+    { "id": "sensors", "title": "Sensors disagree", "steps": [
+      { "what": "The way is clear, and the autopilot drives.", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "A clear sheet: the laser goes through it, the sound bounces back. One of them is wrong, so the car stops.", "scene": "glass", "decision": "DRIVER", "reason": "sensors disagree", "laser": 900, "sound": 200, "lost": [] },
+      { "what": "The sheet is gone and the sensors agree again. The car still waits for the driver.", "scene": "clear", "decision": "DRIVER", "reason": "driver took over", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The driver pressed the button, and the autopilot drives again.", "press": "give back", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] }
+    ] },
+    { "id": "can", "title": "CAN cable out", "steps": [
+      { "what": "The way is clear, and the autopilot drives.", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The CAN cable comes out. QNX no longer hears the car, and the car stops.", "scene": "clear", "decision": "DRIVER", "reason": "car silent", "laser": null, "sound": null, "lost": ["can"] },
+      { "what": "The cable is back. The car still waits for the driver.", "scene": "clear", "decision": "DRIVER", "reason": "driver took over", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The driver pressed the button, and the autopilot drives again.", "press": "give back", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] }
+    ] },
+    { "id": "wifi", "title": "Wi-Fi lost", "steps": [
+      { "what": "The way is clear, and the autopilot drives.", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The Wi-Fi drops. No answer from QNX reaches the car, so it stops by itself.", "scene": "clear", "decision": null, "reason": null, "laser": null, "sound": null, "lost": ["wifi"] },
+      { "what": "The Wi-Fi is back. The car still waits for the driver.", "scene": "clear", "decision": "DRIVER", "reason": "driver took over", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The driver pressed the button, and the autopilot drives again.", "press": "give back", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] }
+    ] },
+    { "id": "qnx", "title": "QNX lost", "steps": [
+      { "what": "The way is clear, and the autopilot drives.", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "QNX goes away. Nobody is left to say yes, so the car stops by itself.", "scene": "clear", "decision": null, "reason": null, "laser": null, "sound": null, "lost": ["qnx"] },
+      { "what": "QNX is back. The car still waits for the driver.", "scene": "clear", "decision": "DRIVER", "reason": "driver took over", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The driver pressed the button, and the autopilot drives again.", "press": "give back", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] }
+    ] },
+    { "id": "button", "title": "Driver steps in", "steps": [
+      { "what": "The way is clear, and the autopilot drives. The driver can take the car at any moment.", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The driver pressed the button and took the car. It stops and waits.", "press": "take", "scene": "clear", "decision": "DRIVER", "reason": "driver took over", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The driver pressed the button, and the autopilot drives again.", "press": "give back", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] }
+    ] }
+  ]
+}
