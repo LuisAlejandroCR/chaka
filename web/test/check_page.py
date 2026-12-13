@@ -331,13 +331,16 @@ def hero(browser):
     check(video == [True, True, True, 1920] and page.inner_text(".about .tag") == "Illustration", "hero: the film plays without sound, again and again, and says what it is", video)
     check(page.evaluate(FILMS) == [["story.webm", True]], "hero: it comes after the page, in one format, and only once", page.evaluate(FILMS))
     check(0 < page.evaluate(FIRST) < 400_000, "hero: what comes before the page is ready is light", page.evaluate(FIRST))
-    told = []
-    for second in (1, 5, 9, 12):
+    told, line = [], []
+    for second in (1, 3.2, 5.6, 7.2, 8.8, 11, 14):  # it plays on for 0.7 s before it is read
         page.evaluate("(t) => { document.querySelector('#film video').currentTime = t; }", second)
         page.wait_for_timeout(700)
         told.append(page.evaluate("() => [document.querySelector('#photo').dataset.tone, document.querySelector('#word').textContent, document.querySelector('#cause').textContent]"))
-    check(told == [["auto", "AUTO", "Path clear"], ["unsure", "TAKE OVER", "A sensor is missing"], ["unsure", "TAKE OVER", "Slowing down"], ["driver", "DRIVER", "You are driving"]],
+        line.append(page.evaluate("() => getComputedStyle(document.querySelector('.hero .leader')).opacity"))
+    auto = ["auto", "AUTO", "Path clear"]
+    check(told == [auto, ["stop", "STOP", "Obstacle ahead"], auto, ["unsure", "TAKE OVER", "A sensor is missing"], ["unsure", "TAKE OVER", "Slowing down"], ["driver", "DRIVER", "You are driving"], auto],
           "hero: the words tell what the film shows", told)
+    check(line[:5] == ["1"] * 5 and line[5] == "0", "hero: the line to the car goes while the camera is behind it", line)
     while page.evaluate("document.activeElement.id") != "hold":
         page.keyboard.press("Tab")
     page.keyboard.press("Enter")
