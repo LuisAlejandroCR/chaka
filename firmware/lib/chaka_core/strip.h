@@ -17,7 +17,8 @@ uint16_t panel_color(uint8_t r, uint8_t g, uint8_t b, bool swap_rb);
 
 void strip_fill(Strip& s, uint16_t color);
 // A block of RGB888 pixels at (x, y) of the frame. light 255 leaves it as it is, 0 turns it black. What falls outside the strip is left out.
-void strip_block(Strip& s, const uint8_t* rgb, int x, int y, int w, int h, uint8_t light, bool swap_rb);
+// amber: what is green comes out amber and the rest keeps its color, so the road of AUTO becomes the one of a warning.
+void strip_block(Strip& s, const uint8_t* rgb, int x, int y, int w, int h, uint8_t light, bool swap_rb, bool amber = false);
 // A 4-bit opacity mask (two pixels per byte, low half first, rows packed without padding) in one color.
 void strip_mask(Strip& s, const uint8_t* bits, int x, int y, int w, int h, uint32_t rgb, uint8_t opacity, bool swap_rb);
 

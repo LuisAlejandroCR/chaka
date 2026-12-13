@@ -9,6 +9,16 @@ inline uint16_t pack(uint32_t r, uint32_t g, uint32_t b) {
   return swap16(static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)));
 }
 
+struct Rgb { uint32_t r, g, b; };
+
+// The greener a pixel, the more it moves, so the edge between the road and the floor stays smooth.
+inline Rgb to_amber(Rgb c) {
+  const uint32_t top = c.r > c.b ? c.r : c.b;
+  if (c.g <= top) return c;
+  const uint32_t over = c.g - top, red = c.r + 2 * over;
+  return {red < c.g ? red : c.g, c.g - over * 3 / 8, c.b > over / 2 ? c.b - over / 2 : 0};
+}
+
 // The part of [at, at + len) inside [0, limit): skip = how much is cut at the start. False: nothing is left.
 bool clip(int at, int len, int limit, int& skip, int& n) {
   skip = at < 0 ? -at : 0;
@@ -25,7 +35,7 @@ void strip_fill(Strip& s, uint16_t color) {
   for (int i = 0; i < s.w * s.h; ++i) s.px[i] = color;
 }
 
-void strip_block(Strip& s, const uint8_t* rgb, int x, int y, int w, int h, uint8_t light, bool swap_rb) {
+void strip_block(Strip& s, const uint8_t* rgb, int x, int y, int w, int h, uint8_t light, bool swap_rb, bool amber) {
   int sx, sy, cols, rows;
   if (!clip(x, w, s.w, sx, cols) || !clip(y - s.top, h, s.h, sy, rows)) return;
   const int ri = swap_rb ? 2 : 0, bi = 2 - ri;
@@ -34,7 +44,12 @@ void strip_block(Strip& s, const uint8_t* rgb, int x, int y, int w, int h, uint8
     const uint8_t* in = rgb + (j * w + sx) * 3;
     uint16_t* out = s.px + (y - s.top + j) * s.w + x + sx;
     uint16_t* const end = out + cols;
-    if (light == 255) {
+    if (amber) {
+      for (; out < end; ++out, in += 3) {
+        const Rgb c = to_amber({in[0], in[1], in[2]});
+        *out = panel_color(static_cast<uint8_t>(c.r * k >> 8), static_cast<uint8_t>(c.g * k >> 8), static_cast<uint8_t>(c.b * k >> 8), swap_rb);
+      }
+    } else if (light == 255) {
       for (; out < end; ++out, in += 3) *out = pack(in[ri], in[1], in[bi]);
     } else {
       for (; out < end; ++out, in += 3) *out = pack(in[ri] * k >> 8, in[1] * k >> 8, in[bi] * k >> 8);

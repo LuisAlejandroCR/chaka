@@ -25,6 +25,15 @@ Scene ends_at(ClipId c) {
   }
 }
 
+// What the words say, the same with clips and without them.
+void put_words(const ClipInput& in, Shot& s) {
+  s.word = true;
+  s.take_over = in.take_over;
+  s.seconds = in.take_over ? in.seconds : 0;
+  s.flash = in.take_over && in.flash;
+  s.caption = in.caption;
+}
+
 bool is_loop(ClipId c) { return c == ClipId::HomeLoop || c == ClipId::AutoLoop || c == ClipId::StopLoop || c == ClipId::UnsureLoop; }
 
 // The clip that joins two scenes. False: there is none, so it takes a blackout.
@@ -42,7 +51,8 @@ bool bridge(Scene from, const ClipInput& to, ClipId& c) {
 
 void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& d, ClipInput& out) {
   out.scene = Scene::Unsure;
-  out.warning = out.take_over = false;
+  out.warning = out.take_over = out.raised = false;
+  out.seconds = 0;
   out.caption = Caption::GuardSilent;
   if (!qnx_alive || !decision_fresh) return;
   if (d.decision == Takeover::Auto) {
@@ -54,6 +64,8 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
     return;
   }
   out.take_over = d.decision == Takeover::TakeOver;
+  out.seconds = out.take_over ? d.seconds_left : 0;
+  out.raised = out.take_over && d.raised;
   out.scene = out.take_over ? Scene::Auto : Scene::Home;
   switch (d.reason) {
     case TakeoverReason::CarSilent: out.caption = Caption::CarSilent; break;
@@ -78,14 +90,22 @@ void name_cause(ClipInput& in, bool decided_ever) {
 Shot text_shot(const ClipInput& in) {
   Shot s;
   s.light = 0;
-  s.word = true;
-  s.take_over = in.take_over;
-  s.caption = in.caption;
+  put_words(in, s);
   return s;
 }
 
+bool Pulse::next(bool raised, uint8_t fps) {
+  if (raised && !on_) at_ = fps / 2;
+  on_ = raised;
+  if (!raised) return false;
+  const bool strong = at_ >= fps / 2;
+  at_ = static_cast<uint8_t>((at_ + 1) % fps);
+  return strong;
+}
+
 bool may_wait(const Shot& shown, const ClipInput& now) {
-  return !shown.word || (shown.caption == now.caption && shown.take_over == now.take_over);
+  if (!shown.word) return !now.take_over;  // the intro, and a warning does not wait for it
+  return shown.caption == now.caption && shown.take_over == now.take_over;
 }
 
 void ClipHealth::painted(const Shot& s, bool ok) {
@@ -158,18 +178,21 @@ void ClipPlayer::put_icons(const ClipInput& in, Shot& s) {
 }
 
 Shot ClipPlayer::next(const ClipInput& in) {
+  if (in.take_over && clip_ == ClipId::Intro) skip_intro();
   if (started_) step(in);
   started_ = true;
+  if (in.take_over) amber_ = true;
+  else if (in.scene == Scene::Auto || (is_loop(clip_) && clip_ != ClipId::AutoLoop)) amber_ = false;
 
   Shot s;
   s.clip = clip_;
   s.frame = frame_;
-  if (dark_ > 0) s.light = kFade[dark_ - 1];
+  if (in.take_over) s.light = in.flash ? kFlashLight : kWarnLight;
+  if (dark_ > 0) s.light = kFade[dark_ - 1] < s.light ? kFade[dark_ - 1] : s.light;
   put_icons(in, s);
   if (clip_ != ClipId::Intro) {
-    s.word = true;
-    s.take_over = in.take_over;
-    s.caption = in.caption;
+    s.amber = amber_;
+    put_words(in, s);
     return s;
   }
   const uint16_t t = static_cast<uint16_t>(100u * frame_ / pack_.fps());

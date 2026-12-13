@@ -145,10 +145,11 @@ void task(void*) {
   chaka::ClipPlayer player(pack);
   chaka::ClipHealth health;
   chaka::FramePacer pacer(clips ? pack.fps() : kWordsFps);
+  chaka::Pulse pulse;
   chaka::Shot shot, shown;
   bool redraw = true;
   bool swap_rb = pins::DISPLAY_SWAP_RB;
-  bool hold = true;
+  bool hold = true, held = false;
   pacer.restart(esp_timer_get_time());
 
   for (;;) {
@@ -188,20 +189,27 @@ void task(void*) {
     }
     redraw |= in.rotation >= 0 || in.invert >= 0 || in.swap_rb >= 0 || in.spi_mhz > 0;
 
-    const chaka::ClipInput now = input_of(in.model);
+    chaka::ClipInput now = input_of(in.model);
     if (hold && speaker::busy()) {
       pacer.restart(esp_timer_get_time());  // the clip goes on from here, it does not jump
+      held = true;
       if (chaka::may_wait(shown, now)) {
         vTaskDelay(pdMS_TO_TICKS(kHoldPollMs));
         continue;
       }
+    } else if (held) {
+      held = false;
+      pulse.restart();
     }
     const uint32_t due = pacer.due(esp_timer_get_time());
     if (due > 1) {
       Guard g;
       stats.skipped += due - 1;
     }
-    for (uint32_t i = 0; i < due; ++i) shot = clips ? player.next(now) : chaka::text_shot(now);
+    for (uint32_t i = 0; i < due; ++i) {
+      now.flash = pulse.next(now.raised, clips ? pack.fps() : kWordsFps);
+      shot = clips ? player.next(now) : chaka::text_shot(now);
+    }
     if (due > 0 && (redraw || !(shot == shown))) {
       const bool ok = play_frame(shot, clips, swap_rb);
       health.painted(shot, ok);

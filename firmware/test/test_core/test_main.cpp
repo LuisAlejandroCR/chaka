@@ -1147,16 +1147,114 @@ static void test_without_a_decision_the_box_is_unsure() {
   }
 }
 
-// TAKE OVER has no clip yet: the picture of AUTO goes on, because the car does, with its own word and the cause.
+// TAKE OVER as QNX sends it: with the seconds left, and asking harder or not.
+static ClipInput warned(uint8_t seconds, bool raised) {
+  ClipInput in = kAuto;
+  TakeoverDecision d;
+  d.decision = Takeover::TakeOver;
+  d.reason = TakeoverReason::SensorMissing;
+  d.seconds_left = seconds;
+  d.raised = raised;
+  read_decision(true, true, d, in);
+  return in;
+}
+
+static void test_the_warning_counts_down() {
+  const ClipInput calm = warned(10, false), harder = warned(6, true);
+  TEST_ASSERT_TRUE(calm.seconds == 10 && !calm.raised && harder.seconds == 6 && harder.raised);
+  TEST_ASSERT_EQUAL(10, text_shot(calm).seconds);             // with no clips, the same countdown
+  TEST_ASSERT_FALSE(text_shot(calm) == text_shot(harder));    // each number is painted
+  TEST_ASSERT_TRUE(may_wait(text_shot(calm), warned(9, false)));  // but it does not break into a sound
+  ClipInput after = harder;
+  read_decision(true, true, TakeoverDecision(), after);
+  TEST_ASSERT_TRUE(after.seconds == 0 && !after.raised);      // nothing of the warning is left behind
+  after = harder;
+  read_decision(true, false, TakeoverDecision(), after);
+  TEST_ASSERT_TRUE(after.seconds == 0 && !after.raised && !after.take_over);
+}
+
+static bool on_the_road(ClipId c) { return c == ClipId::AutoLoop || c == ClipId::Warning || c == ClipId::AutoToDriver || c == ClipId::ToUnsure; }
+
+// The picture of the warning is the road of AUTO, because the car goes on, but amber and dark. And it does not turn green
+// again on its way to DRIVER or UNSURE: that would look as if the autopilot had solved it.
+static void test_the_warning_never_looks_like_auto() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  const ClipInput lost;
+  for (const ClipInput* next : {&kFault, &kButton, &lost}) {
+    ClipPlayer player(p);
+    player.skip_intro();
+    until(player, kAuto, ClipId::AutoLoop);
+    TEST_ASSERT_FALSE(player.next(kAuto).amber);
+    Shot s = player.next(warned(10, false));  // at once, at any frame
+    TEST_ASSERT_TRUE(s.amber && s.take_over && s.seconds == 10 && s.clip == ClipId::AutoLoop);
+    for (int i = 0; i < 100; ++i) {
+      s = player.next(warned(9, false));
+      TEST_ASSERT_TRUE(s.amber && s.clip == ClipId::AutoLoop);
+      TEST_ASSERT_EQUAL(kWarnLight, s.light);
+    }
+    int road = 0;
+    for (int i = 0; i < 100; ++i) {
+      s = player.next(*next);
+      TEST_ASSERT_TRUE(s.seconds == 0 && !s.take_over);
+      if (!on_the_road(s.clip)) continue;
+      ++road;
+      TEST_ASSERT_TRUE(s.amber);
+    }
+    TEST_ASSERT_GREATER_THAN(20, road);
+    TEST_ASSERT_FALSE(s.amber);                                       // it got to the loop of the new state
+    TEST_ASSERT_GREATER_THAN(0, until(player, kAuto, ClipId::AutoLoop));
+    TEST_ASSERT_FALSE(player.next(kAuto).amber);                      // AUTO is green again
+  }
+}
+
+static void test_the_warning_cuts_the_intro() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  for (int at = 0; at < 100; at += 33) {  // the box was reset while QNX was asking
+    ClipPlayer player(p);
+    Shot s;
+    for (int i = 0; i < at; ++i) s = player.next(kAuto);
+    TEST_ASSERT_FALSE(may_wait(s, warned(8, false)));
+    s = player.next(warned(8, false));
+    TEST_ASSERT_TRUE(s.word && s.take_over && s.seconds == 8 && s.amber && s.clip == ClipId::AutoLoop);
+  }
+}
+
+// The pulse belongs to the warning that asks harder, and to no other moment.
+static void test_the_pulse_of_the_warning() {
+  Pulse p;
+  for (int i = 0; i < 100; ++i) TEST_ASSERT_FALSE(p.next(false, 24));
+  for (int i = 0; i < 96; ++i) TEST_ASSERT_EQUAL(i % 24 < 12, p.next(true, 24));  // it starts strong, half of each second
+  TEST_ASSERT_FALSE(p.next(false, 24));
+  TEST_ASSERT_TRUE(p.next(true, 24));
+  // A tone every second that holds the picture for 9 periods: the strong half is on screen when each one starts.
+  bool strong = true;
+  for (int tone = 0; tone < 6; ++tone) {
+    TEST_ASSERT_TRUE(strong);
+    p.restart();
+    for (int i = 0; i < 24 - 9; ++i) strong = p.next(true, 24), TEST_ASSERT_EQUAL(i >= 12, strong);
+  }
+  ClipInput in = warned(5, true);
+  TEST_ASSERT_FALSE(text_shot(in).flash);
+  in.flash = true;
+  TEST_ASSERT_TRUE(text_shot(in).flash);
+  in.take_over = false;
+  TEST_ASSERT_FALSE(text_shot(in).flash);
+}
+
+// The same causes as DRIVER, under another word.
 static void test_the_warning_has_its_word_and_its_cause() {
-  const ClipInput warned = heard(Takeover::TakeOver, TakeoverReason::SensorMissing);
-  TEST_ASSERT_TRUE(warned.scene == Scene::Auto && warned.take_over && !warned.warning && warned.caption == Caption::SensorMissing);
-  TEST_ASSERT_TRUE(text_shot(warned).take_over);
+  const ClipInput asks = warned(7, false);
+  TEST_ASSERT_TRUE(asks.scene == Scene::Auto && asks.take_over && !asks.warning && asks.caption == Caption::SensorMissing);
+  TEST_ASSERT_TRUE(text_shot(asks).take_over);
   TEST_ASSERT_FALSE(text_shot(kAuto).take_over);
   const ClipInput over = heard(Takeover::Driver, TakeoverReason::SensorMissing);  // the same cause under another word
   TEST_ASSERT_TRUE(over.scene == Scene::Home && !over.take_over);
-  TEST_ASSERT_TRUE(may_wait(text_shot(warned), warned));
-  TEST_ASSERT_FALSE(may_wait(text_shot(warned), over));
+  TEST_ASSERT_TRUE(may_wait(text_shot(asks), asks));
+  TEST_ASSERT_FALSE(may_wait(text_shot(asks), over));
 }
 
 static void test_stale_decision_is_never_shown() {
@@ -1192,6 +1290,21 @@ static void test_strip_packs_and_clips_a_block() {
   TEST_ASSERT_EQUAL_HEX16(0x1F00, px[4]);
   strip_block(s, rgb, 0, 16, 2, 2, 0, false);
   TEST_ASSERT_EQUAL_HEX16(0, px[1]);                               // light 0 is black
+}
+
+// The road of AUTO, painted as a warning: only what is green changes.
+static void test_strip_paints_green_as_amber() {
+  uint16_t px[5] = {};
+  chaka::Strip s = {px, 5, 1, 0};
+  const uint8_t rgb[5 * 3] = {32, 224, 40, 120, 80, 40, 59, 130, 246, 244, 246, 248, 0, 4, 0};
+  strip_block(s, rgb, 0, 0, 5, 1, 255, false, true);
+  TEST_ASSERT_EQUAL_HEX16(panel_color(224, 155, 0, false), px[0]);   // the lit road
+  TEST_ASSERT_EQUAL_HEX16(panel_color(120, 80, 40, false), px[1]);   // the wooden floor
+  TEST_ASSERT_EQUAL_HEX16(panel_color(59, 130, 246, false), px[2]);  // the blue of DRIVER
+  TEST_ASSERT_EQUAL_HEX16(panel_color(244, 246, 248, false), px[3]);
+  TEST_ASSERT_EQUAL_HEX16(panel_color(4, 3, 0, false), px[4]);
+  strip_block(s, rgb, 0, 0, 5, 1, 127, true, true);                  // half the light, on a panel that swaps red and blue
+  TEST_ASSERT_EQUAL_HEX16(panel_color(112, 77, 0, true), px[0]);
 }
 
 static void test_strip_mask_blends_across_two_strips() {
@@ -1426,8 +1539,13 @@ int main(int, char**) {
   RUN_TEST(test_long_clip_is_cut_when_the_decision_changes);
   RUN_TEST(test_stale_decision_is_never_shown);
   RUN_TEST(test_the_warning_has_its_word_and_its_cause);
+  RUN_TEST(test_the_warning_counts_down);
+  RUN_TEST(test_the_warning_never_looks_like_auto);
+  RUN_TEST(test_the_warning_cuts_the_intro);
+  RUN_TEST(test_the_pulse_of_the_warning);
   RUN_TEST(test_without_a_decision_the_box_is_unsure);
   RUN_TEST(test_strip_packs_and_clips_a_block);
+  RUN_TEST(test_strip_paints_green_as_amber);
   RUN_TEST(test_strip_mask_blends_across_two_strips);
   RUN_TEST(test_pacer_skips_late_frames);
   RUN_TEST(test_the_picture_waits_for_a_sound_but_the_words_do_not);

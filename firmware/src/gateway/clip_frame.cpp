@@ -57,8 +57,29 @@ const TextMask& word_of(const chaka::Shot& s) {
   }
 }
 
-void text(Job& j, const TextMask& m, int x, int y, uint8_t opacity) {
-  chaka::strip_mask(j.strip, m.bits, x + m.dx, y + m.dy, m.w, m.h, m.rgb, opacity, j.swap_rb);
+void paint(Job& j, const TextMask& m, int x, int y, uint8_t opacity, uint32_t rgb) {
+  chaka::strip_mask(j.strip, m.bits, x + m.dx, y + m.dy, m.w, m.h, rgb, opacity, j.swap_rb);
+}
+
+void text(Job& j, const TextMask& m, int x, int y, uint8_t opacity) { paint(j, m, x, y, opacity, m.rgb); }
+
+// The seconds left: a number inside a ring that loses one piece with each. Black on a full amber disc in the strong half
+// of the pulse, which is what the corner of the eye catches.
+void countdown(Job& j) {
+  constexpr int kX = 246, kY = 99;                  // center of the ring, under the link icons
+  constexpr int kFigureH = 52, kFigureGap = 5;
+  constexpr uint8_t kGone = 50, kShade = 190;       // opacity of a second that passed, and of the dark disc behind the ring
+  constexpr uint8_t kPieces = sizeof(kRingPiece) / sizeof(kRingPiece[0]);
+  const chaka::Shot& s = *j.shot;
+  paint(j, kRingDisc[1], kX, kY, kShade, 0);
+  if (s.flash) text(j, kRingDisc[0], kX, kY, 255);
+  for (uint8_t i = 0; i < kPieces; ++i) text(j, kRingPiece[i], kX, kY, i < s.seconds ? 255 : kGone);
+  const uint8_t n = s.seconds < 99 ? s.seconds : 99;
+  const TextMask &tens = kFigure[n / 10], &ones = kFigure[n % 10];
+  int x = kX - (n < 10 ? ones.w : tens.w + kFigureGap + ones.w) / 2;
+  const uint32_t rgb = s.flash ? 0 : ones.rgb;
+  if (n >= 10) paint(j, tens, x, kY + kFigureH / 2, 255, rgb), x += tens.w + kFigureGap;
+  paint(j, ones, x, kY + kFigureH / 2, 255, rgb);
 }
 
 // The masks carry their place on the screen. CAN and QNX blink; Wi-Fi fills from the dot up.
@@ -75,6 +96,7 @@ void finish_strip(Job& j) {
   if (s.wordmark) text(j, kName, (j.strip.w - kName.w) / 2 - kName.dx, 34 + kName.h / 2, s.wordmark);
   if (s.word) text(j, word_of(s), 14, 210, 255);
   if (const TextMask* cause = cause_of(s.caption)) text(j, *cause, 15, 229, 255);
+  if (s.seconds) countdown(j);
   icons(j);
   j.sink(j.ctx, j.strip.px, static_cast<size_t>(j.strip.w) * j.strip.h);
   j.which ^= 1;
@@ -95,7 +117,7 @@ uint32_t put_block(void* ctx, void* rgb, JRECT* r) {
   Job& j = *static_cast<Job*>(ctx);
   if (static_cast<int>(r->top) >= j.strip.top + kStripLines) finish_strip(j);
   chaka::strip_block(j.strip, static_cast<const uint8_t*>(rgb), r->left, r->top, r->right - r->left + 1, r->bottom - r->top + 1, j.shot->light,
-                     j.swap_rb);
+                     j.swap_rb, j.shot->amber);
   return 1;
 }
 
