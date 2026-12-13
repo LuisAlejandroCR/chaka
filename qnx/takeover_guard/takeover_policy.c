@@ -56,9 +56,9 @@ static bool disagreed_for_long(takeover_policy_t *t, bool agree, uint64_t now_ms
     return !agree && t->disagreed_ms + (now_ms - t->agreeing_since_ms) >= TAKEOVER_DISAGREE_MS;
 }
 
-// The order matters: first whether there is anything to believe, then the obstacle (which also stops an autopilot that
-// is silent or unsure), and the autopilot's own claims last. While the human drives there is no STOP, not even towards
-// an obstacle, and whatever is wrong is the reason: that is what keeps the button from giving the car back.
+// The order matters: every fault comes before the obstacle. The wheels stand still either way, but STOP ends by itself,
+// so a fault answered with STOP would be forgotten when the obstacle leaves. While the human drives there is no STOP,
+// not even towards an obstacle, and whatever is wrong is the reason: that keeps the button from giving the car back.
 static takeover_verdict_t judge(takeover_policy_t *t, uint64_t now_ms) {
     if (!alive(&t->car, now_ms)) return answer(TAKEOVER_DRIVER, REASON_CAR_SILENT);
     if (!t->last_car.laser_valid || !t->last_car.ultrasonic_valid) return answer(TAKEOVER_DRIVER, REASON_SENSOR_MISSING);
@@ -70,13 +70,13 @@ static takeover_verdict_t judge(takeover_policy_t *t, uint64_t now_ms) {
     const bool agree = farthest - nearest <= TAKEOVER_AGREE_MM || farthest < TAKEOVER_STOP_MM;
     if (disagreed_for_long(t, agree, now_ms) || (!agree && t->driver_has_control))
         return answer(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE);
-    // As close as the nearest one says: 290 and 310 mm is an obstacle, not a clear path. And while they disagree, at any
-    // distance, the car brakes at once: it may be an obstacle that only one of them sees yet.
-    if ((!agree || nearest < TAKEOVER_STOP_MM) && !t->driver_has_control) return answer(TAKEOVER_STOP, REASON_OBSTACLE);
-
     if (!alive(&t->pilot, now_ms)) return answer(TAKEOVER_DRIVER, REASON_PILOT_SILENT);
     if (t->last_pilot.confidence_pct < TAKEOVER_CONFIDENCE) return answer(TAKEOVER_DRIVER, REASON_LOW_CONFIDENCE);
     if (t->driver_has_control) return answer(TAKEOVER_DRIVER, REASON_DRIVER_TOOK);
+
+    // As close as the nearest one says: 290 and 310 mm is an obstacle, not a clear path. And while they disagree, at any
+    // distance, the car brakes at once: it may be an obstacle that only one of them sees yet.
+    if (!agree || nearest < TAKEOVER_STOP_MM) return answer(TAKEOVER_STOP, REASON_OBSTACLE);
     return answer(TAKEOVER_AUTO, REASON_PATH_CLEAR);
 }
 

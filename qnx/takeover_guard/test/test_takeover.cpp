@@ -116,10 +116,12 @@ static void stop_when_both_see_an_obstacle() {
     b.car.ultrasonic_mm = TAKEOVER_STOP_MM + 10;
     b.step();
     CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
-    b.pilot.confidence_pct = 5;                         // an unsure or silent autopilot does not cancel the stop
-    b.pilot_talks = false;
+    b.pilot.confidence_pct = 5;                         // an unsure autopilot is a fault, and it comes before the stop
+    b.step();
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_LOW_CONFIDENCE));
+    b.pilot_talks = false;                              // and so is a silent one
     b.step(10);
-    CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_PILOT_SILENT));
 
     b = healthy();
     b.car.laser_mm = b.car.ultrasonic_mm = TAKEOVER_STOP_MM;
@@ -511,7 +513,10 @@ static void a_fault_during_a_stop_waits_for_the_button() {
     const Fault faults[] = {
         {REASON_SENSOR_MISSING, [](Bench &b, bool broken) { b.car.laser_valid = !broken; }},
         {REASON_SENSOR_MISSING, [](Bench &b, bool broken) { b.car.ultrasonic_valid = !broken; }},
+        {REASON_SENSORS_DISAGREE, [](Bench &b, bool broken) { b.car.laser_mm = broken ? kFar : kNear; }},
         {REASON_CAR_SILENT, [](Bench &b, bool broken) { b.car_talks = !broken; }},
+        {REASON_PILOT_SILENT, [](Bench &b, bool broken) { b.pilot_talks = !broken; }},
+        {REASON_LOW_CONFIDENCE, [](Bench &b, bool broken) { b.pilot.confidence_pct = broken ? 40 : 90; }},
     };
     for (const Fault &f : faults) {
         Bench b = healthy();
@@ -519,7 +524,7 @@ static void a_fault_during_a_stop_waits_for_the_button() {
         b.step(10);
         CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
         f.set(b, true);
-        b.step(5);
+        b.step(kFaultSteps);
         CHECK(b.says(TAKEOVER_DRIVER, f.reason));
         f.set(b, false);                                // fixed with the obstacle still there
         b.step(20);
