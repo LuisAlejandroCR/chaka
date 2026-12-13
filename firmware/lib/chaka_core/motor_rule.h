@@ -13,6 +13,7 @@ namespace chaka {
 constexpr uint32_t kMotorDecisionMs = 600;  // decision every 200 ms: two lost in a row and the AUTO is no longer one
 constexpr uint32_t kWheelTestMs = 3000;     // a wheel test ends by itself after this
 constexpr uint32_t kSlowDownMs = 1500;      // from any speed to standing still, in a straight line. Adjust it on the floor
+constexpr uint32_t kLoopLostMs = 200;       // with no order for this long, the timer of motors.cpp stops the wheels
 constexpr uint16_t kObstacleMm = 300;       // TAKEOVER_STOP_MM of the guard in QNX; its test checks that they are equal
 constexpr uint8_t kSpeedStartPct = 40;      // of the PWM. Bench guesses, to be adjusted with the car on the floor
 constexpr uint8_t kSpeedMaxPct = 80;
@@ -89,6 +90,7 @@ class MotorRule {
   Speeds turning_;           // what the wheels turned at when they last had permission; zero once they stopped
   bool slowing_ = false;
   uint32_t slow_since_ = 0;
+  uint32_t updated_ms_ = 0;  // the last order the motors got
 
   Freshness fresh_{kMotorDecisionMs};
   bool heard_ = false;       // any decision since the board started

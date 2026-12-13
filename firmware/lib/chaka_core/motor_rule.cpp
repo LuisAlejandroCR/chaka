@@ -99,6 +99,9 @@ bool MotorRule::start_test(Wheels w, uint32_t now_ms) {
 }
 
 Speeds MotorRule::update(uint32_t now_ms) {
+  // loop() was held up, and the timer already stopped the wheels: they do not start again only to slow down.
+  if (now_ms - updated_ms_ > kLoopLostMs) cut();
+  updated_ms_ = now_ms;
   if (now_ms - test_since_ >= kWheelTestMs) stop_test();
   notice_loss(now_ms);
   // Nobody watches the road. As with the decisions, sensors that come back do not move the car again: a person does.

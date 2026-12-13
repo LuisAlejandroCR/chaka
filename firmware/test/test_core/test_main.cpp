@@ -506,6 +506,10 @@ static void runs(MotorRule& r, uint32_t now) {
   TEST_ASSERT_EQUAL_UINT8(kSpeedStartPct, s.right);
   TEST_ASSERT_EQUAL(MotorState::Running, r.state());
 }
+// The board calls update() in every loop: without it for kLoopLostMs, the wheels stopped by themselves.
+static void loops(MotorRule& r, uint32_t from, uint32_t to) {
+  for (uint32_t t = from; t < to; t += 10) r.update(t);
+}
 // From now on the car slows down in a straight line, and stands still at the end.
 static void slows_down(MotorRule& r, uint32_t now) {
   uint8_t before = kSpeedStartPct;
@@ -691,11 +695,12 @@ static void test_only_a_decision_that_knows_the_obstacle_moves_the_car() {
 // Row 7: nobody on the line, or nobody watching. The board slows down by itself, and an obstacle still cuts.
 static void test_the_board_stops_by_itself() {
   MotorRule lost = moving_car();
+  loops(lost, 1000, 1000 + kMotorDecisionMs);
   runs(lost, 1000 + kMotorDecisionMs - 1);
   MotorRule also = lost;
   slows_down(lost, 1000 + kMotorDecisionMs);
   TEST_ASSERT_TRUE(lost.hazard());
-  TEST_ASSERT_TRUE(also.update(1000 + kMotorDecisionMs + 700).any());  // late to the first look at the clock
+  loops(also, 1000 + kMotorDecisionMs, 2301);
   TEST_ASSERT_EQUAL(MotorState::SlowingDown, also.state());
   also.sees(at(kClear), at(kClose));
   stands(also, 2301);
@@ -727,6 +732,7 @@ static void test_a_late_frame_moves_nothing() {
     r.decision(says(Takeover::Driver), 1200);
     r.update(1200);
     r.decision(late, 1210);
+    loops(r, 1210, 1500);
     const Speeds s = r.update(1500);
     TEST_ASSERT_EQUAL(MotorState::SlowingDown, r.state());
     TEST_ASSERT_TRUE(s.left < kSpeedStartPct);
@@ -777,7 +783,7 @@ static void test_each_side_keeps_its_speed() {
   TEST_ASSERT_EQUAL_UINT8(kSpeedMaxPct, r.speed().right);
   r.update(1001);
   r.driver(DriverRequest::Take);
-  r.update(1100);
+  loops(r, 1100, 1100 + kSlowDownMs / 2);
   const Speeds s = r.update(1100 + kSlowDownMs / 2);
   TEST_ASSERT_EQUAL_UINT8(30, s.left);
   TEST_ASSERT_EQUAL_UINT8(40, s.right);
@@ -785,9 +791,27 @@ static void test_each_side_keeps_its_speed() {
 
 static void test_motors_stop_on_silence() {
   MotorRule r = moving_car();
+  loops(r, 1000, 1000 + kMotorDecisionMs);
   slows_down(r, 1000 + kMotorDecisionMs);
   TEST_ASSERT_EQUAL(MotorState::NoFreshDecision, r.state());
   stands(r, 1000);  // the clock wrapped around: the old AUTO does not come back
+}
+
+// A loop() that comes back late finds the wheels stopped by the timer of motors.cpp: there is nothing left to slow down.
+static void test_a_loop_that_was_held_up_starts_no_gentle_stop() {
+  for (const uint32_t held_ms : {100, 200, 201, 599, 600, 1000, 1499, 5000}) {  // after the last decision, at 1000
+    for (const bool told : {false, true}) {  // QNX said DRIVER, and the frame was waiting when the loop came back
+      MotorRule r = moving_car();
+      if (told) r.decision(says(Takeover::Driver), 1000 + held_ms);
+      const uint8_t first = r.update(1000 + held_ms).left;
+      if (!told && held_ms < kMotorDecisionMs) {
+        TEST_ASSERT_EQUAL(MotorState::Running, r.state());  // the last AUTO still counts
+        continue;
+      }
+      TEST_ASSERT_EQUAL_UINT8(held_ms > kLoopLostMs ? 0 : kSpeedStartPct, first);
+      for (uint32_t t = 1; t < 3000 && held_ms > kLoopLostMs; ++t) stands(r, 1000 + held_ms + t);
+    }
+  }
 }
 
 // The decisions stop and come back while QNX goes on saying AUTO, because it still hears the car.
@@ -795,6 +819,7 @@ static void test_lost_decisions_need_the_driver() {
   for (const bool noticed : {true, false}) {  // false: the late decision comes before anybody looked at the clock
     MotorRule r = moving_car();
     TEST_ASSERT_FALSE(r.decisions_lost());
+    loops(r, 1000, 1000 + kMotorDecisionMs);
     if (noticed) {
       r.update(1000 + kMotorDecisionMs);
       TEST_ASSERT_TRUE(r.decisions_lost());
@@ -834,7 +859,8 @@ static void test_motors_need_a_living_sender() {
   MotorRule r = moving_car();
   TakeoverDecision stuck = says(Takeover::Auto);
   r.decision(stuck, 1200);
-  for (uint32_t t = 1300; t < 1200 + kMotorDecisionMs; t += 100) r.decision(stuck, t);
+  loops(r, 1000, 1200);
+  for (uint32_t t = 1200; t < 1200 + kMotorDecisionMs; t += 100) r.decision(stuck, t), r.update(t);
   r.update(1200 + kMotorDecisionMs);  // same counter: not a sign of life
   TEST_ASSERT_EQUAL(MotorState::SlowingDown, r.state());
   r = moving_car();
@@ -1514,6 +1540,7 @@ int main(int, char**) {
   RUN_TEST(test_a_late_frame_moves_nothing);
   RUN_TEST(test_each_side_keeps_its_speed);
   RUN_TEST(test_motors_stop_on_silence);
+  RUN_TEST(test_a_loop_that_was_held_up_starts_no_gentle_stop);
   RUN_TEST(test_only_a_decision_that_knows_the_obstacle_moves_the_car);
   RUN_TEST(test_a_late_stop_does_not_make_a_late_auto_new);
   RUN_TEST(test_a_guard_that_starts_again_is_heard);
