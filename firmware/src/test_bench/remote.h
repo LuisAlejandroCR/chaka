@@ -12,7 +12,6 @@ namespace remote {
 struct Message {
   int who = 0;          // the same number for as long as that phone stays connected
   bool closed = false;  // it left, and there is no text
-  uint32_t at_ms = 0;   // when it arrived
   char text[chaka::kPhoneTextMax + 1] = "";
 };
 

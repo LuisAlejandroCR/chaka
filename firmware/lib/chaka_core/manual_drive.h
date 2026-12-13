@@ -10,7 +10,10 @@
 
 namespace chaka {
 
-constexpr uint32_t kRemoteLostMs = 300;    // the phone sends every 50 ms; with nothing for this long it is lost
+// An order of the phone counts for this long, from the moment the car said the last thing that phone had heard when it sent
+// it: so the car measures its age with its own clock. In it fit the 100 ms between two words of the car and
+// some 250 of delay, on the air and in the phone. With no newer order, the phone is lost.
+constexpr uint32_t kRemoteLostMs = 400;
 constexpr uint32_t kStandStillMs = 300;    // after the power is cut the car still rolls: nothing on board measures it
 constexpr uint8_t kLevels = 3;             // the speeds of the paddles, in % of the PWM with the throttle to the floor
 constexpr uint8_t kLevelMaxPct[kLevels] = {kSpeedStartPct, 60, kSpeedMaxPct};
@@ -41,17 +44,27 @@ struct Turning {
 //   3  Throttle released              it slows down gently, as the autopilot does
 //   4  Brake                          it stops at once, whoever was driving
 //   5  A hand on wheel, throttle or brake while the autopilot has the car: the person takes it (takes_the_car)
-//   6  No message for kRemoteLostMs   it stops at once, in P
+//   6  No order for kRemoteLostMs     it stops at once, in P. What was sent before that counts for nothing when it arrives
 //   7  Obstacle, in D                 it stops at once, and only R moves. Once it is gone, the throttle has to be released,
 //                                     in a message sent after the cut: an older one that arrives late moves nothing forward
 //   8  The button of the phone        not here: it is the button of the car (press_driver_button in test_bench)
 // The gear changes only with the car standing still and the brake held. While the autopilot has the car, it is D.
-// Nothing here can give the car to the autopilot.
+// Nothing here can give the car to the autopilot. And what moves, gives or shifts needs a fresh order, while what stops
+// does not: a brake, or a hand that takes the car, counts however late it arrives.
 class ManualDrive {
  public:
-  void controls(const Controls& c, uint32_t now_ms);  // each message of the phone that drives
-  void lost();                                        // it said goodbye, or somebody else drives now
-  bool shift(Gear wanted, uint32_t now_ms);           // false if it is refused; it is not kept for later
+  // heard_ms: when the car said the last thing that the phone had heard. Whoever calls asks this first, for every order:
+  // fresh, and from after the last time the phone was lost.
+  bool counts(uint32_t heard_ms, uint32_t now_ms) const {
+    const uint32_t age_ms = now_ms - heard_ms;
+    return age_ms < kRemoteLostMs && age_ms < now_ms - lost_ms_;
+  }
+  void controls(const Controls& c, uint32_t heard_ms);  // each message of the phone that drives, if it counts
+  void late(const Controls& c);                         // and if it does not: only its brake and its hand
+  void lost();                                          // it said goodbye, or somebody else drives now
+  bool shift(Gear wanted, uint32_t now_ms);             // false if it is refused; it is not kept for later
+  bool here(uint32_t now_ms) const { return heard_ && age_ms(now_ms) < kRemoteLostMs; }  // the phone that drives
+  uint32_t age_ms(uint32_t now_ms) const { return heard_ ? now_ms - heard_ms_ : 0; }     // of its last order
 
   // Row 5. True until the car and QNX know: the caller asks for DRIVER, as with a press. It is also the answer to a
   // warning that ran out, and to a car that stopped by itself.
@@ -68,13 +81,13 @@ class ManualDrive {
   bool blocked() const { return state_ == MotorState::Obstacle && !autopilot_has_it_; }  // row 7: only R gets out
 
  private:
-  bool here(uint32_t now_ms) const { return heard_ && now_ms - heard_ms_ < kRemoteLostMs; }
-  bool hand_on() const { return c_.touched || c_.brake || c_.throttle != 0 || c_.steering != 0; }
   Turning by_wheel() const;
 
   Controls c_;
-  bool heard_ = false;          // a phone drives, and since its last message
+  bool heard_ = false;          // a phone drives, and from when its last order is
   uint32_t heard_ms_ = 0;
+  uint32_t lost_ms_ = 0;        // the last time it went silent
+  bool hand_ = false, braked_ = false;  // in any message since the last update(), also if the next one let go
   Gear gear_ = Gear::P;
   int32_t power_ = 0;           // in thousandths of 1 %, towards the gear
   uint32_t updated_ms_ = 0;

@@ -789,8 +789,10 @@ static void the_warning_lasts_ten_seconds() {
     }
 }
 
-// Somebody who only wants the noise to end, and presses twice in a hurry, does not set the car off.
+// Somebody who only wants the noise to end, and presses twice in a hurry, does not set the car off. While it still rolls,
+// the first press is a TAKE, which the car repeats for a second or until the next press.
 static void a_nervous_answer_never_sets_the_car_off() {
+    for (const driver_request_t first : {DRIVER_GIVE_BACK, DRIVER_TAKE})
     for (int between = 5; between < 10; between++) {    // the button of the car counts a press every 530 ms at most
         Bench b = healthy();
         b.pilot.confidence_pct = 40;
@@ -799,9 +801,9 @@ static void a_nervous_answer_never_sets_the_car_off() {
         b.step(kWarnSteps);
         CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK) && b.now_says().still_wrong == REASON_NONE);
         for (int i = 0; i < 2; i++) {
-            b.car.driver = DRIVER_GIVE_BACK;
+            b.car.driver = i == 0 ? first : DRIVER_GIVE_BACK;
             b.step(3);
-            b.car.driver = DRIVER_NONE;
+            if (b.car.driver == DRIVER_GIVE_BACK) b.car.driver = DRIVER_NONE;
             b.step(between - 3);
         }
         b.step(50);
@@ -878,7 +880,7 @@ static void a_lost_link_is_not_an_answer() {
         b.car.asks_by_itself = false;
         CHECK(b.says(TAKEOVER_DRIVER, REASON_DRIVER_TOOK));
         b.pilot.confidence_pct = 90;
-        b.step(6);
+        b.step(10);                                     // a press sooner than this is one more of the same hurry
         CHECK(b.waits_for_the_button());
         b.press();
         CHECK(b.drives());

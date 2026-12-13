@@ -13,6 +13,7 @@ namespace sensors {
 namespace {
 
 constexpr uint32_t kRetryMs = 1000;        // an absent laser is looked for again once per second
+constexpr bool kInterruptTimesEcho = true;  // false: the loop that waits for the edges, as before 2026-12-13
 constexpr uint32_t kEchoStartUs = 10000;   // the echo line must rise this soon after the trigger
 constexpr uint32_t kEchoMaxUs = 12000;     // about 2 m there and back
 
@@ -69,12 +70,33 @@ bool echo_is(int level, uint32_t timeout_us) {
   return true;
 }
 
+chaka::EchoPulse echo;
+void on_echo() { echo.edge(micros()); }
+
+// The same two waits, letting the others run: the moments come from the interrupt.
+template <typename Done>
+bool happens(Done done, uint32_t timeout_us) {
+  const uint32_t start = micros();
+  while (!done()) {
+    if (micros() - start > timeout_us) return done();
+    vTaskDelay(1);
+  }
+  return true;
+}
+
 void read_ultrasonic() {
   // Still high: the last pulse had no echo and is running out. Nothing new to say; if it stays, the reading ages.
   if (digitalRead(pins::BENCH_ULTRASONIC_ECHO) == HIGH) return;
+  echo.start();
   digitalWrite(pins::BENCH_ULTRASONIC_TRIG, HIGH);
   delayMicroseconds(10);
   digitalWrite(pins::BENCH_ULTRASONIC_TRIG, LOW);
+  if (kInterruptTimesEcho) {
+    const bool rises = happens([] { return echo.started(); }, kEchoStartUs);
+    const bool falls = rises && happens([] { return echo.ended(); }, kEchoMaxUs);
+    store(latest_ultrasonic, chaka::ultrasonic_distance(rises, falls, echo.lasted_us()));
+    return;
+  }
   const bool started = echo_is(HIGH, kEchoStartUs);
   const uint32_t rose = micros();
   const bool ended = started && echo_is(LOW, kEchoMaxUs);
@@ -95,6 +117,8 @@ bool begin() {
   pinMode(pins::BENCH_ULTRASONIC_TRIG, OUTPUT);
   digitalWrite(pins::BENCH_ULTRASONIC_TRIG, LOW);
   pinMode(pins::BENCH_ULTRASONIC_ECHO, INPUT_PULLDOWN);  // unplugged reads low: missing, not far
+  // On this core, the one of loop(): the radio interrupts the other one.
+  if (kInterruptTimesEcho) attachInterrupt(digitalPinToInterrupt(pins::BENCH_ULTRASONIC_ECHO), on_echo, CHANGE);
   Wire.begin(pins::BENCH_LASER_SDA, pins::BENCH_LASER_SCL, 400000);
   return xTaskCreatePinnedToCore(task, "sensors", 4096, nullptr, 1, nullptr, 0) == pdPASS;
 }

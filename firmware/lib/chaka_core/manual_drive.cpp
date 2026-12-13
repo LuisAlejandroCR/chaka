@@ -9,14 +9,24 @@ constexpr int32_t kReleasePerMs = kSpeedMaxPct * kPerPct / static_cast<int32_t>(
 
 int32_t clamp(int32_t v, int32_t low, int32_t high) { return v < low ? low : v > high ? high : v; }
 
+// A brake that stays pressed by itself (HOLD) and a wheel left turned are not a hand: with them the button of the car can still
+// give it to the autopilot. Every finger says "touched".
+bool hand_on(const Controls& c) { return c.touched || c.throttle != 0; }
+
 }  // namespace
 
 char gear_letter(Gear g) { return "PRND"[static_cast<uint8_t>(g) & 3]; }
 
-void ManualDrive::controls(const Controls& c, uint32_t now_ms) {
+void ManualDrive::controls(const Controls& c, uint32_t heard_ms) {
+  late(c);
   c_ = c;
   heard_ = true;
-  heard_ms_ = now_ms;
+  heard_ms_ = heard_ms;
+}
+
+void ManualDrive::late(const Controls& c) {
+  hand_ = hand_ || hand_on(c);
+  braked_ = braked_ || c.brake;
 }
 
 void ManualDrive::lost() {
@@ -34,7 +44,7 @@ bool ManualDrive::shift(Gear wanted, uint32_t now_ms) {
 }
 
 bool ManualDrive::takes_the_car(const MotorRule& autopilot, const TakeoverDecision& last_heard, uint32_t now_ms) const {
-  if (!here(now_ms) || !hand_on()) return false;
+  if (!hand_ && !(here(now_ms) && hand_on(c_))) return false;
   const bool qnx_waits = autopilot.heard_qnx() && (last_heard.decision != Takeover::Driver ||
                                                   last_heard.reason == TakeoverReason::NobodyTook);
   return autopilot.waits_for_a_person() || qnx_waits;
@@ -59,7 +69,11 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
   const Speeds own = autopilot.update(now_ms);
   const uint32_t passed_ms = now_ms - updated_ms_;
   updated_ms_ = now_ms;
-  if (heard_ && !here(now_ms)) lost();
+  // loop() was held up, and the timer stopped the wheels: they do not start again from the power they had.
+  if (passed_ms > kLoopLostMs) power_ = 0;
+  if (heard_ && !here(now_ms)) lost(), lost_ms_ = now_ms;
+  const bool brake = c_.brake || braked_;
+  hand_ = braked_ = false;
   autopilot_has_it_ = autopilot.has_the_car();
   if (autopilot_has_it_) gear_ = Gear::D;
   else if (!heard_) gear_ = Gear::P;
@@ -74,7 +88,7 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
       c_.throttle != 0 && (gear_ == Gear::D || gear_ == Gear::R) && !autopilot_has_it_ && !autopilot.silenced();
 
   Turning out;
-  if (c_.brake || (autopilot.silenced() && !own.any())) {
+  if (brake || (autopilot.silenced() && !own.any())) {
     autopilot.yield();
     autopilot.update(now_ms);  // what it says of itself after the cut
     state_ = autopilot.state();
@@ -102,7 +116,7 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
   if (moving_ && !out.any()) rolls_ = true, stopped_ms_ = now_ms;
   if (rolls_ && now_ms - stopped_ms_ >= kStandStillMs) rolls_ = false;
   moving_ = out.any();
-  out.held = gear_ != Gear::N || c_.brake || autopilot.silenced();
+  out.held = gear_ != Gear::N || brake || autopilot.silenced();
   return out;
 }
 

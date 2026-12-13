@@ -16,6 +16,9 @@ struct Sent {
 };
 static std::vector<Sent> sent;
 static bool turning = false;
+static std::deque<remote::Message> air;      // from the phone
+static std::string view;                     // what the phone hears
+static uint32_t held_ms = 0;                 // what reading one letter of the serial port takes
 
 uint32_t millis() { return clock_ms; }
 uint32_t micros() { return clock_ms * 1000; }
@@ -26,6 +29,7 @@ int HostSerial::available() { return static_cast<int>(typed.size()); }
 int HostSerial::read() {
   const char c = typed[0];
   typed.erase(0, 1);
+  clock_ms += held_ms;
   return c;
 }
 int Preferences::get(const char*, int missing) { return missing; }
@@ -56,11 +60,16 @@ namespace motors {
 void begin() {}
 void drive(const chaka::Turning& t) { turning = t.any(); }
 }  // namespace motors
-namespace remote {  // no phone
-bool begin() { return false; }
+namespace remote {
+bool begin() { return true; }
 void print_address() {}
-bool receive(Message&) { return false; }
-void publish(const char*, int) {}
+bool receive(Message& out) {
+  if (air.empty()) return false;
+  out = air.front();
+  air.pop_front();
+  return true;
+}
+void publish(const char* text, int) { view = text; }
 int phones() { return 0; }
 }  // namespace remote
 
@@ -172,12 +181,102 @@ static void a_car_that_asks_by_itself_says_so() {
   CHECK(sent.back().car.driver == chaka::DriverRequest::Take && !(sent.back().car.flags & chaka::kAsksByItself));
 }
 
+// The phone, with the last count of obstacles it heard, and with the last moment of the car or an older one.
+static uint32_t in_view(const char* name) { return static_cast<uint32_t>(strtoul(view.c_str() + view.find(name) + 4, nullptr, 10)); }
+static uint32_t heard() { return in_view("\"n\":"); }
+static void phone(const char* text, uint32_t heard_ms) {
+  remote::Message m;
+  m.who = 5;
+  const std::string said = *text == 'c' ? text + (" " + std::to_string(in_view("\"k\":"))) : text;
+  snprintf(m.text, sizeof(m.text), "%s %lu", said.c_str(), static_cast<unsigned long>(heard_ms));
+  air.push_back(m);
+}
+static void phone_talks(const char* text, int ms) {
+  for (int i = 0; i < ms; ++i) {
+    if (clock_ms % 50 == 0) phone(text, heard());
+    turn();
+  }
+}
+static void in_d_by_hand() {
+  typed = "source sim\n";
+  says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+  turn(2000);
+  phone_talks("c 0 0 1 1 1", 500);
+  phone("g D", heard());
+  phone_talks("c 0 0 1 1 1", 100);
+  CHECK(manual.gear() == chaka::Gear::D);
+}
+
+// The autopilot sets off about a second after the press: only if the phone that gave it the car is still there.
+static void a_phone_that_left_gives_nothing() {
+  for (const int stays : {0, 50, 200, 390, 800, 1000, 1500}) {  // at 390, it is lost right before the autopilot may drive
+    in_d_by_hand();
+    phone_talks("c 0 0 0 0 1", 600);
+    says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+    turn();
+    phone("b", heard());
+    turn();
+    CHECK(sent.back().car.driver == chaka::DriverRequest::GiveBack);
+    bool set_off = false;
+    for (int ms = 0; ms < 4000; ++ms) {
+      if (ms % 200 == 0 && ms < 800) says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+      if (ms % 200 == 0 && ms >= 800) says(chaka::Takeover::Auto, chaka::TakeoverReason::PathClear);
+      if (ms < stays && clock_ms % 50 == 0) phone("c 0 0 0 0 1", heard());
+      turn();
+      set_off = set_off || turning;
+    }
+    CHECK(set_off == (stays >= 800));  // and once it drives, the phone may go
+    if (!set_off) CHECK(sent.back().car.driver == chaka::DriverRequest::Take && (sent.back().car.flags & chaka::kAsksByItself));
+    typed = "driver\n";
+    turn(1600);
+  }
+}
+
+// An order is as old as what the phone had heard when it sent it, not as the moment in which loop() reads it.
+static void an_order_that_waited_is_an_old_one() {
+  for (const uint32_t waited : {0u, 100u, 250u, 390u}) {
+    in_d_by_hand();
+    const uint32_t then = clock_ms;
+    phone_talks("c 0 0 0 0 1", static_cast<int>(waited));
+    phone("c 100 0 0 1 1", then);
+    turn();
+    CHECK(turning);
+    while (turning && clock_ms - then < 2000) turn();
+    CHECK(clock_ms - then <= chaka::kRemoteLostMs + 1);
+    turn(2000);
+    CHECK(!turning);
+  }
+}
+
+// Something in the middle of loop() takes its time, and the timer stops the wheels meanwhile: not one order turns them again.
+static void a_loop_that_was_held_up_starts_nothing() {
+  for (const uint32_t ms : {250u, 600u, 2000u}) {
+    in_d_by_hand();
+    phone_talks("c 100 0 0 1 1", 300);
+    CHECK(turning);
+    phone("c 0 0 0 0 1", heard());
+    held_ms = ms;
+    typed = "\n";
+    turn();
+    held_ms = 0;
+    CHECK(!turning);
+    for (int i = 0; i < 2000; ++i) {
+      turn();
+      if (turning) break;
+    }
+    CHECK(!turning);
+  }
+}
+
 int main() {
   if (freopen("/dev/null", "w", stdout) == nullptr) return 2;  // what the car prints; the results go to stderr
   setup();
   a_press_together_with_driver_takes_the_car();
   an_obstacle_reaches_qnx_at_once();
   a_car_that_asks_by_itself_says_so();
+  a_phone_that_left_gives_nothing();
+  an_order_that_waited_is_an_old_one();
+  a_loop_that_was_held_up_starts_nothing();
   fprintf(stderr, "test_loop: %d checks, %d failures\n", checks, failures);
   return failures != 0;
 }
