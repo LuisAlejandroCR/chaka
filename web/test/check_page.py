@@ -23,7 +23,7 @@ MEASURE = """() => {
   for (const e of document.querySelectorAll('a,button')) if (shown(e) && box(e).height < 44) bad.push('small ' + e.textContent);
   if (document.documentElement.scrollWidth > document.documentElement.clientWidth) bad.push('sideways scroll');
   if (document.querySelectorAll('h1').length !== 1) bad.push('h1');
-  const layers = ['.brand', '.badge', '.card', '.chain', '.credit', '.now', '.transport', '.cases'].map((s) => [s, box(document.querySelector(s))]);
+  const layers = ['.brand', '.badge', '.card', '.chain', '.now', '.transport', '.cases'].map((s) => [s, box(document.querySelector(s))]);
   layers.forEach(([s, a], i) => layers.slice(i + 1).forEach(([t, b]) => {
     if (a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1) bad.push(s + ' over ' + t); }));
   const card = box(document.querySelector('.card')), stage = document.querySelector('.stage');
@@ -93,7 +93,7 @@ def behavior(browser):
     page.keyboard.press("ArrowRight")
     page.focus("#press")
     page.keyboard.press("Enter")
-    check(word() == "DRIVER" and "does not count" in page.inner_text("#hint"), "keyboard: a press during the fault does not count")
+    check(word() == "UNKNOWN" and "does not count" in page.inner_text("#hint"), "keyboard: a press during the fault does not count")
     page.keyboard.press("ArrowRight")
     page.keyboard.press("Space")
     check(word() == "AUTO", "keyboard: the press after it does", word())
@@ -120,7 +120,7 @@ def behavior(browser):
         {**RUN["cases"][0]["steps"][0], "decision": "DRIVER", "reason": "low confidence", "laser": None}]}]}))
     page.goto(URL)
     page.wait_for_selector("#cases button")
-    check((word(), page.inner_text("#cause"), page.inner_text("#laser .value")) == ("DRIVER", "The pilot is not sure", "no reading"),
+    check((word(), page.inner_text("#cause"), page.inner_text("#laser .value")) == ("UNKNOWN", "The pilot is not sure", "no reading"),
           "another line in the record, another card")
     page.context.close()
 
@@ -134,8 +134,8 @@ def behavior(browser):
 def live(browser):
     said = "decision: STOP\\nreason: obstacle ahead\\ncar: fresh, laser 210 mm, ultrasonic missing\\nbridge: open\\nlink: up"
     for text, want in ((said, ["STOP", "Obstacle ahead", "210 mm", "no reading"]),
-                       (said.replace("link: up", "link: down"), ["DRIVER", "No Wi-Fi", "210 mm", "no reading"]),
-                       ("", ["DRIVER", "QNX lost", "no reading", "no reading"])):
+                       (said.replace("link: up", "link: down"), ["UNKNOWN", "No Wi-Fi", "210 mm", "no reading"]),
+                       ("", ["UNKNOWN", "QNX lost", "no reading", "no reading"])):
         p, errors = serve("--command", f'"{sys.executable}" -c "print(\'{text}\')"'.replace("\\", "/").replace("/n", "\\\\n")), []
         try:
             page = open_page(browser, (1280, 800), errors, URL + "?live")
@@ -147,7 +147,7 @@ def live(browser):
             check(page.inner_text("#word") == before and "sends nothing" in page.inner_text("#hint"), "live: the button does nothing")
             p.kill()
             page.wait_for_timeout(2500)
-            check(page.inner_text("#word") == "DRIVER", "live: without the server it says DRIVER")
+            check(page.inner_text("#word") == "UNKNOWN", "live: without the server it says UNKNOWN")
             page.context.close()
         finally:
             p.kill()

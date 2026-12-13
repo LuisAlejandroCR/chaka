@@ -1,14 +1,15 @@
 {
-  "about": "scene.json: the picture behind the card and where things are in it, in pixels of the picture. leader: the line from the car to the card. With the photos of the real car, change the files and these points. screen: top left, top right and bottom left corners of the screen of the car; null if the photo already shows it.",
-  "credit": "Illustration, not a photo of the car",
+  "about": "scene.json: the picture behind the card and where things are in it, in pixels of the picture. leader: the line to the card, from a dot beside the wheel. laser and sound: from where, and for each scene the point where a reading of that many mm lands; r: half the width of the sound there; echo: it bounces on something. With the photos of the real car, change the files and these points. screen: top left, top right and bottom left corners of the screen of the car; null if the photo already shows it.",
+  "credit": "The table and the car are an illustration, not a photo.",
   "size": [2000, 1125],
+  "reach": 1000,
   "table": "assets/table.webp",
   "props": {
     "block": { "src": "assets/block.webp", "box": [671, 346, 334, 268] },
     "glass": { "src": "assets/glass.webp", "box": [509, 101, 517, 649] }
   },
-  "leader": [[612, 828], [700, 893], [1250, 893]],
+  "leader": [[648, 838], [682, 908], [1250, 908]],
   "screen": [[359, 508], [457, 566], [285, 620]],
-  "laser": { "from": [543, 543], "to": { "clear": [1383, 108], "block": [700, 462], "glass": [1383, 108] } },
-  "sound": { "from": [597, 638], "to": { "clear": [968, 424, 98], "block": [716, 534, 40], "glass": [780, 530, 60] } }
+  "laser": { "from": [543, 543], "to": { "clear": { "at": [1383, 108], "mm": 900 }, "block": { "at": [700, 462], "mm": 200, "echo": true }, "glass": { "at": [1383, 108], "mm": 900 } } },
+  "sound": { "from": [597, 638], "to": { "clear": { "at": [968, 424], "mm": 900, "r": 98 }, "block": { "at": [738, 514], "mm": 210, "r": 36, "echo": true }, "glass": { "at": [780, 530], "mm": 200, "r": 60, "echo": true } } }
 }

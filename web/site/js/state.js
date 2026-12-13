@@ -1,6 +1,6 @@
 // state.js: what the card says about one line of the record or one live answer. Pure functions, no page.
-// It never decides who drives: it repeats the answer of QNX in the words of the car screen (clip_player.cpp). Without a
-// fresh answer the person drives and the cause is the link that is missing. Differs from app.js, which draws it.
+// It never decides who drives: it repeats the answer of QNX. Any fault, or no fresh answer, reads UNKNOWN with its cause: QNX
+// says DRIVER there, and this is the only place that changes the word. Differs from app.js, which draws it.
 
 const WORDS = ["AUTO", "STOP", "DRIVER"];
 
@@ -21,17 +21,19 @@ const LINKS = {
   qnx: { node: "qnx", tag: "lost" },
 };
 
-/** @returns what to show: the word, its cause, whether QNX answered, the two readings and the lost links by node. */
+/** @returns what to show: the word, its cause, whether QNX answered, if it is a fault, the two readings and the lost links. */
 export function readState(step) {
   const lost = Array.isArray(step.lost) ? step.lost.filter((l) => l in LINKS) : [];
   const answered = WORDS.includes(step.decision) && !lost.includes("wifi") && !lost.includes("qnx");
   const tags = {};
   for (const l of lost) tags[LINKS[l].node] = LINKS[l].tag;
+  const fault = !answered || (step.decision === "DRIVER" && step.reason !== "driver took over");
   return {
-    word: answered ? step.decision : "DRIVER",
+    word: fault ? "UNKNOWN" : step.decision,
     cause: answered ? CAUSES[step.reason] ?? "You are driving" : lostCause(lost),
     answered,
-    fault: !answered || (step.decision === "DRIVER" && step.reason !== "driver took over"),
+    fault,
+    lost,
     laser: reading(step.laser),
     sound: reading(step.sound),
     tags,
@@ -57,8 +59,8 @@ export function recordLine(step) {
 /** What the driver button does at this point: the press that the record has next, or why there is none. */
 export function buttonAt(step, next) {
   const s = readState(step);
-  const label = s.word === "DRIVER" ? "Give back control" : "Take control";
-  const wanted = s.word === "DRIVER" ? "give back" : "take";
+  const mine = s.fault || s.word === "DRIVER";
+  const label = mine ? "Give back control" : "Take control", wanted = mine ? "give back" : "take";
   if (next?.press === wanted) return { label, ready: true, why: "" };
   return {
     label,

@@ -20,19 +20,23 @@ const getJson = async (path, options) => {
 const ICONS = {
   AUTO: "M42 78 47 22M58 78 53 22M50 70v-9M50 52v-7M50 37v-5",
   STOP: "M38 20h24l17 17v24L62 78H38L21 61V37zM37 49h26",
+  UNKNOWN: "M24 50h20M56 50h20",
   DRIVER: "M50 20a29 29 0 1 0 .01 0zM22 44c18-8 38-8 56 0M50 56v22M44 50a6 6 0 1 0 12 0 6 6 0 1 0-12 0",
 };
 
-const el = (name, attributes) => {
-  const e = document.createElementNS(SVG, name);
+const put = (e, attributes) => {
   for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v);
   return e;
 };
+const el = (name, attributes) => put(document.createElementNS(SVG, name), attributes);
 
-function buildScene(scene) {
+let scene;
+
+function buildScene(data) {
+  scene = data;
   const [w, h] = scene.size, frame = $("frame"), overlay = $("overlay");
   if (!$("table").src.endsWith(scene.table)) $("table").src = scene.table;
-  $("credit").textContent = scene.credit;
+  setText($("credit"), scene.credit);
   for (const [name, p] of Object.entries(scene.props)) {
     const img = new Image();
     img.src = p.src;
@@ -46,21 +50,13 @@ function buildScene(scene) {
   overlay.setAttribute("viewBox", `0 0 ${w} ${h}`);
   overlay.innerHTML = `<defs>
     <filter id="glow" x="-20%" y="-20%" width="140%" height="140%" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="7"/></filter></defs>`;
-  for (const [name, [x, y]] of Object.entries(scene.laser.to)) {
-    const g = el("g", { class: "beam laser", "data-scene": name });
-    const line = { x1: scene.laser.from[0], y1: scene.laser.from[1], x2: x, y2: y };
-    g.append(el("line", { ...line, class: "halo" }), el("line", { ...line, class: "core" }));
-    overlay.append(g);
-  }
-  for (const [name, [x, y, r]] of Object.entries(scene.sound.to)) {
-    const [fx, fy] = scene.sound.from, d = Math.hypot(x - fx, y - fy), ux = (x - fx) / d, uy = (y - fy) / d;
-    const g = el("g", { class: "beam sound", "data-scene": name });
-    const turn = Math.atan2(uy, ux) * 180 / Math.PI;
-    g.append(el("path", { class: "cone", d: `M${fx} ${fy}L${x - uy * r} ${y + ux * r}L${x + uy * r} ${y - ux * r}Z` }),
-      el("ellipse", { class: "rim", cx: x, cy: y, rx: r * .55, ry: r, transform: `rotate(${turn} ${x} ${y})` }));
-    overlay.append(g);
-  }
-  overlay.append(el("polyline", { class: "leader", points: scene.leader.join(" ") }));
+  const sound = el("g", { class: "beam sound", id: "beam-sound" }), laser = el("g", { class: "beam laser", id: "beam-laser" });
+  sound.append(el("path", { class: "cone" }), el("ellipse", { class: "rim" }));
+  laser.append(el("line", { class: "halo" }), el("line", { class: "core" }));
+  overlay.append(sound, laser);
+  const [dx, dy] = scene.leader[0], leader = el("g", { class: "leader" });
+  leader.append(el("polyline", { points: scene.leader.join(" ") }), el("circle", { cx: dx, cy: dy, r: 8 }));
+  overlay.append(leader);
   if (scene.screen) {
     const [a, b, c] = scene.screen;
     const m = [(b[0] - a[0]) / 100, (b[1] - a[1]) / 100, (c[0] - a[0]) / 100, (c[1] - a[1]) / 100, a[0], a[1]];
@@ -69,6 +65,20 @@ function buildScene(scene) {
     for (const [word, d] of Object.entries(ICONS)) g.append(el("path", { d, "data-word": word }));
     overlay.append(g);
   }
+}
+
+// Each beam is as long as its reading, and where something stands it ends there. The oval is the echo: no bounce, no oval.
+function drawBeam(id, mm, name) {
+  const { from: [fx, fy], to } = scene[id], end = to[name], g = $(`beam-${id}`);
+  g.classList.toggle("echo", Boolean(end.echo) && mm !== null);
+  if (mm === null) return;
+  const k = Math.max(.12, Math.min(mm / end.mm, end.echo ? 1 : scene.reach / end.mm));
+  const dx = (end.at[0] - fx) * k, dy = (end.at[1] - fy) * k, x = fx + dx, y = fy + dy;
+  for (const line of g.querySelectorAll("line")) put(line, { x1: fx, y1: fy, x2: x, y2: y });
+  if (!end.r) return;
+  const r = end.r * k, d = Math.hypot(dx, dy), ox = dy / d * r, oy = dx / d * r;
+  put(g.querySelector("path"), { d: `M${fx} ${fy}L${x - ox} ${y + oy}L${x + ox} ${y - oy}Z` });
+  put(g.querySelector("ellipse"), { cx: x, cy: y, rx: r * .55, ry: r, transform: `rotate(${Math.atan2(dy, dx) * 180 / Math.PI} ${x} ${y})` });
 }
 
 // ---- the card ----
@@ -88,6 +98,8 @@ function draw(step) {
   const s = readState(step), show = $("show");
   show.dataset.tone = s.word.toLowerCase();
   show.dataset.scene = step.scene ?? "clear";
+  drawBeam("laser", s.laser, show.dataset.scene);
+  drawBeam("sound", s.sound, show.dataset.scene);
   show.classList.toggle("silent", !s.answered);
   show.classList.toggle("no-laser", s.laser === null);
   show.classList.toggle("no-sound", s.sound === null);
@@ -116,8 +128,13 @@ function render(say = true) {
   setText($("press"), b.label);
   $("press").setAttribute("aria-disabled", String(!b.ready));
   $("show").classList.toggle("your-turn", b.ready);
-  setText($("hint"), b.ready ? "Your turn: you are the driver of this replay." : "This button only moves the replay, not a real car.");
+  setText($("hint"), b.ready ? "Your turn: you are the driver of this replay." : "");
   setText($("count"), `${c.title}, step ${at.s + 1} of ${c.steps.length}`);
+  $("segments").replaceChildren(...c.steps.map((_, i) => {
+    const e = document.createElement("i");
+    e.className = i < at.s ? "past" : i === at.s ? "here" : "";
+    return e;
+  }));
   setText($("what"), step.what);
   $("back").disabled = at.c === 0 && at.s === 0;
   $("next").disabled = isLast();
@@ -176,7 +193,11 @@ function startReplay() {
   $("show").style.setProperty("--limit", `${run.stop_mm / run.range_mm * 100}%`);
   setText($("source"), run.source.label);
   $("cases").append(...run.cases.map((c, i) => {
-    const b = Object.assign(document.createElement("button"), { type: "button", textContent: c.title });
+    const b = Object.assign(document.createElement("button"), { type: "button" });
+    const icon = el("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+    icon.append(el("use", { href: `#i-${c.id}` }));
+    b.append(icon, c.title);
+    b.dataset.tone = c.steps.map((s) => readState(s).word.toLowerCase()).find((w) => w !== "auto");
     b.addEventListener("click", () => go(i, 0));
     return b;
   }));
