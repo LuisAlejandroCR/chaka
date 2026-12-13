@@ -36,7 +36,7 @@ FITS = """() => {
 # The WebKit of Playwright on Windows plays no film: there the first picture of each one stands for it, so plays says only that it shows.
 NOW = """() => { const t = (s) => document.querySelector(s)?.textContent, f = document.querySelector('#show .film'), v = f.querySelector('.loop.on'), d = document.querySelector('.device');
   return { word: t('#word'), cause: t('#cause'), more: t('#more'), control: t('.rc-title'), small: d?.dataset.word, left: d?.dataset.left, tone: document.querySelector('#show').dataset.tone,
-    film: f.dataset.film, loop: f.dataset.loop, plays: v.src ? !v.paused : f.dataset.film === 'drive', has: Boolean(v.src), rate: v.playbackRate }; }"""
+    film: f.dataset.film, loop: f.dataset.loop, plays: v.readyState ? !v.paused : f.dataset.film === 'drive', has: v.readyState > 0, rate: v.playbackRate }; }"""
 WEIGHT = "() => performance.getEntriesByType('resource').map((e) => [e.name.split('/').pop(), e.encodedBodySize])"
 
 
@@ -48,8 +48,10 @@ def check(ok, name, why=""):
 
 def open_page(browser, size, errors, **context):
     page = browser.new_context(viewport=dict(zip(("width", "height"), size)), **context).new_page()
-    page.on("console", lambda m: errors.append(m.text) if m.type in ("error", "warning") else None)
-    page.on("pageerror", lambda e: errors.append(str(e)))
+    # WebKit reports a size that changes again in the next frame, as any layout may do, as an error. It is not one.
+    note = lambda text: None if "ResizeObserver loop" in text else errors.append(text)  # noqa: E731
+    page.on("console", lambda m: note(m.text) if m.type in ("error", "warning") else None)
+    page.on("pageerror", lambda e: note(str(e)))
     page.on("request", lambda r: None if r.url.startswith((URL, "blob:")) and r.method == "GET" else errors.append(f"the page sent {r.method} {r.url}"))
     page.on("websocket", lambda w: errors.append("the page opened " + w.url))
     page.goto(VIEWER)
