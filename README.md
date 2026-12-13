@@ -67,7 +67,7 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER` | Runs against a **simulated** car: 20 checks | `qnx/takeover_guard/`, same script (P2) |
 | One process dies and the other lives; the box falls back to `UNSURE` | Runs against a **simulated** box: 9 checks | Same script (P3) |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
-| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 42 of 42 host tests | `firmware/`, `pio run`, `pio test -e native` |
+| Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 43 of 43 host tests | `firmware/`, `pio run`, `pio test -e native` |
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | **Pending**: not tested yet | — |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
 | Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |

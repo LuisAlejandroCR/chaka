@@ -1,7 +1,7 @@
 // clip_player.h: which frame of which clip the car screen shows next, and the words over it.
 // Pure logic (no Arduino). It only follows the decision of QNX: the words change at once, the picture changes at the
 // next frame where the running clip can be left without a jump. A change with no clip of its own goes through a short
-// blackout. During the intro a plank hangs in the air until its link answers.
+// blackout. The intro never stops for a link: it names the one still missing and, if QNX has not spoken, ends in UNSURE.
 #pragma once
 
 #include <stdint.h>
@@ -28,6 +28,9 @@ struct ClipInput {
 
 // The scene and the cause of a decision, only while the link and the decision are fresh.
 void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& d, ClipInput& out);
+
+// Until QNX is heard for the first time there is no guard to call silent: UNSURE names the link still missing.
+void name_wait(ClipInput& in);
 
 struct Shot {
   ClipId clip = ClipId::Intro;
@@ -61,7 +64,6 @@ class ClipPlayer {
   uint16_t frame_ = 0;
   uint8_t dark_ = 0;                // blackout steps left
   bool started_ = false;
-  Caption wait_ = Caption::None;    // the intro is stopped until this link answers
 };
 
 }  // namespace chaka

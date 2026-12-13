@@ -128,12 +128,13 @@ void play_frame(const chaka::Shot& shot, bool swap_rb) {
   note(true, static_cast<uint32_t>(t2 - t0), send_us + static_cast<uint32_t>(t2 - t1), err != 0);
 }
 
-chaka::ClipInput input_of(const ScreenModel& m) {
+chaka::ClipInput input_of(const ScreenModel& m, bool qnx_ever) {
   chaka::ClipInput in;
   in.can_up = m.car_alive && m.bus == chaka::BusState::Running;
   in.wifi_up = m.wifi_up;
   in.qnx_up = m.qnx_alive;
   chaka::read_decision(m.qnx_alive, m.decision_fresh, m.who_drives, in);
+  if (!qnx_ever) chaka::name_wait(in);
   return in;
 }
 
@@ -148,10 +149,12 @@ void task(void*) {
   bool on_clips = false, started = false, redraw = true;
   bool swap_rb = pins::DISPLAY_SWAP_RB;
   bool hold = true;
+  bool qnx_ever = false;  // heard since power-on
   int clip_rotation = pins::CLIP_ROTATION;
 
   for (;;) {
     const Mail in = take_mail();
+    qnx_ever |= in.model.qnx_alive || in.links > 0;
 
     const bool clips = have_clips && in.model.takeover;
     if (clips != on_clips || !started) {
@@ -219,7 +222,7 @@ void task(void*) {
 
     if (hold && speaker::busy()) {
       pacer.restart(esp_timer_get_time());  // the clip goes on from here, it does not jump
-      if (chaka::may_wait(shown, input_of(in.model))) {
+      if (chaka::may_wait(shown, input_of(in.model, qnx_ever))) {
         vTaskDelay(pdMS_TO_TICKS(kHoldPollMs));
         continue;
       }
@@ -229,7 +232,7 @@ void task(void*) {
       Guard g;
       stats.skipped += due - 1;
     }
-    for (uint32_t i = 0; i < due; ++i) shot = player.next(input_of(in.model));
+    for (uint32_t i = 0; i < due; ++i) shot = player.next(input_of(in.model, qnx_ever));
     if (due > 0 && (redraw || !(shot == shown))) {
       play_frame(shot, swap_rb);
       shown = shot;

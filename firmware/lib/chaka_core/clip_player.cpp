@@ -8,8 +8,8 @@ namespace {
 constexpr uint8_t kFade[] = {0, 0, 0, 12, 38, 76, 128, 190};  // read backwards
 constexpr uint8_t kFadeSteps = sizeof(kFade);
 
-// Intro, in hundredths of a second: planks 3, 6 and 8 hang alone in the air at these moments (clips.py, intro()).
-constexpr uint16_t kHoldCan = 113, kHoldWifi = 173, kHoldQnx = 213;
+// Intro, in hundredths of a second: when the link it waits for is named, and when the name of the project comes and goes.
+constexpr uint16_t kWaitIn = 113;
 constexpr uint16_t kNameIn = 35, kNameFull = 55, kNameFade = 350, kNameOut = 380;
 
 ClipId loop_of(Scene s) {
@@ -39,6 +39,8 @@ bool bridge(Scene from, const ClipInput& to, ClipId& c) {
   return false;
 }
 
+bool is_wait(Caption c) { return c == Caption::WaitCan || c == Caption::WaitWifi || c == Caption::WaitQnx; }
+
 }  // namespace
 
 void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& d, ClipInput& out) {
@@ -67,20 +69,23 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
   out.warning = out.caption != Caption::YouAreDriving;
 }
 
+void name_wait(ClipInput& in) {
+  if (in.scene != Scene::Unsure || in.qnx_up) return;
+  in.caption = !in.can_up ? Caption::WaitCan : !in.wifi_up ? Caption::WaitWifi : Caption::WaitQnx;
+}
+
 bool may_wait(const Shot& shown, const ClipInput& now) { return !shown.word || shown.caption == now.caption; }
 
 void ClipPlayer::restart() {
   play(ClipId::Intro);
   dark_ = 0;
   started_ = false;
-  wait_ = Caption::None;
 }
 
 void ClipPlayer::skip_intro() {
   play(ClipId::HomeLoop);
   dark_ = 1;  // one black step, and the scene of the input follows
   started_ = true;
-  wait_ = Caption::None;
 }
 
 // Leaves the scene where the running clip ends for the one QNX asks for.
@@ -99,15 +104,6 @@ void ClipPlayer::step(const ClipInput& in) {
   }
   const uint16_t n = pack_.count(clip_);
   if (clip_ == ClipId::Intro) {
-    const uint32_t fps = pack_.fps();
-    auto at = [fps](uint16_t hundredths) { return static_cast<uint16_t>((hundredths * fps + 50) / 100); };
-    wait_ = Caption::None;
-    if (in.scene == Scene::Unsure) {  // once a decision came there is nothing left to wait for
-      if (frame_ == at(kHoldCan) && !in.can_up) wait_ = Caption::WaitCan;
-      if (frame_ == at(kHoldWifi) && !in.wifi_up) wait_ = Caption::WaitWifi;
-      if (frame_ == at(kHoldQnx) && !in.qnx_up) wait_ = Caption::WaitQnx;
-    }
-    if (wait_ != Caption::None) return;
     if (++frame_ >= n) play(ClipId::HomeLoop), go(in, true);
     return;
   }
@@ -141,11 +137,11 @@ Shot ClipPlayer::next(const ClipInput& in) {
   const uint16_t t = static_cast<uint16_t>(100u * frame_ / pack_.fps());
   if (t >= kNameOut) {  // the name left: the words of QNX take its place as soon as there is a decision
     s.word = in.scene != Scene::Unsure;
-    s.caption = s.word ? in.caption : Caption::None;
+    s.caption = s.word || is_wait(in.caption) ? in.caption : Caption::None;
     return s;
   }
   if (t > kNameIn) s.wordmark = t < kNameFull ? 255 * (t - kNameIn) / (kNameFull - kNameIn) : t > kNameFade ? 255 * (kNameOut - t) / (kNameOut - kNameFade) : 255;
-  s.caption = wait_;
+  if (t >= kWaitIn && is_wait(in.caption)) s.caption = in.caption;
   return s;
 }
 

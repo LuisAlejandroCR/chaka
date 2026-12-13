@@ -555,30 +555,39 @@ static int until(ClipPlayer& player, const ClipInput& in, ClipId c, int limit = 
   return -1;
 }
 
-static void test_intro_waits_for_each_link() {
+static void test_intro_never_stops() {
   static TestPack t;
   ClipPack p;
   p.open(t.bytes, t.len);
   ClipPlayer player(p);
   ClipInput in;  // nothing answers
+  const int n = p.count(ClipId::Intro);
   Shot s;
-  for (int i = 0; i < 500; ++i) s = player.next(in);
-  TEST_ASSERT_EQUAL(27, s.frame);
-  TEST_ASSERT_EQUAL(Caption::WaitCan, s.caption);
-  TEST_ASSERT_FALSE(s.word);
-  in.can_up = true;
-  for (int i = 0; i < 500; ++i) s = player.next(in);
-  TEST_ASSERT_EQUAL(42, s.frame);
-  TEST_ASSERT_EQUAL(Caption::WaitWifi, s.caption);
-  in.wifi_up = true;
-  for (int i = 0; i < 500; ++i) s = player.next(in);
-  TEST_ASSERT_EQUAL(51, s.frame);
-  TEST_ASSERT_EQUAL(Caption::WaitQnx, s.caption);
-  in.qnx_up = true;
+  for (int i = 0; i < n; ++i) {
+    in.can_up = i >= 40;
+    in.wifi_up = i >= 60;
+    in.caption = Caption::GuardSilent;
+    name_wait(in);
+    s = player.next(in);
+    TEST_ASSERT_TRUE(s.clip == ClipId::Intro);
+    TEST_ASSERT_EQUAL(i, s.frame);
+    TEST_ASSERT_FALSE(s.word);
+    if (i >= 28) TEST_ASSERT_EQUAL(i < 40 ? Caption::WaitCan : i < 60 ? Caption::WaitWifi : Caption::WaitQnx, s.caption);
+  }
+  TEST_ASSERT_LESS_OR_EQUAL(9, until(player, in, ClipId::UnsureLoop));  // it ends in UNSURE, with the same words
   s = player.next(in);
-  TEST_ASSERT_EQUAL(52, s.frame);
-  TEST_ASSERT_EQUAL(Caption::None, s.caption);
-  TEST_ASSERT_EQUAL(255, s.wordmark);
+  TEST_ASSERT_TRUE(s.word);
+  TEST_ASSERT_EQUAL(Caption::WaitQnx, s.caption);
+}
+
+static void test_a_wait_is_named_only_without_qnx() {
+  ClipInput in;
+  in.can_up = in.wifi_up = in.qnx_up = true;  // QNX answers but no decision came: that is a silent guard
+  name_wait(in);
+  TEST_ASSERT_EQUAL(Caption::GuardSilent, in.caption);
+  in = heard(Takeover::Auto, TakeoverReason::PathClear);
+  name_wait(in);
+  TEST_ASSERT_EQUAL(Caption::PathClear, in.caption);
 }
 
 static void test_intro_does_not_hide_a_decision() {
@@ -777,7 +786,8 @@ int main(int, char**) {
   RUN_TEST(test_announce_debounce);
   RUN_TEST(test_clip_pack_reads_frames);
   RUN_TEST(test_clip_pack_refuses_damage);
-  RUN_TEST(test_intro_waits_for_each_link);
+  RUN_TEST(test_intro_never_stops);
+  RUN_TEST(test_a_wait_is_named_only_without_qnx);
   RUN_TEST(test_intro_does_not_hide_a_decision);
   RUN_TEST(test_clip_routes);
   RUN_TEST(test_auto_is_left_within_half_a_second);

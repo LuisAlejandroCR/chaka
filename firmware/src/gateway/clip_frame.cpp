@@ -45,7 +45,12 @@ const TextMask* cause_of(Caption c) {
 
 // Each cause belongs to one scene, so it also names the word.
 const TextMask& word_of(Caption c) {
-  return c == Caption::PathClear ? kWordAuto : c == Caption::ObstacleAhead ? kWordStop : c == Caption::GuardSilent ? kWordUnsure : kWordDriver;
+  switch (c) {
+    case Caption::PathClear: return kWordAuto;
+    case Caption::ObstacleAhead: return kWordStop;
+    case Caption::GuardSilent: case Caption::WaitCan: case Caption::WaitWifi: case Caption::WaitQnx: return kWordUnsure;
+    default: return kWordDriver;
+  }
 }
 
 void text(Job& j, const TextMask& m, int x, int y, uint8_t opacity) {
