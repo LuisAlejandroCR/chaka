@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """check_live.py: Live in two clicks, in three real browsers: the public page with its receiver on this computer (pages.py) and the
 real sender with a simulated QNX. L1 the car is on, L2 it is off, L3 it stops while somebody looks, L4 your own QNX.
+W2: with nothing on, the card stays and says in three rows what is missing. W3: live, the page is the box in big.
 Run: python web/test/check_live.py [folder for screenshots]   Differs from check_page.py, which has no receiver.
 """
 import contextlib
@@ -19,6 +20,11 @@ PUBLIC = "https://chaka-bridge.pages.dev/"
 SIZES = [(1440, 900), (768, 1024), (375, 812)]
 REAL = {"session": 7, "state": "live", "source": "real", "date": "2026-12-13", "last": 1, "step": STEP, "events": [{"n": 1, "source": "real", "step": STEP}]}
 failed = []
+ROWS = "() => ['page', 'server', 'qnx'].map((n) => document.querySelector(`[data-part=${n}]`).dataset.tone)"
+# W3: the box in big, and nothing of the scene of the Demo.
+BOX = """() => { const c = document.querySelector('#box canvas'), seen = (e) => e && e.getBoundingClientRect().height > 0;
+  return { box: seen(c), scene: seen(document.querySelector('.scene')), word: c?.dataset.word, fresh: document.querySelector('#onair').classList.contains('fresh'),
+           wheels: document.querySelector('#wheels').textContent }; }"""
 
 # What must be empty in every state: small targets, sideways scroll, and one thing over another.
 FITS = """() => {
@@ -26,7 +32,7 @@ FITS = """() => {
   for (const e of document.querySelectorAll('a,button')) if (shown(e) && box(e).height < 44) bad.push('small ' + e.textContent);
   if (document.documentElement.scrollWidth > document.documentElement.clientWidth) bad.push('sideways scroll');
   if (innerWidth >= 1024 && document.documentElement.scrollHeight > innerHeight) bad.push('more than one screen');
-  const all = ['.top', '.box', '.was-off', '.offer', '.badge', '.card', '.chain', '.now', '.transport', '.cases'].flatMap((s) => [...document.querySelectorAll(s)].filter(shown).map((e) => [s, box(e)]));
+  const all = ['.top', '.box', '.was-off', '.offer', '.badge', '.boxview', '.card', '.chain', '.now', '.transport', '.cases'].flatMap((s) => [...document.querySelectorAll(s)].filter(shown).map((e) => [s, box(e)]));
   all.forEach(([s, a], i) => all.slice(i + 1).forEach(([t, b]) => { if (a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1) bad.push(s + ' over ' + t); }));
   for (const e of document.querySelectorAll('.box *')) if (shown(e) && (box(e).right > box(document.querySelector('.box')).right || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline')) bad.push('cut ' + e.textContent);
   return bad; }"""
@@ -45,9 +51,15 @@ class Visitor:
         self.asked, self.errors = [], []
         self.page = p = browser.new_context(viewport=dict(zip(("width", "height"), size)), **context).new_page()
         p.on("request", lambda r: self.asked.append((r.method, r.url, r.post_data)))
-        p.on("pageerror", lambda e: self.errors.append(str(e)))
+        # Safari says in the console that nothing answered on this computer: that is the row of the card, not an error of the page.
+        p.on("pageerror", lambda e: None if "127.0.0.1:8013" in str(e) else self.errors.append(str(e)))
         p.route(PUBLIC + "**", self.bring)
-        p.route("http://127.0.0.1:8013/**", lambda r: r.abort())  # what runs there now is not of this test
+        p.route("http://127.0.0.1:8013/**", self.nobody)  # what runs there now is not of this test
+
+    @staticmethod
+    def nobody(route):
+        with contextlib.suppress(Error):  # the page may have closed while it asked
+            route.abort()
 
     def bring(self, route):
         with contextlib.suppress(Error):  # a page that closes leaves its films halfway
@@ -100,7 +112,8 @@ def beating(what):
 
 
 def off(browser, name, shot):
-    """L2: nobody sends. Two clicks, something changes at once, and the recorded run plays by itself with its name."""
+    """L2, as W2 says: nobody sends. Two clicks, something changes at once, and the card stays with what is missing. Never a car;
+    the recorded run only with its own button."""
     for way in ("landing", "tab", "keyboard"):
         v = Visitor(browser)
         page = to_the_card(v, way)
@@ -115,10 +128,20 @@ def off(browser, name, shot):
             page.keyboard.press("Enter")
         else:
             page.click("[data-part=connect]")
+        expect(page.locator(".status")).to_contain_text("Nothing live yet", timeout=4000)
+        got = (page.evaluate(ROWS), page.is_visible("#show"), page.is_visible("#connect"), page.is_visible("#own"), page.inner_text("[data-part=connect]"))
+        check(got == (["idle", "bad", "idle"], False, True, True, "Look again now"), f"{name} W2 {way}: the card stays, says what is missing, and shows the command", got)
+        check(page.evaluate("window.changed") < 1000, f"{name} L2 {way}: something changes in less than a second", page.evaluate("window.changed"))
+        page.wait_for_timeout(3500)
+        check(not page.is_visible("#show") and sum("/live/state" in u for _, u, _ in v.asked) >= 2, f"{name} W2 {way}: it looks again by itself, and still shows no car")
+        if way == "keyboard":
+            page.focus("[data-part=recorded]")
+            page.keyboard.press("Enter")
+        else:
+            page.click("[data-part=recorded]")
         page.wait_for_selector("#cases button", timeout=4000)
         got = (page.inner_text("#notice"), page.inner_text("#play-label"), page.inner_text("#source"), page.is_visible("#connect"))
-        check(got == ("The car is off right now. This is its last recorded run.", "Pause", "Recorded on the real boards and QNX, events typed by hand", False), f"{name} L2 {way}: it says the car is off, and the recorded run plays", got)
-        check(page.evaluate("window.changed") < 1000, f"{name} L2 {way}: something changes in less than a second", page.evaluate("window.changed"))
+        check(got == ("A recorded run. This is the last run of the car, not what it does now.", "Pause", "Recorded on the real boards and QNX, events typed by hand", False), f"{name} L2 {way}: its own button plays the recorded run, and says so", got)
         check(page.evaluate("document.activeElement.id") == "show", f"{name} L2 {way}: the keyboard goes on from the run", page.evaluate("document.activeElement.id"))
         if way == "tab":
             page.go_back()
@@ -132,6 +155,10 @@ def off(browser, name, shot):
         check(page.evaluate(FITS) == [], f"{name} card {size[0]}: it fits", page.evaluate(FITS))
         shot(page, "card", size)
         page.click("[data-part=connect]")
+        expect(page.locator(".status")).to_contain_text("Nothing live yet", timeout=4000)
+        check(page.evaluate(FITS) == [], f"{name} W2 {size[0]}: the rows fit", page.evaluate(FITS))
+        shot(page, "W2-rows", size)
+        page.click("[data-part=recorded]")
         page.wait_for_selector("#cases button")
         page.wait_for_timeout(700)
         check(page.evaluate(FITS) == [], f"{name} L2 {size[0]}: it fits", page.evaluate(FITS))
@@ -140,16 +167,18 @@ def off(browser, name, shot):
 
 
 def slow(browser, name):
-    """A network that never answers, one that answers nonsense, and a page without its receiver: always the recorded run."""
+    """A network that never answers, one that answers nonsense, and a page without its receiver: the card stays, and never a car."""
     for what, how in (("silence", lambda r: None), ("nonsense", lambda r: r.fulfill(json={"live": True, "said": {"state": "<b>"}})), ("no receiver", lambda r: r.fulfill(status=404, body="<html>")),
                       ("the limit of the day", lambda r: r.fulfill(status=429, body="error code: 1027")), ("no network", lambda r: r.abort())):
         v = Visitor(browser)
         page = v.open()
         page.route("**/live/state", how)
         page.click("[data-part=connect]")
-        check((page.inner_text("[data-part=connect]") == "Connecting" and page.inner_text(".status") == "Looking for the car") or page.is_visible("#notice"), f"{name} {what}: the click is seen at once")
-        page.wait_for_selector("#cases button", timeout=4000)
-        check(page.is_visible("#notice") and page.inner_text("#play-label") == "Pause", f"{name} {what}: the recorded run plays")
+        seen = (page.inner_text("[data-part=connect]"), page.inner_text(".status"))
+        check(seen == ("Connecting", "Looking for the car") or seen[1].startswith("Nothing live yet"), f"{name} {what}: the click is seen at once", seen)
+        expect(page.locator(".status")).to_contain_text("Nothing live yet", timeout=4000)
+        page_row = page.evaluate(ROWS)[0]
+        check(not page.is_visible("#show") and page_row == ("bad" if what in ("silence", "no network") else "idle"), f"{name} {what}: the card stays and says it", page_row)
         v.close()
 
 
@@ -160,10 +189,13 @@ def offline(browser, name):
     page.route("**/live/state", lambda r: r.abort())
     page.route("**/real-run.json", lambda r: r.abort())
     page.click("[data-part=connect]")
+    expect(page.locator(".status")).to_contain_text("Nothing live yet", timeout=4000)
+    check(page.evaluate(ROWS)[0] == "bad" and "No network" in page.inner_text("[data-part=page]"), f"{name} offline: the row of the page says it")
+    page.click("[data-part=recorded]")
     expect(page.locator(".status")).to_have_text("No connection. Try again.", timeout=4000)
     check((page.inner_text("[data-part=connect]"), page.is_visible("#show")) == ("Connect live", False), f"{name} offline: the card stays, and says why")
     page.unroute("**/real-run.json")
-    page.click("[data-part=connect]")
+    page.click("[data-part=recorded]")
     page.wait_for_selector("#cases button", timeout=4000)
     check(page.is_visible("#notice"), f"{name} offline: and the button works again")
     v.close()
@@ -185,6 +217,8 @@ def on(browser, name, shot):
             readers.append(v)
         for v in readers:
             check((v.page.inner_text("#source"), v.page.is_visible("#connect"), v.page.is_visible("#notice")) == ("Simulated source, not the car", False, False), f"{name} L1: it is live, and it says that it is simulated", v.page.inner_text("#source"))
+            box = v.page.evaluate(BOX)
+            check(box["box"] and not box["scene"] and box["word"] == v.page.inner_text("#word"), f"{name} W3: the box in big, the same word as the card, and no scene", box)
         same = 0
         for _ in range(12):
             same += len({v.page.inner_text("#word") + v.page.inner_text("#cause") for v in readers}) == 1
@@ -199,7 +233,9 @@ def on(browser, name, shot):
         check((run["source"]["kind"], run["date"], d.value.suggested_filename) == ("simulated", "Simulated", "chaka-simulated.json"), f"{name} L1: and its file says that it is simulated", (run["source"], d.value.suggested_filename))
         page.click("[data-part=close]")
         asked = {(m, u.partition("?")[0], b) for v in readers for m, u, b in v.asked if "/live" in u}
-        check(asked == {("GET", f"{PUBLIC}live/state", None)}, f"{name} L1: the page only reads, from one address, and says nothing", asked)
+        # Safari does not even ask this computer from a public page: then only the desk.
+        desk, here = ("GET", f"{PUBLIC}live/state", None), ("GET", "http://127.0.0.1:8013/live.json", None)
+        check(desk in asked and asked <= {desk, here}, f"{name} L1: the page only reads, from this computer first and then the desk, and says nothing", asked)
     finally:
         out = stop(p)
     check(KEY not in out, f"{name}: the key is not printed")
@@ -226,12 +262,17 @@ def real(browser, name, shot):
             got = (page.inner_text("#word"), page.inner_text("#cause"), page.inner_text("#source"), page.text_content("#hint"))
             check(got == ("AUTO", "Path clear", "Live from the author's desk", "This page only watches. It sends nothing to the car."), f"{name} L1 {size[0]}: live from the author's desk", got)
             check(page.evaluate(FITS) == [], f"{name} L1 {size[0]}: it fits", page.evaluate(FITS))
+            box = page.evaluate(BOX)
+            check(box == {"box": True, "scene": False, "word": "AUTO", "fresh": True, "wheels": "Wheels turning"} and "LIVE" in page.inner_text("#onair"), f"{name} W3 {size[0]}: the box in big, a fresh LIVE, and the wheels", box)
             page.wait_for_timeout(600)
             shot(page, "L1-live", size)
             stopped = {**STEP, "scene": "block", "decision": "STOP", "reason": "obstacle ahead", "laser": 210}
             now["said"] = {**REAL, "last": 2, "step": stopped, "events": [*REAL["events"], {"n": 2, "source": "real", "step": stopped}]}
             at = page.evaluate("performance.now()")
             expect(page.locator("#word")).to_have_text("STOP", timeout=3000)
+            check((page.evaluate(BOX)["word"], page.evaluate(BOX)["wheels"]) == ("STOP", "Wheels stopped"), f"{name} W3 {size[0]}: the box says STOP with the card", page.evaluate(BOX))
+            if size == SIZES[0]:
+                shot(page, "W3-stop", size)
             print("     what QNX says reaches the reader in less than", round((page.evaluate("performance.now()") - at) / 1000 + .5, 1), "s")
             if size == SIZES[0]:  # QNX stops, and the sender does not
                 now["said"] = {**now["said"], "state": "off", "step": {**STEP, "decision": None, "reason": None, "laser": None, "sound": None, "confidence": None, "lost": ["qnx"]}}
@@ -243,6 +284,8 @@ def real(browser, name, shot):
         expect(page.locator("#word")).to_have_text("UNSURE", timeout=7500)  # no goodbye: the beat gets old
         page.wait_for_selector("#offer:not([hidden])", timeout=6000)
         check(page.evaluate(FITS) == [] and "AUTO" not in page.inner_text("main"), f"{name} L3 {size[0]}: no beat, no AUTO, and it fits", page.evaluate(FITS))
+        box = page.evaluate(BOX)
+        check(box["word"] == "UNSURE" and not box["fresh"], f"{name} W3 {size[0]}: the box says UNSURE, and LIVE is no longer red", box)
         shot(page, "L3-stopped", size)
         v.close()
         send({"session": 7, "end": True})
@@ -273,22 +316,23 @@ def hidden(browser, name):
 
 
 def own(browser, name, shot):
-    """L4: a small link, with the command and where the project is, and nothing that opens an error."""
+    """L4 and W4: a small link, with the commands, and one link, to the project."""
     for size in SIZES:
         v = Visitor(browser, size)
         page = v.open()
         check(not page.is_visible("#own") and "python" not in page.inner_text("main") and "GitHub" not in page.inner_text("main"), f"{name} L4 {size[0]}: the command is only for who asks")
         page.focus("[data-part=mine]")
         page.keyboard.press("Enter")
-        check((page.inner_text("[data-part=command]"), page.get_attribute("[data-part=mine]", "aria-expanded"), page.locator("#connect a").count()) == ("python web/live_server.py --qnx", "true", 0) and "LuisAlejandroCR/chaka" in page.inner_text("#own"),
-              f"{name} L4 {size[0]}: the command, where the project is, and no link")
+        links = page.eval_on_selector_all("#connect a", "(all) => all.map((a) => a.href)")
+        check((page.inner_text("[data-part=command]"), page.get_attribute("[data-part=mine]", "aria-expanded"), links) == ("python web/live_server.py --qnx", "true", ["https://github.com/LuisAlejandroCR/chaka"])
+              and "git clone https://github.com/LuisAlejandroCR/chaka" in page.inner_text("#own"), f"{name} W4 {size[0]}: the commands, and a link to the project", links)
         check(page.evaluate(FITS) == [], f"{name} L4 {size[0]}: it fits", page.evaluate(FITS))
         shot(page, "L4-own", size)
-        page.click("[data-part=search]")
-        check(page.inner_text(".status") in ("Looking for QNX", "Waiting for QNX on this computer"), f"{name} L4 {size[0]}: the click is seen at once")
-        page.click("[data-part=connect]")  # and who changes their mind gets the other one
+        page.click("[data-part=connect]")
+        check(page.inner_text(".status") == "Looking for the car" or page.inner_text(".status").startswith("Nothing live yet"), f"{name} L4 {size[0]}: the click is seen at once")
+        page.click("[data-part=recorded]")  # and who changes their mind gets the other one
         page.wait_for_selector("#cases button", timeout=4000)
-        check(page.is_visible("#notice"), f"{name} L4 {size[0]}: Connect live still works after it")
+        check(page.is_visible("#notice"), f"{name} L4 {size[0]}: the recorded run still works after it")
         v.close()
 
 

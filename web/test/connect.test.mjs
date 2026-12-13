@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { LOCAL, isLive } from "../site/js/connect.js";
+import { AGAIN, LOCAL, TRIES, choose, createCard, isLive, permission, rows } from "../site/js/connect.js";
 
 const read = (path) => readFileSync(new URL(`../site/${path}`, import.meta.url), "utf8");
 const source = { kind: "simulated", label: "Simulated source" };
@@ -29,12 +29,98 @@ test("the page may ask one address, the one that live_server.py opens, and the s
   assert.equal(server.match(/^PUBLIC = "([^"]*)"/m)[1], "https://chaka-bridge.pages.dev");
 });
 
-test("no link of the card can end in an error, and one button is the way in", () => {
+test("the only link of the card is the project, and one button is the way in", () => {
   const card = read("viewer.html").match(/<section class="connect"[^]*?<\/section>/)[0];
-  assert.equal(/<a /.test(card), false);  // the server of this computer is not there for a visitor, and the project is not public yet
+  // The server of this computer is not there for a visitor: no link to it. The project gives 404 to others until it is public.
+  assert.deepEqual([...card.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1]), ["https://github.com/LuisAlejandroCR/chaka"]);
+  assert.match(card, /<code>git clone https:\/\/github\.com\/LuisAlejandroCR\/chaka<\/code>/);
+  assert.match(card, /data-part="recorded">Watch the last recorded run</);
+  for (const row of ["page", "server", "qnx"]) assert.match(card, new RegExp(`data-part="rows" hidden>[^]*data-part="${row}"`));
   assert.match(card, /^[^]*?<button[^>]*data-part="connect">Connect live</);
   assert.equal(card.indexOf("<button"), card.indexOf('<button type="button" class="pill full" data-part="connect"'));
   assert.match(card, /id="own" data-part="own" hidden>[^]*GitHub[^]*python web\/live_server\.py --qnx/);
   for (const page of ["index.html", "viewer.html"]) for (const [, to] of read(page).matchAll(/href="(\/viewer[^"]*)"/g)) assert.match(to, /^\/viewer\?mode=(demo|live(#run)?)$/);
   assert.deepEqual([...read("index.html").matchAll(/href="([^"]*)">See the real run</g)].map((m) => m[1]), ["/viewer?mode=live", "/viewer?mode=live"]);
+});
+
+// ---- W2: Connect live says the truth ----
+
+const off = { ...answer, state: "off", note: "QNX does not answer: start it on this computer." };
+const desk = (state) => ({ reached: true, answer: state && { ...answer, state, note: `desk ${state}` } });
+
+test("it opens the server of this computer first, then the car of the author, and nothing when neither has a car", () => {
+  assert.equal(choose(answer, desk("live").answer), "own");
+  assert.equal(choose({ ...answer, state: "no guard" }, null), "own");  // QNX is there: the box has something to say
+  assert.equal(choose(off, desk("live").answer), "live");  // the server is there, its QNX is not
+  assert.equal(choose(null, desk("no can").answer), "live");
+  for (const [local, d] of [[null, null], [off, null], [null, desk("off").answer], [null, desk("no guard").answer], [off, desk("no wifi").answer]])
+    assert.equal(choose(local, d), null, JSON.stringify([local?.state, d?.state]));
+});
+
+test("the three rows say what answers and what to start", () => {
+  const all = rows({ local: "none", desk: desk(null), allowed: null });
+  assert.deepEqual(all, { page: ["idle", "Online. The car of the author is off the air now"], server: ["bad", "Not running on this computer. Start the command below"],
+    qnx: ["idle", "Nobody to ask: no server here, and nothing on the air"] });
+  assert.deepEqual(rows({ local: "none", desk: { reached: false, answer: null }, allowed: "granted" }).page[0], "bad");
+  assert.equal(rows({ local: "none", desk: desk(null), allowed: "granted" }).server[1], "Your browser let us in, but nothing answers here. Start the command below");
+  assert.equal(rows({ local: "none", desk: desk(null), allowed: "denied" }).server[0], "bad");
+  assert.deepEqual(rows({ local: "asking", desk: "asking", allowed: "prompt" }), { page: ["wait", "Looking for the car of the author"], server: ["wait", "Your browser asks first: choose Allow"], qnx: ["wait", "Asking"] });
+  assert.deepEqual(rows({ local: off, desk: desk(null), allowed: "granted" }), { page: ["idle", "Online. The car of the author is off the air now"], server: ["ok", "Running"], qnx: ["bad", off.note] });
+  assert.deepEqual(rows({ local: "none", desk: desk("live"), allowed: null }).qnx, ["ok", "desk live"]);
+});
+
+test("the permission of the browser, under any of its names, or null", async () => {
+  assert.equal(await permission(async (name) => { if (name !== "local-network-access") throw new TypeError(name); return { state: "granted" }; }), "granted");
+  assert.equal(await permission(async () => { throw new TypeError("unknown"); }), null);
+});
+
+/** Just enough of a page for the card: the parts by name, their text, and their clicks. */
+function fakeCard() {
+  const parts = {};
+  const part = (name) => parts[name] ??= {
+    hidden: ["rows", "own", "status"].includes(name), textContent: "", dataset: {}, attributes: {}, on: {},
+    lastElementChild: { textContent: "" },
+    setAttribute(k, v) { this.attributes[k] = v; }, getAttribute(k) { return this.attributes[k] ?? null; }, removeAttribute(k) { delete this.attributes[k]; },
+    addEventListener(type, f) { this.on[type] = f; },
+  };
+  return { parts, root: { hidden: true, querySelector: (s) => part(s.match(/data-part="(\w+)"/)[1]) } };
+}
+
+test("with everything off it stays on the card, shows the rows, and never opens a car", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { parts, root } = fakeCard(), opened = [];
+  let asked = 0;
+  createCard(root, {
+    local: async () => { asked++; throw new TypeError("refused"); },
+    desk: async () => ({ reached: true, answer: null }),
+    allowed: async () => "granted",
+    live: () => opened.push("live"), own: () => opened.push("own"), recorded: async () => opened.push("recorded"),
+  });
+  assert.equal(root.hidden, false);
+  const done = parts.connect.on.click();
+  for (let i = 0; i < TRIES; i++) {
+    for (let j = 0; j < 20; j++) await Promise.resolve();
+    t.mock.timers.tick(AGAIN);
+  }
+  await done;
+  assert.deepEqual(opened, []);
+  assert.equal(asked, TRIES);
+  assert.equal(parts.rows.hidden, false);
+  assert.deepEqual(["page", "server", "qnx"].map((n) => parts[n].dataset.tone), ["idle", "bad", "idle"]);
+  assert.equal(parts.server.lastElementChild.textContent, "Your browser let us in, but nothing answers here. Start the command below");
+  assert.equal(parts.own.hidden, false, "the command opens by itself when the server is missing");
+  assert.equal(parts.connect.textContent, "Connect live");
+  assert.match(parts.status.textContent, /stopped looking/);
+  await parts.recorded.on.click();
+  assert.deepEqual(opened, ["recorded"], "the recorded run only with its own button");
+});
+
+test("it opens the server of this computer when it answers, before the desk", async () => {
+  const { parts, root } = fakeCard(), opened = [];
+  createCard(root, {
+    local: async () => answer, desk: async () => desk("live"), allowed: async () => null,
+    live: (a) => opened.push(["live", a.note]), own: (a) => opened.push(["own", a.note]), recorded: async () => {},
+  });
+  await parts.connect.on.click();
+  assert.deepEqual(opened, [["own", "Connected."]]);
 });
