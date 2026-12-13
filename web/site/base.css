@@ -1,0 +1,68 @@
+/* base.css: what every page shares: fonts, colours, focus, pill buttons, the path of an answer and the picture of the car.
+   Every colour is in :root and nowhere else. A tone is the light of the guard: green AUTO, red STOP, blue DRIVER, and amber
+   for what is missing. The word always says it too. Differs from viewer.css and landing.css, the layout of each page. */
+@font-face { font-family: Inter; font-weight: 400 600; src: url(assets/inter-500.woff) format("woff"); font-display: swap; }
+@font-face { font-family: Inter; font-weight: 700 900; src: url(assets/inter-700.woff) format("woff"); font-display: swap; }
+
+:root {
+  --night: #09090a; --panel: #141416; --edge: #26262a; --rule: #222226; --rule-soft: #1e1e22;
+  --ink: #f4f4f5; --soft: #8e8e93; --light: #fff; --bright: #e4e4e7; --mute: #a1a1aa; --dim: #3a3a40;
+  --line: #ffffff2e; --wash: #ffffff12; --track: #ffffff24;
+  --auto: #22c55e; --stop: #ef4444; --driver: #3b82f6; --driver-fill: #2563eb; --unsure: #f5b800;
+  color-scheme: dark;
+}
+[data-tone="auto"] { --tone: var(--auto); }
+[data-tone="stop"] { --tone: var(--stop); }
+[data-tone="driver"] { --tone: var(--driver); }
+[data-tone="unsure"] { --tone: var(--unsure); }
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { background: var(--night); color: var(--ink); font: 500 1rem/1.5 Inter, system-ui, sans-serif; }
+a, button { font: inherit; color: inherit; }
+a { text-underline-offset: 3px; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--light); outline-offset: 3px; border-radius: 6px; }
+h1, h2 { font-weight: 700; line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
+h2 { font-size: 1.625rem; }
+code { font: 500 .875rem/1.5 ui-monospace, Consolas, Menlo, monospace; overflow-wrap: anywhere; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.pill { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 22px; border: 1px solid var(--dim); border-radius: 99px; color: var(--ink); line-height: 1.2; text-align: center; text-decoration: none; }
+.pill:hover { border-color: var(--bright); }
+.pill.full { border-color: var(--light); background: var(--light); color: var(--night); }
+.pill.full:hover { background: var(--bright); }
+.pill:focus-visible { border-radius: 99px; }
+
+/* One message alone on the page. */
+.notice { min-height: 70svh; padding: 48px 16px; display: grid; gap: 16px; place-content: center; justify-items: center; text-align: center; }
+.notice p { max-width: 46ch; color: var(--soft); }
+.notice .pill { margin-top: 12px; }
+
+/* ---- the path of an answer, from the car to the guard ---- */
+.chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; padding: 0; list-style: none; }
+.chain li { display: flex; align-items: center; }
+.chain li + li::before { content: "\203A"; padding: 0 .6em; color: var(--mute); }
+.chain .decides span { padding: .15em .65em; border-radius: 6px; background: var(--tone); color: var(--night); font-weight: 700; }
+[data-tone="driver"] .decides span { background: var(--driver-fill); color: var(--light); }
+
+/* ---- the picture, drawn by js/scene.js ---- */
+.frame > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.frame .prop { inset: auto; opacity: 0; }
+.frame .prop.on { opacity: 1; }
+.beam.off { opacity: 0; }
+.halo { stroke: var(--tone); stroke-width: 15; stroke-linecap: round; filter: url(#glow); }
+.core { stroke: color-mix(in srgb, var(--tone) 30%, var(--light)); stroke-width: 4; stroke-linecap: round; }
+.cone { fill: color-mix(in srgb, var(--tone) 45%, var(--light)); opacity: .3; }
+.rim { fill: color-mix(in srgb, var(--tone) 45%, var(--light)); fill-opacity: .25; stroke: color-mix(in srgb, var(--tone) 35%, var(--light)); stroke-width: 3; opacity: 0; }
+.echo .rim { opacity: 1; }
+.leader { stroke: var(--ink); stroke-width: 3; }
+.leader polyline { fill: none; }
+.leader circle { fill: var(--ink); stroke: none; }
+.screen rect { fill: var(--night); }
+.screen path { fill: none; stroke: var(--tone); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+[data-tone="auto"] [data-icon="auto"], [data-tone="stop"] [data-icon="stop"], [data-tone="driver"] [data-icon="driver"], [data-tone="unsure"] [data-icon="unsure"] { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .prop, .beam, .screen path { transition: opacity .35s ease-out; }
+}

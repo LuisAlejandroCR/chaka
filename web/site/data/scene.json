@@ -1,6 +1,6 @@
 {
-  "about": "scene.json: the picture behind the card and where things are in it, in pixels of the picture. leader: the line to the card, from a dot beside the wheel. laser and sound: from where, and for each scene the point where a reading of that many mm lands; r: half the width of the sound there; echo: it bounces on something. With the photos of the real car, change the files and these points. screen: top left, top right and bottom left corners of the screen of the car; null if the photo already shows it.",
-  "credit": "The table and the car are an illustration, not a photo.",
+  "about": "scene.json: the picture behind the card and where things are in it, in pixels of the picture. leader: the line to the card, from a dot beside the wheel. laser and sound: from where, and for each scene the point where a reading of that many mm lands; r: half the width of the sound there; echo: it bounces on something. With the photos of the real car, change the files, these points and the credit, which both pages repeat. screen: top left, top right and bottom left corners of the screen of the car; null if the photo already shows it.",
+  "credit": "The picture is an illustration.",
   "size": [2000, 1125],
   "reach": 1000,
   "table": "assets/table.webp",

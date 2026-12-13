@@ -1,6 +1,12 @@
 // state.js: what the card says about one line of the record or one live answer. Pure functions, no page.
-// It never decides who drives: it repeats the answer of QNX. Any fault, or no fresh answer, reads UNKNOWN with its cause: QNX
-// says DRIVER there, and this is the only place that changes the word. Differs from app.js, which draws it.
+// It never decides who drives: it repeats the answer of QNX. Any fault, or no fresh answer, shows its cause next to the word.
+// Differs from viewer.js and landing.js, which draw it.
+
+// What a fault says. When QNX answers it is the word of QNX, DRIVER, as when a person drives: the cause tells them apart. When
+// no fresh answer comes from QNX, the page says UNSURE, a word that QNX never uses. To say something else, change it here;
+// record.test.mjs then names the texts of the HTML that have to follow.
+export const FAULT = { word: "DRIVER", tone: "driver" };
+export const NO_ANSWER = { word: "UNSURE", tone: "unsure" };
 
 const WORDS = ["AUTO", "STOP", "DRIVER"];
 
@@ -21,7 +27,7 @@ const LINKS = {
   qnx: { node: "qnx", tag: "lost" },
 };
 
-/** @returns what to show: the word, its cause, whether QNX answered, if it is a fault, the two readings and the lost links. */
+/** @returns what to show: the word, its tone (the name of a colour), its cause, whether QNX answered, if it is a fault, the two readings and the lost links. */
 export function readState(step) {
   const lost = Array.isArray(step.lost) ? step.lost.filter((l) => l in LINKS) : [];
   const answered = WORDS.includes(step.decision) && !lost.includes("wifi") && !lost.includes("qnx");
@@ -29,7 +35,7 @@ export function readState(step) {
   for (const l of lost) tags[LINKS[l].node] = LINKS[l].tag;
   const fault = !answered || (step.decision === "DRIVER" && step.reason !== "driver took over");
   return {
-    word: fault ? "UNKNOWN" : step.decision,
+    ...(!answered ? NO_ANSWER : fault ? FAULT : { word: step.decision, tone: step.decision.toLowerCase() }),
     cause: answered ? CAUSES[step.reason] ?? "You are driving" : lostCause(lost),
     answered,
     fault,
@@ -48,13 +54,15 @@ function lostCause(lost) {
 
 const reading = (mm) => (Number.isFinite(mm) && mm >= 0 ? mm : null);
 
-/** The line of the record as text, with the words that QNX uses in /dev/chaka/decision. */
+/** The line of the record in one short text, with the words that QNX uses in /dev/chaka/decision. */
 export function recordLine(step) {
-  const s = readState(step);
-  const mm = (v) => (v === null ? "missing" : `${v} mm`);
-  if (!s.answered) return `no fresh decision in the car | ${Object.values(s.tags).join(", ") || "guard silent"}`;
-  return `decision: ${step.decision} | reason: ${step.reason} | laser ${mm(s.laser)}, ultrasonic ${mm(s.sound)}`;
+  const s = readState(step), mm = (v) => (v === null ? "missing" : `${v} mm`);
+  if (!s.answered) return ["No answer from QNX", s.lost.includes("wifi") ? "Wi-Fi lost" : s.lost.includes("qnx") ? "QNX lost" : []].flat().join(" \u00b7 ");
+  return ["QNX 8.0", step.decision, step.reason, `${mm(s.laser)} / ${mm(s.sound)}`].join(" \u00b7 ");
 }
+
+/** All the steps of the file in a row, each with its case (c) and its place in it (s). The "step" of the address counts here, from 1. */
+export const allSteps = (run) => run.cases.flatMap((c, i) => c.steps.map((step, s) => ({ c: i, s, step })));
 
 /** What the driver button does at this point: the press that the record has next, or why there is none. */
 export function buttonAt(step, next) {
