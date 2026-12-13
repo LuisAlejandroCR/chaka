@@ -15,6 +15,9 @@ namespace chaka {
 // some 250 of delay, on the air and in the phone. With no newer order, the phone is lost.
 constexpr uint32_t kRemoteLostMs = 400;
 constexpr uint32_t kStandStillMs = 300;    // after the power is cut the car still rolls: nothing on board measures it
+// How long everybody sees the lever in D before the autopilot gets the car. It is longer than kRemoteLostMs, so a phone that
+// went away as it pressed is missed before that.
+constexpr uint32_t kShowDriveMs = 500;
 constexpr uint8_t kLevels = 3;             // the speeds of the paddles, in % of the PWM with the throttle to the floor
 constexpr uint8_t kLevelMaxPct[kLevels] = {kSpeedStartPct, 60, kSpeedMaxPct};
 constexpr int kInnerAtFullLockPct = 0;     // the side the car turns to, with the wheel to the end. Below 0 it would spin
@@ -47,10 +50,13 @@ struct Turning {
 //   6  No order for kRemoteLostMs     it stops at once, in P. What was sent before that counts for nothing when it arrives
 //   7  Obstacle, in D                 it stops at once, and only R moves. Once it is gone, the throttle has to be released,
 //                                     in a message sent after the cut: an older one that arrives late moves nothing forward
-//   8  The button of the phone        not here: it is the button of the car (press_driver_button in test_bench)
+//   8  The button of the phone        not here: it is the button of the car (press_driver_button in test_bench). But with a
+//                                     phone at the controls and the lever in P, R or N, the car is given in two steps: the
+//                                     lever goes to D, and kShowDriveMs later QNX is asked (start_giving, goes_on_giving)
 //   9  The paddles                    only in D: R always goes at speed 1, and each time that the lever gets to D it starts
 //                                     at 1 too, whatever the phone says, until the phone says 1 and then another one
 // The gear changes only with the car standing still and the brake held. While the autopilot has the car, it is D.
+// The button of row 8 is the other way to D, and it needs no brake: the car stands still and the throttle moves nothing.
 // Nothing here can give the car to the autopilot. And what moves, gives or shifts needs a fresh order, while what stops
 // does not: a brake, or a hand that takes the car, counts however late it arrives.
 class ManualDrive {
@@ -72,6 +78,16 @@ class ManualDrive {
   // warning that ran out, and to a car that stopped by itself.
   bool takes_the_car(const MotorRule& autopilot, const TakeoverDecision& last_heard, uint32_t now_ms) const;
 
+  // Row 8. False, and nothing changes, if the car does not stand still or sees something in the way.
+  bool start_giving(const MotorRule& autopilot, uint32_t now_ms);
+  // Ask it in each loop after the messages of the phone, while giving(). False: the car stays with the person, in D, because of
+  // an obstacle, a hand, a phone that is gone or something wrong (fine is what QNX and the caller know). And the throttle that
+  // ended it moves nothing until it is released by a phone that knows.
+  bool goes_on_giving(const MotorRule& autopilot, bool fine, uint32_t now_ms);
+  bool shown(uint32_t now_ms) const { return giving_ && now_ms - giving_since_ >= kShowDriveMs; }  // now QNX may be asked
+  void stop_giving(uint32_t now_ms);
+  bool giving() const { return giving_; }
+
   // Call it all the time, instead of autopilot.update(): what the wheels do right now, whoever drives.
   Turning update(MotorRule& autopilot, uint32_t now_ms);
 
@@ -79,6 +95,8 @@ class ManualDrive {
   uint8_t level() const;                           // the speed of the paddles that the car uses: row 9
   MotorState state() const { return state_; }      // of the wheels, whoever drives
   bool moving() const { return moving_; }          // the wheels have power
+  bool still() const { return !moving_ && !rolls_; }  // for as long as a gear needs: before that, nobody gives the car either
+  bool near() const { return near_; }              // something in the way, whatever the gear
   bool by_hand() const { return power_ != 0; }     // and it is the person who gives it
   uint8_t cuts() const { return cuts_; }           // obstacles so far: the phone sends back the last one it knows
   bool blocked() const { return state_ == MotorState::Obstacle && !autopilot_has_it_; }  // row 7: only R gets out
@@ -100,6 +118,10 @@ class ManualDrive {
   bool rolls_ = false;          // the power was cut at stopped_ms_, less than kStandStillMs ago
   uint32_t stopped_ms_ = 0;
   bool release_first_ = false;  // since an obstacle, until a phone that knows of it has the throttle released
+  bool giving_ = false;
+  uint32_t giving_since_ = 0;
+  bool let_go_first_ = false;   // since it ended, at kept_ms_, until a phone that knows has the throttle released
+  uint32_t kept_ms_ = 0;
   bool near_ = false;
   uint8_t cuts_ = 0;
   bool autopilot_has_it_ = false;

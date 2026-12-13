@@ -518,6 +518,85 @@ void test_row_8_the_phone_never_grants_auto() {
   TEST_ASSERT_EQUAL(Takeover::Driver, c.qnx.decision);  // QNX said AUTO to a car with a person at the controls
 }
 
+void test_row_8_the_lever_goes_to_d_before_the_car_is_given() {
+  for (const Gear from : {Gear::P, Gear::R, Gear::N}) {
+    HandCar c;
+    c.put_in(Gear::D), c.put_in(from);
+    if (from == Gear::R) {
+      c.throttle(100);
+      TEST_ASSERT_FALSE(c.manual.start_giving(c.autopilot, c.now));  // moving
+      c.phone = Controls{};
+      c.phone.brake = true;
+      c.run(51);
+      for (uint32_t ms = 51; ms < kStandStillMs; ++ms, c.step())  // and until it stands still for as long as a gear needs
+        TEST_ASSERT_TRUE(!c.manual.still() && !c.manual.start_giving(c.autopilot, c.now) && c.manual.gear() == Gear::R);
+      c.run(51);
+    }
+    c.phone.steering = 60;  // HOLD and a turned wheel are not a hand
+    c.phone.brake = true;
+    c.run(50);
+    TEST_ASSERT_TRUE(c.manual.start_giving(c.autopilot, c.now));
+    TEST_ASSERT_TRUE(c.manual.giving() && c.manual.gear() == Gear::D);
+    for (uint32_t ms = 1; ms < kShowDriveMs; ++ms) {
+      c.step();
+      TEST_ASSERT_TRUE(c.manual.goes_on_giving(c.autopilot, true, c.now) && !c.manual.shown(c.now) && c.still());
+    }
+    c.step();
+    TEST_ASSERT_TRUE(c.manual.goes_on_giving(c.autopilot, true, c.now) && c.manual.shown(c.now) && c.still());
+  }
+  HandCar near;
+  near.put_in(Gear::R);
+  near.laser.mm = near.ultrasonic.mm = 100;
+  near.run(21);
+  TEST_ASSERT_TRUE(!near.manual.start_giving(near.autopilot, near.now) && near.manual.gear() == Gear::R);
+  HandCar gone;
+  gone.phone_talks = false;
+  gone.run(kRemoteLostMs);
+  TEST_ASSERT_FALSE(gone.manual.start_giving(gone.autopilot, gone.now));
+}
+
+void test_whatever_happens_in_the_middle_leaves_the_car_with_the_person() {
+  enum What { Throttle, Brake, Wheel, LateHand, Obstacle, Gone, Wrong, Silenced, Lever, kAll };
+  for (int what = 0; what < kAll; ++what) {
+    for (const uint32_t after : {1u, 250u, kShowDriveMs - 60}) {
+      HandCar c;
+      c.put_in(Gear::R);
+      c.run(400);
+      TEST_ASSERT_TRUE(c.manual.start_giving(c.autopilot, c.now));
+      bool kept = false, fine = true;
+      const auto run = [&](uint32_t ms) {
+        for (uint32_t i = 0; i < ms && !kept; ++i) {
+          c.step();
+          kept = !c.manual.goes_on_giving(c.autopilot, fine, c.now);
+        }
+      };
+      run(after);
+      TEST_ASSERT_FALSE(kept);
+      if (what == Wrong) fine = false;
+      if (what == Throttle) c.phone.throttle = 100;
+      if (what == Brake) c.phone.brake = c.phone.touched = true;
+      if (what == Wheel) c.phone.touched = true;
+      if (what == LateHand) { Controls late; late.touched = true; c.manual.late(late); kept = !c.manual.goes_on_giving(c.autopilot, true, c.now); }
+      if (what == Obstacle) c.laser.mm = c.ultrasonic.mm = 100;
+      if (what == Gone) c.phone_talks = false;
+      if (what == Silenced) c.autopilot.silence(true);
+      if (what == Lever) { c.phone.brake = true; c.run(50); TEST_ASSERT_TRUE(c.manual.shift(Gear::N, c.now)); }
+      if (what == Gone) run(kRemoteLostMs + 1);  // it may be noticed a little later, and the car is only asked for after that
+      else run(51);
+      TEST_ASSERT_TRUE(kept && !c.manual.giving() && !c.manual.shown(c.now) && c.still());
+      c.run(1);
+      TEST_ASSERT_EQUAL(what == Gone ? Gear::P : what == Lever ? Gear::N : Gear::D, c.manual.gear());
+      TEST_ASSERT_FALSE(c.autopilot.has_the_car());
+      if (what != Throttle) continue;
+      c.run(3000);  // the thumb that ended it stays there, and it was for R: nothing moves
+      TEST_ASSERT_TRUE(c.still());
+      c.throttle(0);
+      c.throttle(100);
+      TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+    }
+  }
+}
+
 void test_a_silenced_car_does_not_move_by_hand() {
   HandCar c;
   c.put_in(Gear::D);
@@ -634,6 +713,20 @@ void test_what_the_phone_shows() {
   c.put_in(Gear::R);
   c.run(50);
   TEST_ASSERT_EQUAL_STRING("DRIVER", car_view(c.qnx, true, true, c.manual, 0).state);
+
+  TEST_ASSERT_FALSE(car_view(c.qnx, true, true, c.manual, 0).gives_back);  // the button is off with something in the way,
+  c.laser.mm = 900;
+  c.run(50);
+  TEST_ASSERT_TRUE(car_view(c.qnx, true, true, c.manual, 0).gives_back);
+  c.throttle(50);
+  c.phone = Controls{};
+  c.phone.brake = true;
+  c.run(60);
+  TEST_ASSERT_TRUE(c.still() && !car_view(c.qnx, true, true, c.manual, 0).gives_back);  // and until the car stands still
+  c.run(kStandStillMs);
+  TEST_ASSERT_TRUE(c.manual.start_giving(c.autopilot, c.now));
+  c.qnx.seconds_left = 0, c.qnx.raised = false;
+  shows(true, "{\"s\":\"DRIVER\",\"w\":\"driver took over\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"D\",\"m\":0,\"b\":2,\"k\":1,\"n\":4294967295}");
 }
 
 // Everything a phone says after the car spoke at one moment, and when it arrives.
@@ -771,7 +864,7 @@ void test_the_longest_view_fits() {
   ManualDrive drive;
   char text[kViewSize + 40];
   for (int why = 0; why <= 9; ++why) {
-    CarView v = {"TAKEOVER", takeover_reason_name(static_cast<TakeoverReason>(why)), "sensors disagree", 127, true, Gear::D, true, true, 255, 4294967295u};
+    CarView v = {"TAKEOVER", takeover_reason_name(static_cast<TakeoverReason>(why)), "sensors disagree", 127, true, Gear::D, true, true, true, 255, 4294967295u};
     write_view(text, sizeof(text), v);
     TEST_ASSERT_LESS_THAN(kViewSize, strlen(text));
   }
@@ -805,6 +898,8 @@ void run_manual_tests() {
   RUN_TEST(test_a_message_from_before_the_cut_does_not_move_the_car_forward);
   RUN_TEST(test_gears_change_standing_still_with_the_brake);
   RUN_TEST(test_row_8_the_phone_never_grants_auto);
+  RUN_TEST(test_row_8_the_lever_goes_to_d_before_the_car_is_given);
+  RUN_TEST(test_whatever_happens_in_the_middle_leaves_the_car_with_the_person);
   RUN_TEST(test_row_9_the_paddles_count_only_in_d);
   RUN_TEST(test_a_silenced_car_does_not_move_by_hand);
   RUN_TEST(test_phone_messages);

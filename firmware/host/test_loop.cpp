@@ -107,7 +107,7 @@ static void says(chaka::Takeover t, chaka::TakeoverReason why) { says(t, why, ca
 static void drive() {
   typed = "source sim\n";
   says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
-  turn(1500);
+  turn(chaka::kSlowDownMs + chaka::kStandStillMs + 100);  // a press before it stands still gives nothing
   says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
   turn(100);
   typed = "driver\n";
@@ -191,11 +191,26 @@ static void phone(const char* text, uint32_t heard_ms) {
   snprintf(m.text, sizeof(m.text), "%s %lu", said.c_str(), static_cast<unsigned long>(heard_ms));
   air.push_back(m);
 }
+static void phone_leaves() {
+  remote::Message m;
+  m.who = 5, m.closed = true;
+  air.push_back(m);
+  turn();
+}
 static void phone_talks(const char* text, int ms) {
   for (int i = 0; i < ms; ++i) {
     if (clock_ms % 50 == 0) phone(text, heard());
     turn();
   }
+}
+static void in_gear(char gear) {
+  typed = "source sim\n";
+  says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+  turn(2000);
+  phone_talks("c 0 0 1 1 1", 500);
+  phone((std::string("g ") + gear).c_str(), heard());
+  phone_talks("c 0 0 1 1 1", 100);
+  CHECK(chaka::gear_letter(manual.gear()) == gear);
 }
 static void in_d_by_hand() {
   typed = "source sim\n";
@@ -228,6 +243,67 @@ static void a_phone_that_left_gives_nothing() {
     CHECK(set_off == (stays >= 800));  // and once it drives, the phone may go
     if (!set_off) CHECK(sent.back().car.driver == chaka::DriverRequest::Take && (sent.back().car.flags & chaka::kAsksByItself));
     typed = "driver\n";
+    turn(1600);
+  }
+}
+
+// From R, N or P the lever goes to D first, and the car is asked for half a second later, if nothing happened meanwhile. QNX
+// says AUTO as soon as it can, also when nobody gave it the car: it is the car who has to know.
+static void the_lever_goes_to_d_before_the_car_is_given() {
+  enum What { Nothing, Hold, CarButton, Again, Thumb, Finger, Obstacle, Gone, Fault, kAll };
+  for (const char gear : {'R', 'N', 'P'}) {
+    for (int what = 0; what < kAll; ++what) {
+      for (const int at : {20, 240, 440}) {
+        in_gear(gear);
+        const char* talks = what == Hold || what == CarButton ? "c 0 50 1 0 1" : "c 0 0 0 0 1";  // HOLD, and the wheel turned
+        phone_talks(talks, 500);
+        says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+        turn();
+        const uint32_t pressed = clock_ms;
+        if (what == CarButton) typed = "driver\n";
+        else phone("b", heard());
+        turn();
+        CHECK(manual.gear() == chaka::Gear::D && sent.back().car.driver != chaka::DriverRequest::GiveBack);
+        uint32_t given = 0, set_off = 0;
+        const size_t before = sent.size();
+        for (int ms = 0; ms < 4000; ++ms) {
+          const bool fault = what == Fault && ms >= at;
+          if (what == Again && ms == at) phone("b", heard());
+          if (what == Thumb && ms >= at) talks = "c 100 0 0 1 1";
+          if (what == Finger && ms >= at) talks = ms < at + 60 ? "c 0 0 0 1 1" : "c 0 0 0 0 1";
+          if (what == Obstacle && ms == at) typed = "laser 100\nultra 100\n";
+          if (what == Obstacle && ms == at + 300) typed = "laser 900\nultra 900\n";
+          if (ms % 200 == 0 || (fault && ms == at)) {
+            if (fault) says(chaka::Takeover::Driver, chaka::TakeoverReason::LowConfidence);
+            else if (ms < 1000) says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+            else says(chaka::Takeover::Auto, chaka::TakeoverReason::PathClear);
+          }
+          if (clock_ms % 50 == 0 && !(what == Gone && ms >= at - 100)) phone(talks, heard());
+          if (what == Hold && ms == 1000) talks = "c 0 0 0 0 1";  // the page lets both go as soon as the state is AUTO
+          if (what == CarButton && ms == 1000) talks = "c 0 0 0 0 1";
+          turn();
+          if (turning && set_off == 0) set_off = clock_ms;
+        }
+        for (size_t i = before; i < sent.size(); ++i)
+          if (sent[i].car.driver == chaka::DriverRequest::GiveBack && given == 0) given = sent[i].at;
+        if (what <= CarButton) CHECK(given - pressed >= chaka::kShowDriveMs && given - pressed <= chaka::kShowDriveMs + 5 && set_off > given);
+        else CHECK((given == 0 || what == Gone) && set_off == 0);  // a phone that went away later is missed after the press
+        typed = "driver\n";
+        turn(1600);
+        phone_leaves();
+      }
+    }
+  }
+  for (const bool rolls : {true, false}) {  // with no phone, one press is enough, once the car stands still
+    in_gear('R');
+    phone_talks("c 100 0 0 1 1", 300);
+    CHECK(turning);
+    phone_leaves();
+    turn(rolls ? 100 : chaka::kStandStillMs + 2);
+    says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+    typed = "driver\n";
+    turn();
+    CHECK(!turning && (sent.back().car.driver == chaka::DriverRequest::GiveBack) == !rolls);
     turn(1600);
   }
 }
@@ -275,6 +351,7 @@ int main() {
   an_obstacle_reaches_qnx_at_once();
   a_car_that_asks_by_itself_says_so();
   a_phone_that_left_gives_nothing();
+  the_lever_goes_to_d_before_the_car_is_given();
   an_order_that_waited_is_an_old_one();
   a_loop_that_was_held_up_starts_nothing();
   fprintf(stderr, "test_loop: %d checks, %d failures\n", checks, failures);

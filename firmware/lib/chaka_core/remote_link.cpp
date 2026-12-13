@@ -109,7 +109,7 @@ void Phones::closed(int who, ManualDrive& drive) {
 
 CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const ManualDrive& drive, uint32_t now_ms) {
   CarView v = {takeover_name(d.decision), takeover_reason_name(d.reason), "", d.seconds_left, d.raised,
-               drive.gear(),              drive.moving(),                 false, drive.cuts(),   now_ms};
+               drive.gear(),              drive.moving(),                 false, drive.giving(), drive.cuts(), now_ms};
   if (!fresh) {
     v.state = ever_heard ? "UNSURE" : takeover_name(Takeover::Driver);
     v.why = ever_heard ? "no fresh decision" : "waiting for QNX";
@@ -117,7 +117,7 @@ CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const M
     v.raised = false;
   } else {
     if (d.still_wrong != TakeoverReason::None) v.still_wrong = takeover_reason_name(d.still_wrong);
-    v.gives_back = button_gives_back(d) && !drive.moving();
+    v.gives_back = button_gives_back(d) && drive.still() && !drive.near();
   }
   if (drive.blocked()) {
     v.state = takeover_name(Takeover::Stop);
@@ -130,7 +130,7 @@ CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const M
 
 void write_view(char* out, size_t size, const CarView& v) {
   snprintf(out, size, "{\"s\":\"%s\",\"w\":\"%s\",\"f\":\"%s\",\"t\":%u,\"r\":%u,\"g\":\"%c\",\"m\":%u,\"b\":%u,\"k\":%u,\"n\":%lu}",
-           v.state, v.why, v.still_wrong, v.seconds_left, v.raised, gear_letter(v.gear), v.moving, v.gives_back, v.cuts,
+           v.state, v.why, v.still_wrong, v.seconds_left, v.raised, gear_letter(v.gear), v.moving, v.giving ? 2 : v.gives_back, v.cuts,
            static_cast<unsigned long>(v.said_ms));
 }
 

@@ -21,6 +21,7 @@ void ManualDrive::controls(const Controls& c, uint32_t heard_ms) {
   late(c);
   c_ = c;
   if (c.level <= 1) from_one_ = false;
+  if (c.throttle == 0 && static_cast<int32_t>(heard_ms - kept_ms_) >= 0) let_go_first_ = false;
   heard_ = true;
   heard_ms_ = heard_ms;
 }
@@ -42,6 +43,28 @@ bool ManualDrive::shift(Gear wanted, uint32_t now_ms) {
   if (!here(now_ms) || autopilot_has_it_ || !c_.brake || moving_ || rolls_) return false;
   gear_ = wanted;
   return true;
+}
+
+bool ManualDrive::start_giving(const MotorRule& autopilot, uint32_t now_ms) {
+  if (!here(now_ms) || !still() || autopilot_has_it_ || autopilot.sees_obstacle() || autopilot.silenced()) return false;
+  gear_ = Gear::D;
+  giving_ = true;
+  giving_since_ = now_ms;
+  hand_ = false;  // what came before the press is not a hand that regrets it
+  return true;
+}
+
+bool ManualDrive::goes_on_giving(const MotorRule& autopilot, bool fine, uint32_t now_ms) {
+  if (fine && here(now_ms) && gear_ == Gear::D && !hand_ && !hand_on(c_) && !autopilot.sees_obstacle() && !autopilot.silenced())
+    return true;
+  stop_giving(now_ms);
+  return false;
+}
+
+void ManualDrive::stop_giving(uint32_t now_ms) {
+  giving_ = false;
+  let_go_first_ = true;
+  kept_ms_ = now_ms;
 }
 
 uint8_t ManualDrive::level() const {
@@ -92,7 +115,7 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
   else if (heard_ && c_.throttle == 0 && c_.cuts_seen == cuts_) release_first_ = false;
   const bool closed = gear_ == Gear::D && !autopilot_has_it_ && release_first_;
   const bool pressed =
-      c_.throttle != 0 && (gear_ == Gear::D || gear_ == Gear::R) && !autopilot_has_it_ && !autopilot.silenced();
+      c_.throttle != 0 && !giving_ && !let_go_first_ && (gear_ == Gear::D || gear_ == Gear::R) && !autopilot_has_it_ && !autopilot.silenced();
 
   Turning out;
   if (brake || (autopilot.silenced() && !own.any())) {

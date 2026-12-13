@@ -139,7 +139,9 @@ The car opens its own Wi-Fi, so this needs no router, no internet, no app and no
    at 40 %, and each time that the lever gets to `D` it starts at 40 % too.
 
 Touching the wheel, a pedal, a paddle or the lever takes the car from the autopilot, also while it waits for an obstacle to
-leave. `Give to autopilot` does the same as the button on the car; keep the page open until the car sets off, about a second
+leave. `Give to autopilot` does the same as the button on the car, and it works only with the car standing still. From `P`, `R` or
+`N` the lever goes to `D` first, and the car is given half a second later: an obstacle, a fault, any touch or the same button
+again in that time leaves the car with you, and the throttle moves nothing until you touch it again. Keep the page open until the car sets off, about a second
 later, because the car stays with you if the phone is gone by then. The brake always stops the car at once. It also stops if the
 phone is locked, leaves the page or loses the network; and for an obstacle while it goes forward, and then only `R` moves it. What
 the phone sent before the network came back moves nothing. One phone drives and one more can watch.

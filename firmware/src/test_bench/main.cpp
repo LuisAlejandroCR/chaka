@@ -51,6 +51,7 @@ chaka::ManualDrive manual;      // has the last word on the wheels
 chaka::Phones phones;
 constexpr int kTypedPhone = 1000;  // the one of the serial command "phone": no real one has this number
 bool given_by_phone = false;    // a phone gave the car to the autopilot, which has not set off yet
+bool giving_by_phone = false;   // while manual.giving(): whose press it was
 chaka::DriverRequests driver_requests;
 uint32_t last_frame = 0, last_log = 0, last_watch = 0;
 uint32_t tx_ok = 0, tx_fail = 0;
@@ -125,15 +126,30 @@ void watch_the_road(uint32_t now) {
   if (motor_rule.sees(laser, ultrasonic)) send_car(now);
 }
 
+// The wheels may wait for the driver while QNX says AUTO: after a reset it did not notice, or with a new source.
+bool wheels_wait() {
+  return motor_rule.state() == chaka::MotorState::WaitsForDriver && decision.decision == chaka::Takeover::Auto;
+}
+bool qnx_can_obey() { return wheels_wait() || chaka::button_gives_back(decision); }
+
 void press_driver_button(uint32_t now, bool by_phone = false) {
-  // The wheels may wait for the driver while QNX says AUTO: after a reset it did not notice, or with a new source.
-  const bool wheels_wait =
-      motor_rule.state() == chaka::MotorState::WaitsForDriver && decision.decision == chaka::Takeover::Auto;
+  if (manual.giving()) {  // as two presses in a hurry: the driver thought better of it
+    manual.stop_giving(now);
+    Serial.println("driver: pressed again, and keeps the car");
+    return;
+  }
   // A car that still rolls is never given back: that press is the late answer to the warning, or to whatever stopped it.
-  const bool rolling = manual.moving();
-  const bool qnx_can_obey = wheels_wait || chaka::button_gives_back(decision);
-  const chaka::DriverRequest asked =
-      driver_requests.press((qnx_says_driver(now) && !rolling) || wheels_wait, qnx_can_obey, now);
+  const bool gives = (qnx_says_driver(now) || wheels_wait()) && manual.still();
+  const bool answers = decision.reason == chaka::TakeoverReason::NobodyTook;  // that press gives nothing
+  const bool lever_first = manual.here(now) && manual.gear() != chaka::Gear::D;
+  if (gives && !answers && (lever_first || (by_phone && motor_rule.sees_obstacle()))) {
+    giving_by_phone = by_phone;
+    const bool starts = lever_first && qnx_can_obey() && manual.start_giving(motor_rule, now);
+    Serial.println(starts ? "driver: gives the car, and the lever goes to D first"
+                          : "driver: refused, something is wrong or in the way");
+    return;
+  }
+  const chaka::DriverRequest asked = driver_requests.press(gives, qnx_can_obey(), now);
   motor_rule.driver(asked);
   given_by_phone = by_phone && asked == chaka::DriverRequest::GiveBack;
   send_car(now);  // at once: a driver does not wait for the next period
@@ -156,6 +172,12 @@ void poll_phones(uint32_t now) {
   for (int i = 0; i < 16 && remote::receive(m); ++i) {
     if (!m.closed) phone_says(m.who, m.text, now);
     else if (m.who == phones.driver()) phone_says(m.who, "x", now);
+  }
+  if (manual.giving() && !manual.goes_on_giving(motor_rule, decision_fresh(now) && qnx_can_obey(), now)) {
+    Serial.println("driver: keeps the car, it was not given");
+  } else if (manual.shown(now)) {
+    manual.stop_giving(now);
+    press_driver_button(now, giving_by_phone);
   }
   // The autopilot sets off some time after the press. If the phone is gone by then, nobody is there who wants it to.
   if (motor_rule.state() == chaka::MotorState::Running) given_by_phone = false;
@@ -221,6 +243,7 @@ void set_source(chaka::Source s) {
   typed_laser = typed_ultrasonic = chaka::typed_distance(900);  // path clear, as in tools/host/fake_car.py
   confidence = 90;
   laser_off = ultrasonic_off = pilot_silent = qnx_off = false;
+  if (manual.giving()) manual.stop_giving(millis());
   motor_rule.driver(chaka::DriverRequest::Take);
 }
 

@@ -61,7 +61,8 @@ class Phone:
         self.page.on("request", lambda r: self.hosts.add(urllib.parse.urlparse(r.url).netloc))
         self.page.add_init_script(FINGERS % ("false" if name == "chromium" else "true"))
         self.touches = self.context.new_cdp_session(self.page) if name == "chromium" else None
-        self.at = {}
+        self.at, self.sent = {}, []
+        self.page.on("websocket", lambda s: s.on("framesent", lambda text: self.sent.append(text)))
         self.page.goto(f"http://localhost:{PORT}/")
 
     def _send(self, kind, i):
@@ -650,6 +651,114 @@ def paddles(browser, name, shots):
     return c.failed
 
 
+def gives(browser, name, shots):
+    """Giving the car from R, N or P: the lever goes to D first, and whatever happens meanwhile leaves the car with the person."""
+    c = Check(name, shots)
+    c.do("qnx driver")
+    c.do("laser 900")
+    p = Phone(browser, name)
+    c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.dressed())
+    title, giving = lambda: p.text(".rc-title"), lambda: p.has(".rc-give", "is-giving")
+    still = lambda s, l, r: (l, r) == (0, 0)
+
+    def put_in(letter):
+        p.lift()
+        c.do("ultra 900")
+        c.do("laser 900")
+        c.wait(lambda: p.text(".rc-link-text") == "Connected" and title() == "DRIVER" and not giving() and p.shown(".rc-shifter"))
+        for _ in range(3):
+            p.tap(1, ".rc-brake", 0.5, 0.7)
+            c.wait(lambda: p.has(LIT, "is-visible"), 1)
+            p.tap(2, f"[data-gear={letter}]")
+            if c.wait(lambda: p.text(".rc-letter") == letter, 1):
+                break
+        return c.wait(lambda: not p.has(".rc-give", "is-off"))
+
+    for letter in "RNP":
+        lit = put_in(letter)
+        if letter == "N":
+            p.down(1, ".rc-wheel", 0.5, 0.06)
+            p.move(1, 50, 0)
+            p.up(1)
+        mark, sent = c.mark(), len(p.sent)
+        p.js("""window.film = []; (function look() { const is = (w, n) => document.querySelector(w).classList.contains(n), seen = [
+          document.querySelector('.rc-title').textContent, document.querySelector('.rc-letter').textContent, is('.rc-give', 'is-giving'),
+          getComputedStyle(document.querySelector('.rc-shifter')).visibility]; film.push([performance.now(), ...seen]);
+          seen[0] !== 'AUTO' && film.length < 600 && requestAnimationFrame(look); })()""")
+        p.tap(1, ".rc-give")
+        if letter == "R":
+            c.wait(giving, 1)
+            c(p.text(".rc-give") == "Giving to autopilot…" and p.shown(".rc-shifter") and not p.glows() and p.has("[data-gear=D]", "is-active")
+              and p.text(".rc-cause") == "In D · now the autopilot gets the car",
+              "give: it says so, with the lever in D: " + p.text(".rc-cause"))
+            c.shot(p, "giving")
+        auto = c.wait(lambda: title() == "AUTO") and c.motors(lambda s, l, r: s == "running" and l > 0 and r > 0)
+        film = p.js("film")
+        shown = [t for t, s, g, on, lever in film if on and g == "D" and lever == "visible"]
+        went, ran = c.when(mark, "gear D"), c.when(mark, "motors running")
+        c(lit and auto and shown and shown[-1] - shown[0] > 250 and ran - went >= 500 and sum(m.startswith("b ") for m in p.sent[sent:]) == 1,
+          f"give: from {letter}, one press: the lever is seen in D ({round(shown[-1] - shown[0]) if shown else 0} ms), and the car sets off "
+          f"{(ran or 0) - (went or 0)} ms after it got there")
+        mark = len(p.sent)
+        p.down(1, ".rc-brake", 0.5, 0.7)
+        c(c.wait(lambda: title() == "DRIVER") and any(re.match(r"c 0 -?\d+ 1 1 ", m) for m in p.sent[mark:]),
+          "row 5: in AUTO, the finger on the brake says that it is a finger, and takes the car")
+        p.up(1)
+        time.sleep(1.2)
+
+    put_in("R")
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    c.motors(lambda s, l, r: l < 0)
+    mark = c.mark()
+    p.tap(2, ".rc-give")
+    off = p.has(".rc-give", "is-off")
+    c(off and c.motors(lambda s, l, r: l < 0) and not any(line.startswith("driver:") for line in c.said(mark)), "give: moving, the button is off and does nothing")
+    p.up(1)
+
+    def thumb():
+        p.down(1, ".rc-accel", 0.5, 0.2)
+
+    def hide():
+        p.js("Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});"
+             "document.dispatchEvent(new Event('visibilitychange'))")
+
+    def near():
+        c.do("ultra 100")
+        c.do("laser 100")
+    for what, act in (("a thumb on the throttle", thumb), ("a finger on the wheel", lambda: p.down(1, ".rc-wheel", 0.1, 0.5)),
+                      ("the brake", lambda: p.down(1, ".rc-brake", 0.5, 0.7)), ("a finger on the lever", lambda: p.down(1, "[data-gear=N]")),
+                      ("the same button again", lambda: p.tap(1, ".rc-give")), ("an obstacle", near), ("a phone that is hidden", hide)):
+        put_in("R")
+        mark = c.mark()
+        p.tap(1, ".rc-give")
+        in_time = c.wait(giving, 1)
+        act()
+        kept = c.wait(lambda: any("keeps the car" in line for line in c.said(mark)), 1)
+        c(in_time and kept and not c.wait(lambda: title() == "AUTO", 1.5) and c.motors(still) and
+          not any("motors running" in line or "driven by hand" in line or "asks QNX" in line for line in c.said(mark)),
+          f"give: in the middle, {what}: the car stays with the person, and still")
+        if what == "a thumb on the throttle":
+            c(p.now(".rc-accel") == 0 and p.text(".rc-letter") == "D", "give: and that thumb moves nothing, not even later")
+            p.up(1)
+            p.down(1, ".rc-accel", 0.5, 0.2)
+            c(c.motors(lambda s, l, r: l > 0 and r > 0), "give: touched again, it drives, in the D that the lever shows")
+        if what == "an obstacle":
+            c(title() == "STOP" and p.has(".rc-give", "is-off"), "give: and it says STOP")
+        p.js("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+    put_in("R")
+    near()
+    c(c.wait(lambda: p.has(".rc-give", "is-off")) and title() == "DRIVER", "give: in R, with something in the way, the button is off")
+    put_in("P")
+    c.do("driver")
+    c(c.wait(giving, 1) and c.wait(lambda: title() == "AUTO"), "give: and the button of the car does the same with one press")
+    c.motors(lambda s, l, r: s == "running")
+    c.do("qnx driver")
+    c.motors(still)
+    c(not p.errors, f"no error in the page {p.errors}")
+    p.context.close()
+    return c.failed
+
+
 def two_drives(browser, name, shots, size):
     """The two drives of the author, with two thumbs: the left one is always on the wheel, the right one does all the rest."""
     c = Check(name, shots)
@@ -982,7 +1091,7 @@ def main():
             with sync_playwright() as play:
                 browser = getattr(play, name).launch()
                 failed += share(browser, name, a.shots) + pictures(browser, name, a.shots) + hold(browser, name, a.shots)
-                failed += paddles(browser, name, a.shots)
+                failed += paddles(browser, name, a.shots) + gives(browser, name, a.shots)
                 failed += sum(two_drives(browser, name, a.shots, size) for size in (SIZE, LOW, SMALL))
                 failed += drive(browser, name, a.shots, car)
                 browser.close()

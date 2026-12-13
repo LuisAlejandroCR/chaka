@@ -328,6 +328,8 @@
 }
 .rc .rc-give.is-hit { background: var(--card-hi); border-color: #3F3F46; }
 .rc .rc-give.is-off { opacity: 0.42; cursor: not-allowed; color: #8E8E93; }
+.rc .rc-give.is-giving { border-color: rgba(34, 197, 94, 0.55); color: var(--auto); animation: rc-giving 500ms ease-in-out infinite alternate; }
+@keyframes rc-giving { to { background: rgba(34, 197, 94, 0.2); } }
 .rc .rc-give.is-auto { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.55); color: var(--auto); }
 
 /* A phone held upright. */

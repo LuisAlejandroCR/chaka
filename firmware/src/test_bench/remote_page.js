@@ -34,7 +34,7 @@ function controls() {
 function draw() {
   remote.show(car ? {
     link: mine ? "connected" : "watching", state: car.s, why: car.w, stillWrong: car.f, secondsLeft: car.t, raised: !!car.r,
-    gear: car.g, moving: !!car.m, givesBack: !!car.b, upright: portrait.matches,
+    gear: car.g, moving: !!car.m, givesBack: car.b === 1, giving: car.b === 2, upright: portrait.matches,
   } : { link: "offline", upright: portrait.matches });
 }
 
