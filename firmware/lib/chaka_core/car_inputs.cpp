@@ -69,7 +69,7 @@ bool PressDetector::pressed(bool down, uint32_t now_ms) {
     last_ = down;
     since_ = now_ms;
   }
-  if (last_ == settled_ || now_ms - since_ < kButtonHoldMs) return false;
+  if (last_ == settled_ || now_ms - since_ < (settled_ ? kButtonRestMs : kButtonHoldMs)) return false;
   settled_ = last_;
   return settled_;
 }

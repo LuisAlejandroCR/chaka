@@ -20,7 +20,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-test-bench/0.3.0";
+constexpr char kFirmware[] = "chaka-test-bench/0.3.1";
 constexpr uint32_t kFrameMs = 100;
 
 Preferences settings;

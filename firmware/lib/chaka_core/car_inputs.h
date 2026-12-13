@@ -47,8 +47,10 @@ uint8_t car_flags(const Distance& laser, const Distance& ultrasonic, Source s);
 DriverRequest next_request(DriverRequest last, bool guard_says_driver_has_control);
 
 // A push button whose wire runs next to motors: a press counts once it held for 30 ms, so a spike never hands the
-// car over.
+// car over. The next press counts only after the button was up for half a second: with a loose contact, one press
+// that took the control would give it back to the autopilot by itself.
 constexpr uint32_t kButtonHoldMs = 30;
+constexpr uint32_t kButtonRestMs = 500;
 
 class PressDetector {
  public:

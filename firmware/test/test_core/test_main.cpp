@@ -310,9 +310,24 @@ static void test_press_needs_to_hold() {
   TEST_ASSERT_TRUE(b.pressed(true, 330));     // held: one press
   TEST_ASSERT_FALSE(b.pressed(true, 2000));   // and only one, however long it stays down
   TEST_ASSERT_FALSE(b.pressed(false, 2100));
-  TEST_ASSERT_FALSE(b.pressed(false, 2200));
-  TEST_ASSERT_FALSE(b.pressed(true, 2300));
-  TEST_ASSERT_TRUE(b.pressed(true, 2330));
+  TEST_ASSERT_FALSE(b.pressed(false, 2600));  // up for half a second: ready for another
+  TEST_ASSERT_FALSE(b.pressed(true, 2700));
+  TEST_ASSERT_TRUE(b.pressed(true, 2730));
+}
+
+// Seen on the real board: a button not well pushed into the breadboard gave the control back and took it again.
+static void test_loose_button_counts_once() {
+  PressDetector b;
+  TEST_ASSERT_FALSE(b.pressed(true, 100));
+  TEST_ASSERT_TRUE(b.pressed(true, 130));
+  TEST_ASSERT_FALSE(b.pressed(false, 400));  // the contact opens under the finger, for less than half a second
+  TEST_ASSERT_FALSE(b.pressed(false, 890));
+  TEST_ASSERT_FALSE(b.pressed(true, 895));
+  TEST_ASSERT_FALSE(b.pressed(true, 1200));
+  TEST_ASSERT_FALSE(b.pressed(false, 1300));  // the finger is gone
+  TEST_ASSERT_FALSE(b.pressed(false, 1800));
+  TEST_ASSERT_FALSE(b.pressed(true, 1900));
+  TEST_ASSERT_TRUE(b.pressed(true, 1930));  // a press of its own
 }
 
 // What QNX would send next: each decision with a new counter.
@@ -503,6 +518,7 @@ int main(int, char**) {
   RUN_TEST(test_sources);
   RUN_TEST(test_driver_button);
   RUN_TEST(test_press_needs_to_hold);
+  RUN_TEST(test_loose_button_counts_once);
   RUN_TEST(test_motors_start_stopped);
   RUN_TEST(test_motors_wait_for_the_driver_after_a_reset);
   RUN_TEST(test_motors_stop_when_qnx_says_so);
