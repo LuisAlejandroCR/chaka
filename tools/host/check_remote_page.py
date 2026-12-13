@@ -10,6 +10,7 @@ WebKit, so there they are pointer events. Neither is an iPhone: it has to be tri
 """
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
@@ -194,6 +195,16 @@ def drive(browser, name, shots, car):
     p.gear("D")
     c(c.wait(lambda: p.text(".rc-letter") == "D"), "brake and lever with two fingers: D")
     c.shot(p, "in-d")
+    seen = p.js("""new Promise((done) => { const lever = document.querySelector('.rc-shifter'), seen = [], start = performance.now();
+      (function look() { const at = performance.now() - start; seen.push([at, +getComputedStyle(lever).opacity]);
+        at < 2600 ? requestAnimationFrame(look) : done(seen); })(); })""")
+    faint = [at for at, o in seen if 0.1 < o < 0.7]
+    c(faint and not p.shown(".rc-shifter") and p.shown(".rc-pill"),
+      f"in D, standing still, the lever turns faint and then it is gone ({len(faint)} frames on the way)")
+    p.down(1, ".rc-brake", 0.5, 0.7)
+    c(c.wait(lambda: p.shown(".rc-shifter"), 1), "the brake brings it back: the gear comes next")
+    p.up(1)
+    c(c.wait(lambda: not p.shown(".rc-shifter"), 3), "and without the brake it goes again")
 
     p.tap(3, ".rc-plus", 0.8)
     p.down(1, ".rc-accel", 0.5, 0.42)
@@ -231,7 +242,7 @@ def drive(browser, name, shots, car):
     c.do("laser 100")
     c(c.wait(lambda: p.text(".rc-title") == "STOP") and c.motors(lambda s, l, r: (l, r) == (0, 0)), "row 7: an obstacle: STOP")
     c(p.page.locator(".rc-lock").is_visible() and not p.has(".rc-pct", "is-shown"), "the throttle is locked")
-    c(c.wait(lambda: p.shown(".rc-shifter")) and p.has("[data-gear=R]", "is-suggested") and p.text(".rc-cause") == "Obstacle ahead",
+    c(c.wait(lambda: p.shown(".rc-shifter")) and p.has("[data-gear=R]", "is-suggested") and p.text(".rc-cause") == "Obstacle ahead · brake, then R",
       "the lever is back with R suggested: " + p.text(".rc-cause"))
     c(p.glows() and not p.has(".rc-brake", "is-pressed"), "and the brake glows as a request, not as if a thumb were on it")
     c.shot(p, "stop")
@@ -246,9 +257,15 @@ def drive(browser, name, shots, car):
     p.gear("R")
     p.down(1, ".rc-accel", 0.5, 0.3)
     c(c.motors(lambda s, l, r: l < 0 and r < 0), "and R gets out")
-    c(p.text(".rc-cause") == "Reverse manual control", "in R it says so")
+    c(p.text(".rc-cause") == "Reverse manual control", "in R it says so: " + p.text(".rc-cause"))
+    time.sleep(2.2)
+    c(p.shown(".rc-shifter") and not p.shown(".rc-pill") and p.now(".rc-accel") > 0, "and in R the lever stays, also while the car moves")
     c.do("laser 900")
     c(p.has(".rc-give", "is-off"), "moving, the button is off")
+    p.up(1)
+    p.gear("D")
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    c.wait(lambda: p.shown(".rc-pill"), 1)
     p.tap(3, ".rc-pill")
     c(c.wait(lambda: p.shown(".rc-shifter"), 0.3) and p.now(".rc-accel") == 0 and c.motors(lambda s, l, r: (l, r) == (0, 0)),
       "the pill brings the lever and lets go of the throttle, with the thumb still on it: the car stops")
@@ -339,7 +356,7 @@ def drive(browser, name, shots, car):
         p.down(2, ".rc-wheel", 0.1, 0.5)
         p.page.wait_for_timeout(300)
         before = count()
-        p.move(2, 60, 0, 30)
+        p.move(2, 0, -60, 30)
         c(count() - before <= 1 and p.now(".rc-rotor") > 40, f"the wheel turns with no layout ({count() - before} in 30 moves)")
         p.up(2)
 
@@ -437,11 +454,13 @@ def share(browser, name, shots):
     mouse.down()
     x, y = at("#play .rc-wheel", 0.5, 0.15)
     mouse.move(x + 50, y, steps=5)
-    c(js("log.hands.steering") == 50 and has("#play .rc-rotor", "is-held"), "site: the mouse turns the wheel, 1.1 degrees per pixel")
+    turned = js("log.hands.steering")
+    c(35 <= turned <= 70 and has("#play .rc-rotor", "is-held"), f"site: the mouse turns the wheel ({turned} %)")
     key.down("ArrowUp")
-    c(js("log.hands.throttle") == 60 and js("log.hands.steering") == 50, "site: and the up arrow is the throttle")
-    same = "['transform','opacity'].every(k => ['.rc-rotor','.rc-fill','.rc-knob'].every(w => document.querySelector('#play ' + w)" \
-           ".style[k] === document.querySelector('#mirror ' + w).style[k]))"
+    c(js("log.hands.throttle") == 60 and js("log.hands.steering") == turned, "site: and the up arrow is the throttle")
+    # The mirror gets the wheel in whole percents: half a percent is half a degree.
+    same = "['.rc-rotor','.rc-fill','.rc-knob'].every(w => { const [a, b] = ['#play ', '#mirror '].map(p => " \
+           "document.querySelector(p + w).style.transform.match(/-?[\\d.]+/g).map(Number)); return a.every((n, i) => Math.abs(n - b[i]) < 0.6); })"
     c(js(same) and page.locator("#mirror .rc-pct").text_content() == "60%", "site: the mirror shows the same hands")
     blocked = js("log.blocked")
     if shots:
@@ -449,6 +468,25 @@ def share(browser, name, shots):
         js("log.blocked.length = 0")
     mouse.up()
     c(js("log.hands.steering") == 0, "site: released, the wheel goes back")
+    turns = {}
+    for name_, start in (("top", -90), ("right", 0), ("bottom", 90), ("left", 180)):  # 60 degrees along the rim, from four places
+        cx, cy = at("#play .rc-wheel", 0.5, 0.5)
+        place = lambda a: (cx + 85 * math.cos(math.radians(a)), cy + 85 * math.sin(math.radians(a)))
+        page.wait_for_timeout(300)
+        mouse.move(*place(start))
+        mouse.down()
+        for a in range(5, 61, 5):
+            mouse.move(*place(start + a))
+        turns[name_] = js("log.hands.steering")
+        mouse.up()
+    c(min(turns.values()) >= 75 and max(turns.values()) - min(turns.values()) <= 4, f"site: the wheel turns the same from wherever it is grabbed {turns}")
+    mouse.move(*at("#play .rc-wheel", 0.5, 0.5))
+    mouse.down()
+    x, y = at("#play .rc-wheel", 0.5, 0.5)
+    mouse.move(x - 40, y, steps=8)
+    pushed = js("log.hands.steering")
+    c(pushed < -25, f"site: and from its centre it follows the thumb sideways ({pushed} %)")
+    mouse.up()
     page.locator("#after").focus()
     c(js("log.hands.throttle") == 0, "site: and losing the focus releases the keys")
     key.up("ArrowUp")

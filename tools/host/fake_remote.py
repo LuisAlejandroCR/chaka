@@ -64,6 +64,8 @@ class Car:
         for line in self.p.stdout:
             self.lines.append(line.decode("ascii", "replace").strip())
 
+    heard = 0  # the counter of the last frame of the car: each answer repeats it
+
     def say(self, decision, reason, still=0):
         self.qnx, self.reason, self.still, self.since = decision, reason, still, time.monotonic()
 
@@ -89,7 +91,7 @@ class Car:
                 continue
             if f[0] != 0x120:
                 continue
-            asks = f[4][5]
+            asks, self.heard = f[4][5], f[4][6]
             if asks == TAKE and (self.qnx != DRIVER or self.reason == NOBODY):
                 self.say(DRIVER, TOOK)
             elif asks == GIVE_BACK and not spent:
@@ -106,11 +108,8 @@ class Car:
             gone = time.monotonic() - self.since
             if self.qnx == TAKEOVER and gone >= 10:
                 self.say(DRIVER, NOBODY, MISSING)
-            data = [self.qnx, self.reason, counter]
-            if self.qnx == TAKEOVER:
-                data.append(max(1, min(10, 10 - int(gone))) | (0x80 if gone >= 4 else 0))
-            elif self.still:
-                data.append(self.still)
+            left = max(1, min(10, 10 - int(gone))) | (0x80 if gone >= 4 else 0)
+            data = [self.qnx, self.reason, counter, left if self.qnx == TAKEOVER else self.still, self.heard]
             counter = (counter + 1) % 256
             if self.talks:
                 try:
