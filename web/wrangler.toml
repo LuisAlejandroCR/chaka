@@ -8,4 +8,4 @@ compatibility_date = "2026-09-01"
 [[d1_databases]]
 binding = "LIVE"
 database_name = "chaka-live"
-database_id = "00000000-0000-0000-0000-000000000000"  # write here the one that "wrangler d1 create chaka-live" prints. It is not a secret
+database_id = "29f34fb1-6c45-4136-8f99-3e2c5dd16ace"  # the one that "wrangler d1 create chaka-live" printed. It is not a secret
