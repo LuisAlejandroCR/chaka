@@ -32,6 +32,7 @@ struct Stats {
   uint32_t decode_us = 0;   // decoding and painting
   uint32_t send_us = 0;     // waiting for the display bus, on top of decode_us
   uint32_t worst_us = 0;    // the slowest frame, both parts together
+  uint32_t gap_us = 0;      // the longest time from one drawn frame to the next: what the eye sees as a stop
 };
 
 bool begin();
@@ -47,6 +48,9 @@ void set_hold(bool on);     // whether the picture stands still while the speake
 void replay_intro();
 
 bool sending();  // a frame is on its way to the panel
+
+// The frame of the start animation on the screen, from 0, also before the first one. -1: it is over, or there are no clips.
+int intro_frame();
 
 Stats take_stats();
 
