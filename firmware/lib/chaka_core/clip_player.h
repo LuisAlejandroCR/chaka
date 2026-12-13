@@ -3,7 +3,7 @@
 // next frame where the running clip can be left without a jump. A change with no clip of its own goes through a short
 // blackout. Without a fresh decision the person drives: the screen says DRIVER and names the link that is missing.
 // The link icons keep one rule: steady is connected; blinking (CAN, QNX) or filling up (Wi-Fi) is waiting or down. The
-// intro plays without them.
+// intro plays with the name of the project alone: no icons and no state until its last frame.
 #pragma once
 
 #include <stdint.h>

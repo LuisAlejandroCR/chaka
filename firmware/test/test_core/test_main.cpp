@@ -591,10 +591,10 @@ static void test_intro_never_stops() {
     s = player.next(in);
     TEST_ASSERT_TRUE(s.clip == ClipId::Intro);
     TEST_ASSERT_EQUAL(i, s.frame);
-    TEST_ASSERT_EQUAL(i >= 92, s.word);  // DRIVER takes the place of the name
-    if (i >= 28) TEST_ASSERT_EQUAL(i < 40 ? Caption::WaitCan : i < 60 ? Caption::WaitWifi : Caption::WaitQnx, s.caption);
+    TEST_ASSERT_FALSE(s.word);  // only the name of the project
+    TEST_ASSERT_EQUAL(Caption::None, s.caption);
   }
-  s = player.next(in);  // it ends in DRIVER, with the same words and no blackout
+  s = player.next(in);  // it ends in DRIVER, without a blackout, and names what is missing
   TEST_ASSERT_TRUE(s.clip == ClipId::HomeLoop && s.frame == 0 && s.light == 255);
   TEST_ASSERT_TRUE(s.word);
   TEST_ASSERT_EQUAL(Caption::WaitQnx, s.caption);
@@ -629,7 +629,7 @@ static void test_a_fresh_decision_keeps_its_own_cause() {
   TEST_ASSERT_EQUAL(Caption::SensorsDisagree, in.caption);
 }
 
-static void test_intro_does_not_hide_a_decision() {
+static void test_the_words_wait_for_the_end_of_the_intro() {
   static TestPack t;
   ClipPack p;
   p.open(t.bytes, t.len);
@@ -637,8 +637,11 @@ static void test_intro_does_not_hide_a_decision() {
   ClipInput in = heard(Takeover::Driver, TakeoverReason::CarSilent);
   in.can_up = false;  // the car is silent, and QNX says so: the intro goes on
   Shot s;
-  for (int i = 0; i < 100; ++i) s = player.next(in);
-  TEST_ASSERT_EQUAL(99, s.frame);
+  for (int i = 0; i < p.count(ClipId::Intro); ++i) {
+    s = player.next(in);
+    TEST_ASSERT_TRUE(s.clip == ClipId::Intro && !s.word && s.caption == Caption::None);
+  }
+  s = player.next(in);
   TEST_ASSERT_TRUE(s.word);
   TEST_ASSERT_EQUAL(Caption::CarSilent, s.caption);
 }
@@ -923,7 +926,7 @@ int main(int, char**) {
   RUN_TEST(test_intro_never_stops);
   RUN_TEST(test_the_cause_names_the_missing_link);
   RUN_TEST(test_a_fresh_decision_keeps_its_own_cause);
-  RUN_TEST(test_intro_does_not_hide_a_decision);
+  RUN_TEST(test_the_words_wait_for_the_end_of_the_intro);
   RUN_TEST(test_clip_routes);
   RUN_TEST(test_auto_is_left_within_half_a_second);
   RUN_TEST(test_blackout_when_there_is_no_clip);

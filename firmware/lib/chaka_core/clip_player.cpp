@@ -8,8 +8,7 @@ namespace {
 constexpr uint8_t kFade[] = {0, 0, 0, 12, 38, 76, 128, 190};  // read backwards
 constexpr uint8_t kFadeSteps = sizeof(kFade);
 
-// Intro, in hundredths of a second: when the link it waits for is named, and when the name of the project comes and goes.
-constexpr uint16_t kWaitIn = 113;
+// Intro, in hundredths of a second: when the name of the project comes and goes.
 constexpr uint16_t kNameIn = 35, kNameFull = 55, kNameFade = 350, kNameOut = 380;
 
 ClipId loop_of(Scene s) {
@@ -36,8 +35,6 @@ bool bridge(Scene from, const ClipInput& to, ClipId& c) {
   if (from == Scene::Stop && to.scene == Scene::Home) return c = ClipId::StopToDriver, true;
   return false;
 }
-
-bool is_wait(Caption c) { return c == Caption::WaitCan || c == Caption::WaitWifi || c == Caption::WaitQnx; }
 
 }  // namespace
 
@@ -147,13 +144,7 @@ Shot ClipPlayer::next(const ClipInput& in) {
     return s;
   }
   const uint16_t t = static_cast<uint16_t>(100u * frame_ / pack_.fps());
-  if (t >= kNameOut) {  // the name left: who drives takes its place
-    s.word = true;
-    s.caption = in.caption;
-    return s;
-  }
-  if (t > kNameIn) s.wordmark = t < kNameFull ? 255 * (t - kNameIn) / (kNameFull - kNameIn) : t > kNameFade ? 255 * (kNameOut - t) / (kNameOut - kNameFade) : 255;
-  if (t >= kWaitIn && is_wait(in.caption)) s.caption = in.caption;
+  if (t > kNameIn && t < kNameOut) s.wordmark = t < kNameFull ? 255 * (t - kNameIn) / (kNameFull - kNameIn) : t > kNameFade ? 255 * (kNameOut - t) / (kNameOut - kNameFade) : 255;
   return s;
 }
 
