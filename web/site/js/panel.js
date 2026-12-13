@@ -31,12 +31,12 @@ function save(text, type, name) {
 }
 
 /** button opens and closes the drawer. @param jump goes to a step of the record; without it the steps are only text.
- *  @returns now(step, label, state) for the source and the readings, record(run) for the steps and the files, and mark(i) for
+ *  @returns now(step, label, state) for the source and the readings, record(run, jumps) for the steps and the files, and mark(i) for
  *  the step of now, which is the last one until somebody says another. In live, when what is true now is not the last step,
  *  as without a connection, no step is marked and the word goes above them. */
 export function createPanel(root, button, jump) {
   const $ = (name) => root.querySelector(`[data-part="${name}"]`);
-  let run, all = [], shown = null;
+  let run, all = [], shown = null, jumps = Boolean(jump);
 
   function write(name, value, unit) {
     $(name).textContent = value === null ? "no reading" : `${value} ${unit}`;
@@ -45,7 +45,7 @@ export function createPanel(root, button, jump) {
 
   function now(step, label, state) {
     const { laser, sound, word, cause, tone } = readState(step), last = all.length ? readState(all.at(-1).step) : {};
-    if (!jump) {
+    if (!jumps) {
       const past = last.word !== word || last.cause !== cause, marked = $("steps").querySelector("[aria-current]");
       $("verdict").hidden = !past;
       $("verdict").dataset.tone = tone;
@@ -66,19 +66,21 @@ export function createPanel(root, button, jump) {
   function row(step, place, at) {
     const s = readState(step);
     const inside = [make("span", { className: "number" }, `Step ${place + 1}`), make("b", {}, s.word), make("span", {}, PRESSES[step.press] ?? s.cause)];
-    const line = jump ? make("button", { type: "button" }, ...inside) : make("p", {}, ...inside);
+    const line = jumps ? make("button", { type: "button" }, ...inside) : make("p", {}, ...inside);
     line.dataset.tone = s.tone;
-    if (jump) line.addEventListener("click", () => jump(at));
+    if (jumps) line.addEventListener("click", () => jump(at));
     return make("li", {}, line);
   }
 
-  function record(next) {
+  function record(next, mayJump = Boolean(jump)) {
+    jumps = mayJump;
     [run, all, shown] = [next, allSteps(next), null];
     const { cases, date } = run, empty = cases.length === 0;
     $("date").textContent = date;
     $("date").hidden = date === "Simulated";  // the label says it
     $("csv").disabled = $("json").disabled = $("steps").hidden = empty;
     $("empty").hidden = !empty;
+    if (jumps) $("verdict").hidden = true;
     $("pilot").parentElement.hidden = all.every(({ step }) => pilot(step) === null);
     if (empty) $("steps").replaceChildren();
     else mark(all.length - 1);

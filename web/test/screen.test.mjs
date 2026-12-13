@@ -25,7 +25,7 @@ function walk(s, word, have = packs) {
 const clips = (states) => [...new Set(states.map((s) => s.clip))];
 
 test("every clip that ships is whole, WebP, and used; together they fit the budget", () => {
-  assert.deepEqual(readdirSync(DIR).sort(), NAMES.map((n) => `${n}.clip`).sort());
+  assert.deepEqual(readdirSync(DIR).sort(), [...new Set(NAMES)].map((n) => `${n}.clip`).sort());
   let total = 0;
   for (const [name, { buffer, fps, frames }] of Object.entries(packs)) {
     total += buffer.byteLength;
@@ -52,6 +52,7 @@ test("two words with a clip between them use it; the others go through black", (
   for (const from of WORDS) for (const to of WORDS) {
     if (from === to) continue;
     const way = walk(at(from), to), bridge = BRIDGES[from]?.[to];
+    if (LOOPS[from] === LOOPS[to]) { assert.ok(way.every((s) => s.clip === LOOPS[to] && !s.dark), "the same road goes on in another light"); continue; }
     assert.deepEqual(clips(way), bridge ? [bridge, LOOPS[to]] : [LOOPS[from], LOOPS[to]], `${from} > ${to}`);
     assert.equal(way.filter((s) => s.dark).length, bridge ? 0 : FADE.length, `${from} > ${to}`);
   }

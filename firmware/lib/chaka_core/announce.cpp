@@ -8,6 +8,7 @@ Announce announce_state(bool qnx_alive, bool qnx_ever, bool decision_fresh, Take
   if (!qnx_alive) return qnx_ever ? Announce::Lost : Announce::Unsure;
   if (!decision_fresh) return Announce::Unsure;
   if (d == Takeover::Auto) return Announce::Auto;
+  if (d == Takeover::TakeOver) return Announce::TakeOver;
   return d == Takeover::Stop ? Announce::Stop : Announce::Driver;
 }
 
@@ -18,6 +19,7 @@ const char* announce_name(Announce a) {
     case Announce::Auto: return "AUTO";
     case Announce::Stop: return "STOP";
     case Announce::Driver: return "DRIVER";
+    case Announce::TakeOver: return "TAKE OVER";
   }
   return "?";
 }

@@ -81,7 +81,9 @@ main { container: main / inline-size; margin-right: var(--side); }
 .card { display: flex; flex-direction: column; padding: 18px 20px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
 .word { color: var(--tone); font-weight: 800; font-size: clamp(2.8rem, 20cqi, 6.5rem); line-height: .95; letter-spacing: -.035em; }
 [data-tone="unsure"] .word { font-size: min((100cqi - 76px) / 4.3, 5.5rem); line-height: calc(.95 * clamp(2.8rem, 20cqi, 6.5rem)); }  /* as tall as the others */
+[data-tone="takeover"] .word { font-size: min((100cqi - 76px) / 5.6, 4.6rem); line-height: calc(.95 * clamp(2.8rem, 20cqi, 6.5rem)); white-space: nowrap; }
 .cause { font-size: 1.25rem; margin-top: 4px; }
+.more { color: var(--unsure); font-weight: 700; font-feature-settings: "tnum"; }
 .meters { order: 1; display: grid; gap: 12px; margin: 12px 0 4px; }
 .meter { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; }
 .meter dt { text-transform: uppercase; letter-spacing: .04em; color: var(--soft); }
@@ -129,8 +131,29 @@ main { container: main / inline-size; margin-right: var(--side); }
 .cases svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--mute); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .cases button[aria-pressed="true"] { border-color: var(--bright); background: var(--wash); color: var(--light); }
 .cases [aria-pressed="true"] svg { stroke: var(--tone); }
-@media (max-width: 300px) { .cases { grid-template-columns: 1fr; } .transport { gap: 6px; } .transport #play { padding: 0 8px; } }
+@media (max-width: 300px) { .cases { grid-template-columns: 1fr; } .transport { gap: 6px; } .transport #play { padding: 0 8px; } .transport #drive { padding: 0 10px; } .transport #drive span { display: none; } }
 .live .transport, .live .cases { display: none; }
+
+/* ---- somebody drives: the control in the place of the steps. Its look is remote.css; here only its room ---- */
+.transport #drive { font-weight: 700; border-color: var(--driver); white-space: nowrap; }
+.transport #drive:hover { background: var(--wash); }
+.transport #drive svg { stroke-width: 1.75; }
+.driving :is(.segments, .transport, #cases, .press, .hint) { display: none; }
+.wheel { position: relative; overflow: hidden; }
+@container main (max-width: 659px) {
+  .driving { gap: 8px; }
+  .driving .scene { height: min(66vw, 30svh, 100svh - 475px); }
+  .driving .badge { position: absolute; z-index: 1; justify-self: end; margin: 8px -8px 0 0; padding: 3px 10px; font-size: .75rem; }
+  .driving .now { min-height: 0; text-align: center; }
+  .driving .what { font-size: 1rem; color: var(--ink); }
+  .wheel { order: 3; height: clamp(212px, 70svh - 252px, 330px); margin: 0 -16px; }
+  .breaks { order: 3; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .breaks button { flex-direction: column; justify-content: center; gap: 4px; min-height: 60px; padding: 4px 2px; text-align: center; font-size: .75rem; }
+}
+#leave { color: var(--light); border-color: var(--dim); font-weight: 700; }
+#leave svg { stroke: currentColor; }
+.breaks [aria-pressed="true"] { border-color: var(--unsure); }
+.breaks [aria-pressed="true"] svg { stroke: var(--unsure); }
 
 /* ---- the record: a sheet at the bottom of a phone, and a drawer at the right from 760 px ---- */
 .drawer { position: fixed; z-index: 3; inset: auto 0 0; display: flex; flex-direction: column; height: clamp(330px, 58svh, 520px); border-top: 1px solid var(--edge); border-radius: 18px 18px 0 0; background: var(--drawer); }
@@ -193,7 +216,9 @@ main { container: main / inline-size; margin-right: var(--side); }
   .card { position: absolute; left: 62.5%; right: 2.6%; bottom: 8%; padding: calc(1.5 * var(--u)) calc(1.6 * var(--u)) calc(1 * var(--u)); border-radius: calc(1.3 * var(--u)); background: color-mix(in srgb, var(--panel) 92%, transparent); }
   .word { font-size: calc(8.7 * var(--u)); line-height: .9; }
   [data-tone="unsure"] .word { font-size: calc(7.5 * var(--u)); line-height: calc(7.83 * var(--u)); }
+  [data-tone="takeover"] .word { font-size: calc(5.6 * var(--u)); line-height: calc(5.8 * var(--u)); }  /* lower, for the line that its seconds take */
   .cause { font-size: max(1rem, 1.75 * var(--u)); margin-top: .25em; }
+  .more { font-size: max(.875rem, 1.3 * var(--u)); }
   .meters { order: 0; gap: calc(.9 * var(--u)); margin: calc(1.2 * var(--u)) 0 calc(1.3 * var(--u)); }
   .meter dt, .meter dd { font-size: max(.875rem, 1.2 * var(--u)); line-height: 1.2; }
   .meter .bar { height: max(8px, .95 * var(--u)); }
@@ -210,6 +235,11 @@ main { container: main / inline-size; margin-right: var(--side); }
   .transport #play { min-width: 138px; }
   .cases { grid-area: 3 / 2 / auto / 4; display: flex; flex-wrap: wrap; }
   .nojs { grid-area: 3 / 2 / auto / 4; }
+  .wheel { grid-area: 2 / 1 / auto / -1; width: min(100%, 1180px); height: clamp(240px, 34svh, 340px); margin: 0 auto; border-radius: 18px; }
+  .breaks { grid-area: 3 / 1 / auto / -1; justify-content: center; padding: 0 16px; }
+  .show.driving { grid-template-rows: minmax(240px, 1fr) auto auto; }
+  .driving .meters { margin-bottom: calc(.4 * var(--u)); }
+  .driving .now { display: none; }
 
   /* With the record beside it, the drawer has the readings: on the picture only the button stays, and only when it is wanted. */
   .recording .card { bottom: 34%; padding: 0; border: 0; background: none; }
@@ -217,13 +247,10 @@ main { container: main / inline-size; margin-right: var(--side); }
   .recording :is(.chain, .break) { right: auto; left: 34.6%; }
   .recording .hint { padding: .1em .7em; border-radius: 10px; background: color-mix(in srgb, var(--night) 70%, transparent); min-height: 0; }
 }
-@container main (min-width: 660px) and (max-width: 1100px) {
-  .cases { gap: 6px; }
-  .cases button { gap: 8px; padding: 0 10px; font-size: .9375rem; }
-  .cases svg { width: 22px; height: 22px; }
-}
-@container main (min-width: 660px) and (max-width: 960px) {
-  .cases button { gap: 6px; padding: 0 8px; font-size: .875rem; }
+/* Where the eight do not fit in a line with their names beside, the names go under. */
+@container main (min-width: 660px) and (max-width: 1400px) {
+  .cases { flex-wrap: nowrap; gap: 6px; }
+  .cases button { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 3px; min-height: 60px; padding: 4px 3px; text-align: center; font-size: .8125rem; line-height: 1.15; }
   .cases svg { width: 20px; height: 20px; }
 }
 
@@ -234,11 +261,27 @@ main { container: main / inline-size; margin-right: var(--side); }
   body:not(.recording) .break { bottom: 3.5%; right: 38.5%; }
 }
 
+/* A phone on its side, or a low window: the control from thumb to thumb, and over it the car and the buttons. */
+@media (max-height: 680px) and (min-width: 660px) {
+  body:has(.driving) .top { display: none; }
+  .show.driving { grid-template: minmax(0, 37svh) minmax(0, 1fr) / 1fr 1fr; gap: 0 8px; min-height: 0; height: 100svh; padding: 0; }
+  .driving .hall { grid-area: 1 / 1; }
+  .driving .stage { width: 100%; height: 100%; aspect-ratio: auto; }
+  .driving .frame { left: -6%; right: auto; inset: auto auto 0 -6%; width: 150%; aspect-ratio: 16/9; transform: translateY(17%); }
+  .driving .badge { right: auto; left: 8px; top: 6px; padding: 2px 10px; font-size: .75rem; }
+  .driving :is(.card, .chain, .break) { display: none; }
+  .wheel { grid-area: 2 / 1 / auto / -1; width: 100%; height: 100%; }
+  .breaks { grid-area: 1 / 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; align-content: center; padding: 0 8px 0 0; }
+  .breaks button { flex-direction: column; justify-content: center; gap: 2px; min-height: 60px; padding: 2px; text-align: center; font-size: .75rem; }
+}
+
 /* Movement only when the state changes, and none for who asked for none. */
 @media (prefers-reduced-motion: no-preference) {
   .light { transition: opacity .35s ease-out; }
   .bar i { transition: width .35s ease-out; }
   .word, .press { transition: color .2s, background-color .2s; }
+  .raised .word { animation: insist .5s steps(2, jump-none) infinite alternate; }
+  @keyframes insist { to { opacity: .55; } }
 }
 @media (forced-colors: active) {
   .bar i { background: Highlight; forced-color-adjust: none; }

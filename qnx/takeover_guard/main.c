@@ -1,8 +1,8 @@
-// main.c: the takeover guard, a QNX 8.0 process that decides who drives: AUTO, STOP or DRIVER.
+// main.c: the takeover guard, a QNX 8.0 process that decides who drives: AUTO, STOP, TAKEOVER or DRIVER.
 // It is an ordinary client of the bridge (../bridge): it reads and writes text lines on /dev/chaka/can and knows
 // nothing about UDP or the ESP32. It publishes the decision on the bus and on /dev/chaka/decision.
 // One thread and one channel: two one-shot timer pulses own "the car went silent" and "the autopilot went silent",
-// a periodic pulse paces what is sent, select_attach() delivers the bridge and resmgr_attach() serves the path.
+// a periodic pulse paces what is sent and ends a warning nobody answers, select_attach() delivers the bridge and resmgr_attach() serves the path.
 // The rule itself is in takeover_policy.c. If this process dies, the box stops hearing decisions: UNSURE.
 #include <errno.h>
 #include <fcntl.h>
@@ -32,7 +32,7 @@ struct decision_ocb;
 struct decision_ocb {
     iofunc_ocb_t hdr;          // must stay first
     size_t len;
-    char text[256];
+    char text[320];
 };
 
 static struct {
@@ -77,8 +77,10 @@ static void send_decision(void) {
 // Asks the policy again; a changed answer goes out at once instead of waiting for the next tick.
 static void refresh_verdict(uint64_t now) {
     const takeover_verdict_t v = takeover_decide(&app.policy, now);
-    if (v.decision == app.verdict.decision && v.reason == app.verdict.reason) return;
-    app.verdict = v;
+    const bool same = v.decision == app.verdict.decision && v.reason == app.verdict.reason &&
+                      v.still_wrong == app.verdict.still_wrong && v.raised == app.verdict.raised;
+    app.verdict = v;  // also when only the seconds left changed: those wait for the next tick
+    if (same) return;
     printf("takeover_guard: %s (%s)\n", takeover_decision_name(v.decision), takeover_reason_name(v.reason));
     send_decision();
 }
@@ -160,13 +162,18 @@ static struct decision_ocb *ocb_calloc(resmgr_context_t *ctp, iofunc_attr_t *att
     char laser[16] = "missing", ultrasonic[16] = "missing";
     if (p->last_car.laser_valid) snprintf(laser, sizeof laser, "%u mm", p->last_car.laser_mm);
     if (p->last_car.ultrasonic_valid) snprintf(ultrasonic, sizeof ultrasonic, "%u mm", p->last_car.ultrasonic_mm);
+    char warning[40] = "none";
+    if (app.verdict.decision == TAKEOVER_WARNING)
+        snprintf(warning, sizeof warning, "%u s left%s", app.verdict.seconds_left, app.verdict.raised ? ", raised" : "");
     const int n = snprintf(ocb->text, sizeof ocb->text,
                            "decision: %s\nreason: %s\ncar: %s, laser %s, ultrasonic %s\n"
-                           "autopilot: %s, confidence %u %%\ndriver: %s\nbridge: %s\n",
+                           "autopilot: %s, confidence %u %%\ndriver: %s\nbridge: %s\n"
+                           "warning: %s\nstill wrong: %s\n",
                            takeover_decision_name(app.verdict.decision), takeover_reason_name(app.verdict.reason),
                            p->car.fresh ? "fresh" : "silent", laser, ultrasonic, p->pilot.fresh ? "fresh" : "silent",
                            p->last_pilot.confidence_pct, p->driver_has_control ? "has control" : "watching",
-                           app.bridge == -1 ? "missing" : "open");
+                           app.bridge == -1 ? "missing" : "open", warning,
+                           takeover_reason_name(app.verdict.still_wrong));
     ocb->len = n < 0 ? 0 : (size_t)n < sizeof ocb->text ? (size_t)n : sizeof ocb->text - 1;
     return ocb;
 }

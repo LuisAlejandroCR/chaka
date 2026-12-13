@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { FAULT, NO_ANSWER, allSteps, buttonAt, readState, recordLine } from "../site/js/state.js";
+import { FAULT, NO_ANSWER, WARNING, allSteps, buttonAt, readState, recordLine } from "../site/js/state.js";
 
 const read = (path) => readFileSync(new URL(`../site/${path}`, import.meta.url), "utf8");
 const text = read("data/run.json"), run = JSON.parse(text), realText = read("data/real-run.json"), real = JSON.parse(realText);
@@ -96,12 +96,29 @@ test("the picture has a place for everything that a line can name, and nothing s
   }
 });
 
+test("a warning has its own word, its cause, its seconds and whether it insists; how it ended and what is still wrong come after it", () => {
+  const warned = { ...ok, decision: "TAKEOVER", reason: "sensor missing", left: 6, raised: true, laser: null };
+  const s = readState(warned);
+  assert.deepEqual([s.word, s.tone, s.cause, s.left, s.raised, s.fault, s.drives], [WARNING.word, WARNING.tone, "A sensor is missing", 6, true, true, true]);
+  assert.notEqual(WARNING.word, NO_ANSWER.word);
+  assert.equal(recordLine(warned), "QNX 8.0 \u00b7 TAKEOVER \u00b7 sensor missing \u00b7 missing / 900 mm \u00b7 6 s left");
+  const nobody = { ...ok, decision: "DRIVER", reason: "nobody took over", still: "sensor missing", laser: null }, n = readState(nobody);
+  assert.deepEqual([n.word, n.cause, n.still, n.fault, n.left, n.drives], ["DRIVER", "Nobody took over", "A sensor is missing", true, null, false]);
+  assert.equal(recordLine(nobody), "QNX 8.0 \u00b7 DRIVER \u00b7 nobody took over \u00b7 still sensor missing \u00b7 missing / 900 mm");
+  assert.equal(readState({ ...ok, decision: "DRIVER", reason: "driver took over", still: "sensor missing" }).fault, true, "the button gives nothing back yet");
+  const { left, raised } = readState({ ...ok, decision: "TAKEOVER", reason: "low confidence" });
+  assert.deepEqual([left, raised], [null, false], "a server that says no seconds");
+});
+
 test("the car drives in AUTO, and with a person only when the line says that it moves; in everything else it stands still", () => {
   const person = { ...ok, decision: "DRIVER", reason: "driver took over" };
   for (const [line, want] of [[ok, true], [person, false], [{ ...person, moving: true }, true], [{ ...ok, lost: ["wifi"] }, false], [{ ...ok, decision: "STOP", moving: true }, false],
-    [{ ...person, reason: "sensors disagree", moving: true }, false], [{ ...person, moving: true, lost: ["qnx"] }, false], [{ decision: null, waiting: true, moving: true }, false], [{}, false]])
+    [{ ...person, reason: "sensors disagree" }, false], [{ ...person, lost: ["qnx"] }, false], [{ decision: null, waiting: true }, false], [{}, false],
+    // As manual_drive.h: by hand it moves with any fault and with no QNX at all, but never towards an obstacle. And in a warning the autopilot goes on.
+    [{ ...person, reason: "sensors disagree", moving: true }, true], [{ ...person, moving: true, lost: ["qnx"] }, true], [{ ...person, moving: true, blocked: true }, false],
+    [{ ...ok, decision: "TAKEOVER", reason: "sensor missing", left: 10 }, true], [{ ...ok, decision: "TAKEOVER", reason: "sensor missing", left: 10, lost: ["wifi"] }, false]])
     assert.equal(readState(line).drives, want, JSON.stringify(line));
-  for (const { decision, ...line } of [...run.cases, ...real.cases].flatMap((c) => c.steps)) assert.equal(readState({ decision, ...line }).drives, decision === "AUTO", line.what);
+  for (const { decision, ...line } of [...run.cases, ...real.cases].flatMap((c) => c.steps)) assert.equal(readState({ decision, ...line }).drives, decision === "AUTO" || decision === "TAKEOVER", line.what);
 });
 
 test("both pages open on the first frame of the film, and say that it is an illustration", () => {
@@ -131,7 +148,7 @@ test("the button is ready only where the record has a press", () => {
 
 test("nothing published carries a time", () => {
   for (const s of [...run.cases, ...real.cases].flatMap((c) => c.steps))
-    assert.deepEqual(Object.keys(s).filter((k) => !["what", "press", "scene", "decision", "reason", "laser", "sound", "confidence", "lost"].includes(k)), []);
+    assert.deepEqual(Object.keys(s).filter((k) => !["what", "press", "scene", "decision", "reason", "laser", "sound", "confidence", "lost", "left", "raised", "still"].includes(k)), []);  // left is a number of the rule, not a measure
   const files = ["index.html", "viewer.html", "404.html", "js/state.js", "js/scene.js", "js/film.js", "js/viewer.js", "js/landing.js", "js/player.js", "js/panel.js", "data/hardware.json"];
   for (const page of [text, realText, ...files.map(read)]) assert.doesNotMatch(page, /\d\s*(ms|milliseconds?|seconds?|s)\b|\d\d:\d\d|latency/i);
 });
@@ -141,7 +158,7 @@ test("the real run says what was real and what was typed, has its date once, and
   assert.ok(real.cases.some((c) => c.steps.some((s) => s.press)) && real.about.includes("the distances, the presses of the button and the faults were typed"));
   assert.match(viewer, /The car is off right now\.<\/b> This is its last recorded run\./);  // and the label beside it, real.source, says what was typed
   assert.equal(realText.split(real.date).length, 2);
-  assert.deepEqual([real.stop_mm, real.range_mm, real.cases.map((c) => c.id)], [run.stop_mm, run.range_mm, run.cases.map((c) => c.id)]);
+  assert.deepEqual([real.stop_mm, real.range_mm, real.cases.map((c) => c.id)], [run.stop_mm, run.range_mm, run.cases.map((c) => c.id).filter((id) => !["laser", "nobody"].includes(id))], "it was recorded before those two");
   const policy = readFileSync(new URL("../../qnx/takeover_guard/takeover_policy.c", import.meta.url), "utf8");
   for (const s of real.cases.flatMap((c) => c.steps)) {
     if (s.decision === null) { assert.equal(s.reason, null); continue; }
