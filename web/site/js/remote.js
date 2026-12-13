@@ -198,7 +198,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     if (nobody()) return "Nobody took over · touch any control";
     const start = parked() && !v.moving, wrong = v.stillWrong || (v.why === "driver took over" ? "" : v.why);
     if (wrong) return cap(wrong) + " · " + (start ? (holding() ? "choose a gear" : "hold brake and move to D") : "you can drive");
-    if (start ? !holding() : !mirror && stands(STANDS_MS) && !braking()) return "Tap the brake to hold the car";
+    if (start ? !holding() : !mirror && stands(STANDS_MS) && !braking() && !pressed()) return "Tap the brake to hold the car";
     return start ? "Choose a gear" : v.gear === "R" ? "Reverse manual control" : "Manual control";
   }
 
@@ -321,7 +321,8 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
   let told = JSON.stringify(hands()), wasBraked = "";
   function tell() {
     hand.hold = holds();
-    if (wasBraked !== `${hand.brake} ${hand.hold}`) { wasBraked = `${hand.brake} ${hand.hold}`; draw(); } else drawHands();
+    const said = `${hand.brake} ${hand.hold} ${hand.throttle > 0}`;  // what the words above depend on
+    if (wasBraked !== said) { wasBraked = said; draw(); } else drawHands();
     const now = JSON.stringify(hands());
     if (now !== told) { told = now; onHands(hands()); }
   }
