@@ -38,6 +38,8 @@ typedef struct {
     bool laser_valid, ultrasonic_valid;
     driver_request_t driver;
     uint8_t counter;
+    bool obstacle_cut;  // it cut its wheels for an obstacle that may not be in these distances any more
+    bool asks_by_itself;  // its TAKE is not a press, the car lost the decisions: it takes the car and answers no warning
 } car_status_t;
 
 typedef struct {
@@ -51,6 +53,7 @@ typedef struct {
     takeover_reason_t still_wrong;  // DRIVER after a warning: the fault that is still there, so the button does nothing
     uint8_t seconds_left;           // TAKEOVER: rounded up, so never 0
     bool raised;                    // TAKEOVER: nobody answered for TAKEOVER_RAISE_MS
+    uint8_t heard;                  // the counter of the last car frame that counted for this answer
 } takeover_verdict_t;
 
 // A periodic sender: alive until its deadline expires. Zeroed means never heard, which is silent.

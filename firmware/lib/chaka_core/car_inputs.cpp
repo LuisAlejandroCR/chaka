@@ -34,6 +34,12 @@ Distance ultrasonic_distance(bool started, bool ended, uint32_t pulse_us) {
   return seen(pulse_us * 343 / 2000);  // 343 m/s, there and back
 }
 
+Distance still_valid(const Distance& d, uint32_t at_ms, uint32_t now_ms) {
+  // Signed: the sensors are read in a task of their own, which may have stored this one a moment after now_ms was taken.
+  const int32_t age = static_cast<int32_t>(now_ms - at_ms);
+  return age < static_cast<int32_t>(kReadingMaxAgeMs) ? d : Distance{};
+}
+
 Distance typed_distance(int mm) { return mm < 0 ? Distance{} : seen(static_cast<uint32_t>(mm)); }
 
 const char* source_name(Source s) {
@@ -62,24 +68,25 @@ uint8_t car_flags(const Distance& laser, const Distance& ultrasonic, Source s) {
 DriverRequest DriverRequests::press(bool driver_has_it, bool qnx_can_obey, uint32_t now_ms) {
   const bool undo = can_undo_ && now_ms - since_ < kUndoMs;
   asked_ = driver_has_it && !undo ? DriverRequest::GiveBack : DriverRequest::Take;
+  by_itself_ = false;
   can_undo_ = asked_ == DriverRequest::GiveBack && qnx_can_obey;
   since_ = now_ms;
   return asked_;
 }
 
 bool DriverRequests::take(uint32_t now_ms) {
-  if (asked_ == DriverRequest::Take) return false;
+  if (asked_ == DriverRequest::Take && !by_itself_) return false;
   asked_ = DriverRequest::Take;
-  can_undo_ = false;
+  by_itself_ = can_undo_ = false;
   since_ = now_ms;
   return true;
 }
 
 DriverRequest DriverRequests::now(bool qnx_says_driver, bool decisions_lost, uint32_t now_ms) {
-  if (decisions_lost) asked_ = DriverRequest::Take;
+  if (decisions_lost && asked_ != DriverRequest::Take) asked_ = DriverRequest::Take, by_itself_ = true;
   const uint32_t asked_ms = now_ms - since_;
   const bool done = asked_ == DriverRequest::Take ? qnx_says_driver && asked_ms >= kUndoMs : asked_ms >= kGiveBackMs;
-  if (done) asked_ = DriverRequest::None;
+  if (done) asked_ = DriverRequest::None, by_itself_ = false;
   return asked_;
 }
 

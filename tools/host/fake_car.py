@@ -31,7 +31,7 @@ HELLO, CAN_RX, CAN_TX, STATUS = 1, 2, 3, 4
 ID_CAR, ID_PILOT, ID_DECISION = 0x120, 0x121, 0x230
 BOX = {0: "DRIVER", 1: "AUTO", 2: "STOP", 3: "TAKEOVER"}
 FAULTS = range(2, 7)  # of REASONS: the causes of a warning, and what may still be wrong after it
-RAISED = 0x80
+RAISED, ASKS_BY_ITSELF = 0x80, 0x10  # bits of the decision and of CarStatus
 REASONS = {1: "driver took over", 2: "car silent", 3: "sensor missing", 4: "sensors disagree", 5: "pilot silent",
            6: "low confidence", 7: "obstacle ahead", 8: "path clear", 9: "nobody took over"}
 DRIVER = {"none": 0, "take": 1, "give": 2, "hold": 2}
@@ -49,30 +49,32 @@ class Car:
         self.heard_at = None  # the last decision that reached the car
         self.car_counter = self.pilot_counter = 0
         self.press_left = 0  # frames of CarStatus that still carry the press
+        self.by_itself = False  # it asks for the driver because it lost the decisions, not for a press
 
     def hears(self, decision, now):
         self.heard_at = now
         if decision == "DRIVER" and self.driver == DRIVER["take"]:
-            self.driver = DRIVER["none"]
+            self.driver, self.by_itself = DRIVER["none"], False
 
     @staticmethod
     def understands(data):
-        """As unpack() in firmware/lib/chaka_core/takeover_frames.cpp: a fourth byte only where it says something."""
-        if len(data) not in (3, 4) or data[0] not in BOX or data[1] not in REASONS:
+        """As unpack() in firmware/lib/chaka_core/takeover_frames.cpp: the fourth byte is 0 where it says nothing."""
+        if len(data) != 5 or data[0] not in BOX or data[1] not in REASONS:
             return False
         if BOX[data[0]] == "TAKEOVER":
-            return len(data) == 4 and data[1] in FAULTS and data[3] & ~RAISED != 0
-        return len(data) == 3 or BOX[data[0]] == "DRIVER" and data[3] in FAULTS
+            return data[1] in FAULTS and data[3] & ~RAISED != 0
+        return data[3] == 0 or BOX[data[0]] == "DRIVER" and data[3] in FAULTS
 
     def car_status(self, now):
         if self.heard_at is not None and now - self.heard_at >= CAR_WINDOW:  # it asks for the driver by itself
+            self.by_itself = self.by_itself or self.driver != DRIVER["take"]
             self.driver, self.press_left = DRIVER["take"], 0
         self.car_counter = (self.car_counter + 1) & 0xFF
         if self.press_left:
             self.press_left -= 1
             if not self.press_left:
                 self.driver = DRIVER["none"]
-        flags = (1 if self.laser is not None else 0) | (2 if self.ultra is not None else 0)
+        flags = (1 if self.laser is not None else 0) | (2 if self.ultra is not None else 0) | (ASKS_BY_ITSELF if self.by_itself else 0)
         return struct.pack("<HHBBB", self.laser or 0, self.ultra or 0, flags, self.driver, self.car_counter)
 
     def pilot_status(self):
@@ -88,7 +90,7 @@ class Car:
         elif word in ("pilot", "car", "gateway", "qnx") and arg in ("on", "off"):
             setattr(self, word, arg == "on")
         elif word == "driver" and arg in DRIVER:
-            self.driver = DRIVER[arg]
+            self.driver, self.by_itself = DRIVER[arg], False
             self.press_left = GIVE_BACK_FRAMES + 1 if arg == "give" else 0
         else:
             return False
