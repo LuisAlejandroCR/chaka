@@ -1,5 +1,5 @@
 // quad.js: puts a flat rectangle on four corners of the picture, in perspective, as the text of a CSS matrix3d().
-// The screen of the car and the road use it. Pure: no page. The corners go top left, top right, bottom right, bottom left.
+// The screen of the car uses it. Pure: no page. The corners go top left, top right, bottom right, bottom left.
 
 /** @returns {number[]} the nine numbers of the homography (by rows) from a w x h rectangle to the four corners. */
 export function homography(w, h, [[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) {
