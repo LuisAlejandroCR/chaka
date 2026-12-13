@@ -1135,6 +1135,7 @@ def share(browser, name, shots):
     key.up("ArrowUp")
     key.press("Enter")
     c(js("log.presses === 0") and page.locator("#play .rc-cause").text_content() == "Brake first", "site: Enter presses it, and without the brake it only says so")
+    page.wait_for_timeout(400)  # HOLD comes only after HOLD_MS standing still, and the throttle was let go just now
     key.press(" ")
     key.press("Enter")
     c(js("log.presses === 1 && log.hands.hold"), "site: with HOLD it asks, and HOLD stays until the state is AUTO")
@@ -1151,10 +1152,13 @@ def share(browser, name, shots):
         mouse.click(*at("#mirror " + where))
     reached = []
     page.locator("#before").focus()
-    for _ in range(30):
+    for _ in range(30):  # the whole page, and no further: leaving the window lets go of everything, HOLD too
         key.press("Tab")
         reached.append(js("Boolean(document.activeElement.closest('#mirror'))"))
-    c(js("JSON.stringify(log)") == told and not any(reached), "site: nobody can touch the mirror, with the mouse or with the keyboard")
+        if js("document.activeElement.id === 'after'"):
+            break
+    walked = js("document.activeElement.id === 'after'")
+    c(js("JSON.stringify(log)") == told and walked and not any(reached), "site: nobody can touch the mirror, with the mouse or with the keyboard")
 
     x, y = at("#small .rc-wheel", 0.5, 0.15)
     mouse.move(x, y)
