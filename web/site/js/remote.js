@@ -29,7 +29,9 @@
 // other one shifts, and the throttle lets it go. It is only here: what goes out is "brake". And the wheel stays where it is left
 // while the car stands still, and goes back to the centre when it moves and no finger holds it.
 // The photos of the pieces (assets/remote, made by tools/remote/cut_pieces.py) take the place of the drawings as they arrive.
-// remote.letGo() releases everything, and remote.destroy() takes it away. { mirror: true } only shows: nobody can touch it.
+// A thumb on the brake is followed also while the link is not "connected", and it brakes as soon as it is: the person is already
+// pressing it. Nothing else is: the throttle, the wheel and the lever have to be touched again.
+// remote.letGo() releases everything but that thumb, and remote.destroy() takes it all away. { mirror: true } only shows: nobody can touch it.
 // Keys: arrows for throttle and wheel (with Shift, to the end), down or space for the brake, 1 2 3 or - + for the speed and
 // P R N D for the lever. They work while it has the focus, or wherever { keys: document } says.
 const GEARS = "PRND", LEVELS = 3;
@@ -149,6 +151,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
   const gears = [...root.querySelectorAll(".rc-gear")], letters = [...root.querySelectorAll(".rc-knob text")];
 
   // What the person does right now. shut: that thumb was on the throttle in STOP, and moves nothing until it touches again.
+  let onBrake = false;  // a finger is on the brake, also while no car hears it. hand.brake is what is told
   const hand = { throttle: 0, degrees: 0, brake: false, hold: false, wheel: false, gas: false, shut: false, other: 0, level: 1 };
   let v = {}, scale = 1;
   let stoodAt = 0;                     // standing still since then
@@ -185,7 +188,8 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     if (v.link === "offline") return "Looking for the car";
     if (v.link === "watching") return "Another phone is driving";
     if (v.giving) return "In D · now the autopilot gets the car";
-    if (hintUntil > performance.now()) return hand.brake || hand.hold ? "Stand still to move the lever" : "Hold the brake to move the lever";
+    if (hintUntil > performance.now())
+      return !(hand.brake || hand.hold) ? "Hold the brake to move the lever" : hand.throttle ? "Release the throttle to move the lever" : "Stand still to move the lever";
     if (v.state === "AUTO") return "Touch any control to take over";
     if (v.state === "TAKEOVER") return "Take the wheel" + (v.why ? " · " + v.why : "");
     if (v.state === "STOP") return cap(v.why || "obstacle ahead") + (v.gear === "D" ? " · brake, then R" : "");
@@ -296,7 +300,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     if (v.gear !== before && v.gear === "P" && asked !== "P") hand.hold = false;  // nobody asked: the car lost this phone for a moment
     if (asked === v.gear) asked = null;
     if (!paddles()) hand.level = 1;
-    if (!drives()) letGo();
+    if (!drives()) letGo(); else if (onBrake) hand.brake = true;
     if (handed()) { staysUntil = 0; if (!hand.wheel) centre(); }
     barred = v.gear === "D" && !v.moving && !handed() && v.link !== "offline" && (locked() || (barred && (braked() || holding())));
     if (locked() || (gave && !v.giving)) shut();  // after an obstacle the throttle has to be touched again: a thumb that stayed there moves nothing
@@ -345,7 +349,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
   // Each control follows the finger that touched it first, and only that one. A finger can leave with no event, so it counts
   // only while the browser still has it, and while the list of touches that comes with any other one has it too.
   const followed = new Set();
-  function follow(node, down, moveTo, up, rests = Infinity) {
+  function follow(node, down, moveTo, up, rests = Infinity, hears = drives) {
     let finger = null, byTouch = false, place = null, sign = 0, looking = 0;
     const end = (e) => {
       if (finger === null || (e && e.pointerId !== finger)) return;
@@ -359,7 +363,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
       if (touches.some((t) => node.contains(t.target))) sign = performance.now(); else end();
     });
     node.addEventListener("pointerdown", (e) => {
-      if (finger !== null || e.button > 0 || !drives()) return;
+      if (finger !== null || e.button > 0 || !hears()) return;
       place = node.getBoundingClientRect();  // once: nothing here moves while a finger is on it
       try { node.setPointerCapture(e.pointerId); } catch { return; }  // it left already
       down(e, place);
@@ -388,8 +392,9 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     if (wanted !== sliding) { sliding = wanted; draw(); }
   };
   const ends = {
-    wheel: () => {}, gas: () => {}, brake: () => {}, lever: () => {},
+    wheel: () => {}, gas: () => {}, lever: () => {},
   };
+  let offBrake = () => {};
   function ask(gear) {
     if (!drives() || gear === v.gear || handed()) return;
     asked = gear;
@@ -432,13 +437,14 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
   const release = {
     wheel() { hand.wheel = false; turning = null; rest(); tell(); },
     gas() { hand.gas = hand.shut = false; hand.throttle = 0; tell(); },
-    brake() { hand.brake = false; tell(); if (stoodAt) stay(STAYS_MS); draw(); },
+    brake() { hand.brake = onBrake && drives(); tell(); if (stoodAt) stay(STAYS_MS); draw(); },
   };
   const held = new Map();  // keys that are down, and what each one releases
   function keysUp() { for (const up of new Set(held.values())) up(); held.clear(); }
   function letGo() {
     for (const end of Object.values(ends)) end();
     keysUp();
+    hand.brake = onBrake && drives();
     hand.hold = false;
     centre();
     tell();
@@ -488,7 +494,8 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
       });
     });
     const pedal = follow(el["accel-well"], (e) => { hand.gas = true; hand.shut = locked() || v.giving; gas(e); }, gas, release.gas, RESTS_MS);
-    const brake = follow(el.brake, () => { hand.brake = true; tell(); draw(); }, () => {}, release.brake);
+    offBrake = follow(el.brake, () => { onBrake = true; hand.brake = drives(); tell(); draw(); }, () => {}, () => { onBrake = false; release.brake(); },
+      Infinity, () => true);
     const stick = follow(el.shifter, (e, b) => {
       grip = { column: Boolean(e.target.closest(".rc-slots")), y: e.clientY, from: GEARS.indexOf(v.gear) };
       touch(1);
@@ -500,7 +507,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
       if (e && e.type === "pointerup") ask(wanted);  // the car is asked when the finger leaves
       draw();
     });
-    Object.assign(ends, { wheel, minus: shift[0], plus: shift[1], gas: () => { pedal(); if (held.has("ArrowUp")) { held.delete("ArrowUp"); release.gas(); } }, brake, lever: stick });
+    Object.assign(ends, { wheel, minus: shift[0], plus: shift[1], gas: () => { pedal(); if (held.has("ArrowUp")) { held.delete("ArrowUp"); release.gas(); } }, lever: stick });
 
     follow(el.pill, showLever, () => {}, () => {});
     follow(el.give, () => { el.give.classList.add("is-hit"); }, () => {}, (e, b) => {
@@ -533,7 +540,8 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     on(listens, "keydown", (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || !drives()) return;
       const ours = e.key.startsWith("Arrow") || e.key === " ";  // space is the brake, also with the focus on a button
-      if (e.repeat ? ours : press(e)) e.preventDefault();
+      const again = (e.key === " " || e.key === "ArrowDown") && !held.has(e.key);  // the brake was let go, and the key is still down
+      if (e.repeat && !again ? ours : press(e)) e.preventDefault();
     });
     on(listens, "keyup", (e) => {
       const up = held.get(e.key);
@@ -587,6 +595,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     letGo,
     get hands() { return hands(); },
     destroy() {
+      offBrake();
       letGo();
       off.abort();
       sizes.disconnect();
