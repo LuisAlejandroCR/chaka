@@ -402,9 +402,9 @@ void setup() {
   speaker::pins_low();  // first, before the display starts its SPI traffic
   Serial.setTxBufferSize(1024);  // a status line must not stop loop() while it leaves at 115200 baud
   Serial.begin(115200);
+  if (!screen_task::begin()) Serial.println("screen: task FAILED");  // soon: its light is always on, so until then it is white
   delay(300);
   Serial.printf("{\"t\":\"hello\",\"fw\":\"%s\"}\n", kFirmware);
-  if (!screen_task::begin()) Serial.println("screen: task FAILED");
   pinMode(pins::BOX_BUTTON, INPUT_PULLUP);
   if (!speaker::begin()) Serial.println("speaker: task FAILED");
   canbus::begin(canbus::kMode, pins::CAN_TX, pins::CAN_RX, pins::CAN_BITRATE);
