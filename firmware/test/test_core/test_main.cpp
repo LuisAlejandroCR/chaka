@@ -293,19 +293,19 @@ static void test_sources() {
 static void test_one_press_is_always_enough() {
   DriverRequests r;
   TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 0));                // a car that starts asks for nothing
-  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 1000));       // it starts with the driver in QNX
-  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, 3000));          // QNX says AUTO: the driver takes it
-  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 5000));
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 1000));       // it starts with the driver in QNX
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, false, 3000));          // QNX says AUTO: the driver takes it
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 5000));
   // Handed over, then a fault took the car away from the autopilot: one press again, not two.
-  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 9000));
-  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, 12000));
-  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, 14000));         // QNX did not hear the first one
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 9000));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, false, 12000));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(false, false, 14000));         // QNX did not hear the first one
 }
 
 static void test_give_back_does_not_stay() {
   for (const bool qnx_says_driver : {true, false}) {
     DriverRequests r;
-    r.press(true, 1000);
+    r.press(true, true, 1000);
     for (uint32_t t = 1000; t < 1000 + kGiveBackMs; t += 100)
       TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.now(qnx_says_driver, false, t));
     TEST_ASSERT_EQUAL(DriverRequest::None, r.now(qnx_says_driver, false, 1000 + kGiveBackMs));
@@ -317,7 +317,7 @@ static void test_give_back_does_not_stay() {
 
 static void test_take_stays_until_qnx_says_driver() {
   DriverRequests r;
-  r.press(false, 1000);
+  r.press(false, false, 1000);
   for (uint32_t t = 1000; t < 60000; t += 100) TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, false, t));
   TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 60000));
   TEST_ASSERT_EQUAL(DriverRequest::None, r.now(false, false, 60100));           // done: it does not come back later
@@ -326,13 +326,24 @@ static void test_take_stays_until_qnx_says_driver() {
 // Pressed to give the car back, and pressed again while QNX still waits for things to settle and says DRIVER.
 static void test_second_press_takes_the_car_again() {
   DriverRequests r;
-  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 1000));
-  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(true, 1530));           // as soon as the button allows it
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 1000));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(true, true, 1530));           // as soon as the button allows it
   for (uint32_t t = 1530; t < 2530; t += 100)                            // that DRIVER is the one from before
     TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(true, false, t));
   TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 2530));
-  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 2531));       // one press still gives it back
-  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 3531));       // a second later it is a press of its own
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 2531));       // one press still gives it back
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 3531));       // a second later it is a press of its own
+}
+
+// A press during a fault does nothing, so there is nothing to undo: the next one gives the car back, however soon.
+static void test_a_press_qnx_could_not_obey_is_not_undone() {
+  DriverRequests r;
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, false, 1000));      // the fault is still there
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, false, 1530));      // and still
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 2100));       // gone: this one counts
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(true, true, 2700));           // and this one thinks better of it
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 3300));       // a Take is never undone
+  TEST_ASSERT_EQUAL(DriverRequest::Take, r.press(true, false, 3900));          // a fault right after the good press
 }
 
 // The car stopped hearing QNX, and QNX may not know: the car says it, until QNX answers DRIVER.
@@ -341,7 +352,7 @@ static void test_lost_decisions_ask_for_the_driver() {
   for (uint32_t t = 0; t < 5000; t += 100) TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, true, t));
   TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, false, 5000));     // even if the loss itself is over
   TEST_ASSERT_EQUAL(DriverRequest::None, r.now(true, false, 5100));
-  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, 7000));       // one press
+  TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.press(true, true, 7000));       // one press
   TEST_ASSERT_EQUAL(DriverRequest::GiveBack, r.now(true, false, 7000));
   TEST_ASSERT_EQUAL(DriverRequest::Take, r.now(false, true, 7100));      // lost in the middle of giving it back
 }
@@ -606,6 +617,7 @@ int main(int, char**) {
   RUN_TEST(test_give_back_does_not_stay);
   RUN_TEST(test_take_stays_until_qnx_says_driver);
   RUN_TEST(test_second_press_takes_the_car_again);
+  RUN_TEST(test_a_press_qnx_could_not_obey_is_not_undone);
   RUN_TEST(test_lost_decisions_ask_for_the_driver);
   RUN_TEST(test_press_needs_to_hold);
   RUN_TEST(test_loose_button_counts_once);

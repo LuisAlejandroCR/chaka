@@ -49,19 +49,21 @@ uint8_t car_flags(const Distance& laser, const Distance& ultrasonic, Source s);
 //   A GiveBack that stayed would look like a driver who hands the car over again after every fault.
 // QNX takes a moment to obey a GiveBack, and says DRIVER meanwhile. A second press within kUndoMs is a driver who thought
 // better of it, so it is a Take, and no Take ends before that time: the DRIVER it hears may be the one from before.
+// Only a press that could be obeyed is undone. One made during a fault did nothing, so the next one is a GiveBack again.
 constexpr uint32_t kGiveBackMs = 300;
 constexpr uint32_t kUndoMs = 1000;
 
 class DriverRequests {
  public:
   // A press asks for the opposite of who has the car now, so one press is always enough; or it undoes a GiveBack.
-  DriverRequest press(bool driver_has_it, uint32_t now_ms);
+  // qnx_can_obey: nothing is wrong right now, so a GiveBack made at this moment counts.
+  DriverRequest press(bool driver_has_it, bool qnx_can_obey, uint32_t now_ms);
   // For every frame. decisions_lost comes from MotorRule, and it ends when QNX says DRIVER.
   DriverRequest now(bool qnx_says_driver, bool decisions_lost, uint32_t now_ms);
 
  private:
   DriverRequest asked_ = DriverRequest::None;
-  bool gave_back_ = false;  // the last press, at since_
+  bool can_undo_ = false;  // the last press, at since_, gave the car back
   uint32_t since_ = 0;
 };
 

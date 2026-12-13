@@ -316,6 +316,11 @@ class Rehearsal:
             if name == "disagree":
                 self.stays("fixed", "a press during the fault is not kept for later")
             self.press("and back")
+        self.type("laser off")
+        self.expect("no laser", "DRIVER", "sensor missing", NOT_AUTO)
+        self.type("driver", "laser 900")
+        time.sleep(0.8)  # QNX needs half a second with all fine; a second press within one second could mean "undo"
+        self.press("pressed early and again")
 
         print("== an obstacle is not a fault, but a fault during it is")
         self.type("laser 900", "ultra 600")

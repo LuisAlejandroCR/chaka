@@ -22,7 +22,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-test-bench/0.4.1";
+constexpr char kFirmware[] = "chaka-test-bench/0.4.2";
 constexpr uint32_t kFrameMs = 100;
 
 Preferences settings;
@@ -94,8 +94,10 @@ void send_pilot() {
 
 void press_driver_button(uint32_t now) {
   // The wheels may wait for the driver while QNX says AUTO: after a reset it did not notice, or with a new source.
-  const bool driver_has_it = qnx_says_driver(now) || motor_rule.state() == chaka::MotorState::WaitsForDriver;
-  const chaka::DriverRequest asked = driver_requests.press(driver_has_it, now);
+  const bool wheels_wait = motor_rule.state() == chaka::MotorState::WaitsForDriver;
+  // While something is wrong, QNX gives that as the reason and refuses to give the car back.
+  const bool qnx_can_obey = wheels_wait || decision.reason == chaka::TakeoverReason::DriverTook;
+  const chaka::DriverRequest asked = driver_requests.press(qnx_says_driver(now) || wheels_wait, qnx_can_obey, now);
   motor_rule.driver(asked);
   send_car(now);  // at once: a driver does not wait for the next period
   Serial.printf("driver: %s\n", asked == chaka::DriverRequest::Take ? "takes the control" : "asks QNX to give it back");

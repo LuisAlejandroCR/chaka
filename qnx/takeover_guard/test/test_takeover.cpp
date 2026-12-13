@@ -462,7 +462,9 @@ static void the_button_of_the_firmware_needs_one_press() {
             }
         };
         const auto press = [&] {
-            button.press(takeover_decide(&b.t, b.now).decision == TAKEOVER_DRIVER, static_cast<uint32_t>(b.now));
+            const takeover_verdict_t heard = takeover_decide(&b.t, b.now);
+            button.press(heard.decision == TAKEOVER_DRIVER, heard.reason == REASON_DRIVER_TOOK,
+                         static_cast<uint32_t>(b.now));
         };
         for (int fault = 0; fault < 3; fault++) {
             b.pilot.confidence_pct = 40;
@@ -471,6 +473,17 @@ static void the_button_of_the_firmware_needs_one_press() {
             run(10);
             b.pilot.confidence_pct = 90;
             run(20);
+            CHECK(b.waits_for_the_button());
+            press();
+            run(10, lost);
+            CHECK(b.drives());
+        }
+        for (int soon = 6; soon < 10; soon++) {         // pressed during the fault, and again as soon as it can count
+            b.pilot.confidence_pct = 40;
+            run(5);
+            press();
+            b.pilot.confidence_pct = 90;
+            run(soon);
             CHECK(b.waits_for_the_button());
             press();
             run(10, lost);
@@ -521,7 +534,7 @@ static void decisions_that_do_not_arrive_need_the_button() {
             }
         };
         const auto press = [&](bool qnx_says_driver) {
-            wheels.driver(button.press(qnx_says_driver, static_cast<uint32_t>(b.now)));
+            wheels.driver(button.press(qnx_says_driver, qnx_says_driver, static_cast<uint32_t>(b.now)));
         };
         wheels.driver(chaka::DriverRequest::GiveBack);
         run(5, true);
