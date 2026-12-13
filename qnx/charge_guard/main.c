@@ -2,7 +2,8 @@
 // the battery's CAN frames, asks to charge, and publishes ALLOW or BLOCK to the gateway and to /dev/chaka.
 // One thread and one channel: a one-shot timer pulse owns "the battery went silent", a periodic pulse paces
 // what is sent, select_attach() delivers the UDP socket and resmgr_attach() serves /dev/chaka.
-// The rule itself is in guard_policy.c. If this process dies, the gateway stops hearing decisions: UNSURE.
+// The rule itself is in guard_policy.c. If this process dies, its decisions stop and /dev/chaka goes away. The box only
+// carries these frames: its screen shows the car, never the battery.
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>

@@ -1,5 +1,5 @@
 // guard_policy.c: the charging rule itself (see guard_policy.h). guard_decide() is the one place in chaka
-// where "may this battery be charged?" is answered; the gateway and its screen only repeat the answer.
+// where "may this battery be charged?" is answered; the gateway only carries the answer, and its screen does not show it.
 #include "guard_policy.h"
 
 #include <string.h>
