@@ -70,7 +70,7 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | The firmware of both boards, built for the PC, with QNX: the same cases plus resets and the motor rule | Runs with **typed distances and a simulated bus**: 82 checks | `firmware/host/`, `tools/host/rehearse.py --no-boards` |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
 | Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 63 of 63 host tests | `firmware/`, `pio run`, `pio test -e native` |
-| The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | Ran on the real boards on 2026-12-12 with **typed distances**, no sensors: 48 of 48 cases, before the rule of the button. **Pending**: that rule has not run on the boards yet | `tools/host/rehearse.py` |
+| The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | Runs on the real boards with **typed distances**, no sensors: 82 of 82 checks, with the rule of the button and the car screen | `tools/host/rehearse.py` |
 | Distance sensors: laser and ultrasonic | **Pending**: the code builds, the sensors have not arrived | `firmware/src/test_bench/sensors.cpp`, [Parts](#parts) |
 | Small car that carries both boards and reaches QNX over Wi-Fi. It moves only with a fresh go-ahead and stops on any other answer, or on none | **Pending**: not built yet | [Parts](#parts) |
 | Web page served by the PC: what the car sees, who is in charge, and a driver button for the phone | **Pending**: not started | — |
@@ -233,8 +233,7 @@ python tools/host/rehearse.py        # from Windows or Linux; --stay leaves QNX 
 ```
 
 By hand, the commands are the ones of step 2, with the IP the box shows instead of `10.0.2.2` and without `fake_car.py`.
-`slay takeover_guard` inside QNX should turn the box to `DRIVER`. The boards have not run the rule of the button yet: see
-[Status](#status).
+`slay takeover_guard` inside QNX should turn the box to `DRIVER`.
 
 For the battery example, flash `bms_sim` instead of `test_bench` and run only `qnx/charge_guard/build/charge_guard`,
 with the same IP: it takes the place of both processes and answers on `/dev/chaka`. Read it there: the box does not show
@@ -251,7 +250,7 @@ Two ESP32-S3 DevKitC-1 N16R8 and one SN65HVD230 CAN transceiver module (3.3 V) p
 | CAN TX → transceiver CTX | both | 18 |
 | CAN RX ← transceiver CRX | both | 8 |
 | Silence the simulated device: each press toggles it | `test_bench`, `bms_sim` | 0 (BOOT) |
-| Driver takes the control or gives it back, button to GND | `test_bench` | 7, **not tested** |
+| Driver takes the control or gives it back, button to GND | `test_bench` | 7 |
 | Test knobs, 10 kΩ from 3V3 to GND: laser, ultrasonic, confidence | `test_bench` | 1 / 2 / 4, **not tested** |
 | VL53L0X laser SDA / SCL, powered from 3V3 | `test_bench` | 9 / 10, **not tested** |
 | US-100 ultrasonic TRIG / ECHO, powered from 3V3, back jumper removed | `test_bench` | 11 / 12, **not tested** |
