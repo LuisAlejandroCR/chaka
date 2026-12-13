@@ -205,6 +205,7 @@ def drive(browser, name, shots, car):
     c(p.text(".rc-level") == "2", "the paddle: speed 2, in the centre of the wheel")
     c(c.wait(lambda: not p.shown(".rc-shifter") and p.shown(".rc-pill"), 1), "moving: the lever is gone and only the letter stays")
     c(p.boxes() == places, "and the wheel, the pedals and the button did not move")
+    c(p.has(".rc-give", "is-off"), "moving in D, the button to give the car is off")
     hit = p.js("(()=>{const b=document.querySelector('.rc-shifter').getBoundingClientRect();"
                "return !document.elementFromPoint(b.x+b.width*.8,b.y+b.height*.5).closest('.rc-shifter')})()")
     p.tap(3, ".rc-shifter", 0.85, 0.4)
