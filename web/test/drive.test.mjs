@@ -15,8 +15,8 @@ const FREE = { throttle: 0, steering: 0, brake: false, touched: false, level: 1 
 const GAS = { ...FREE, throttle: 100, touched: true }, BRAKE = { ...FREE, brake: true, touched: true }, WHEEL = { ...FREE, touched: true };
 
 /** The car with somebody at the phone: 20 messages per second, as the page sends them. */
-async function drive() {
-  const car = await createCar(wasm);
+async function drive(breaks) {
+  const car = await createCar(wasm, breaks);
   const go = (ms, hands = FREE) => { for (let t = 0; t < ms; t += 50) { car.hands(hands); car.run(50); } return car.view(); };
   const toD = () => { go(400, BRAKE); assert.ok(car.gear("D")); return go(1000); };
   return { car, go, toD, auto() { toD(); car.button(); return go(1000); } };
@@ -35,7 +35,7 @@ test("car.wasm is made from the rules of QNX and of the board as they are now", 
 test("every line of the story is what the rule answers at that point", async () => {
   const of = { button: "", ...Object.fromEntries(Object.keys(BREAKS).map((id) => [id, id])) };
   for (const { id, steps } of run.cases) {
-    const { car, go, auto } = await drive();
+    const { car, go, auto } = await drive({ ...BREAKS, sensors: { ...BREAKS.sensors, sound: 200 } });  // as near as the story has it
     auto();
     for (const [i, s] of steps.entries()) {
       const wrong = s.scene !== "clear" || s.lost.length > 0 || s.laser === null || [s.still, s.reason].some((r) => r === "pilot silent");

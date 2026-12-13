@@ -127,7 +127,7 @@ main { container: main / inline-size; margin-right: var(--side); }
 .cases svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--mute); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .cases button[aria-pressed="true"] { border-color: var(--bright); background: var(--wash); color: var(--light); }
 .cases [aria-pressed="true"] svg { stroke: var(--tone); }
-@media (max-width: 300px) { .cases { grid-template-columns: 1fr; } .transport { gap: 6px; } .transport #play { padding: 0 8px; } }
+@media (max-width: 300px) { .cases { grid-template-columns: 1fr; } .transport { gap: 6px; } .transport #play { padding: 0 8px; } .transport #drive { padding: 0 10px; } .transport #drive span { display: none; } }
 .live .transport, .live .cases { display: none; }
 
 /* ---- somebody drives: the control in the place of the steps. Its look is remote.css; here only its room ---- */
@@ -138,7 +138,7 @@ main { container: main / inline-size; margin-right: var(--side); }
 .wheel { position: relative; overflow: hidden; }
 @container main (max-width: 659px) {
   .driving { gap: 8px; }
-  .driving .scene { height: min(66vw, 30svh); }
+  .driving .scene { height: min(66vw, 30svh, 100svh - 475px); }
   .driving .badge { position: absolute; z-index: 1; justify-self: end; margin: 8px -8px 0 0; padding: 3px 10px; font-size: .75rem; }
   .driving .now { min-height: 0; text-align: center; }
   .driving .what { font-size: 1rem; color: var(--ink); }
@@ -212,7 +212,7 @@ main { container: main / inline-size; margin-right: var(--side); }
   .card { position: absolute; left: 62.5%; right: 2.6%; bottom: 8%; padding: calc(1.5 * var(--u)) calc(1.6 * var(--u)) calc(1 * var(--u)); border-radius: calc(1.3 * var(--u)); background: color-mix(in srgb, var(--panel) 92%, transparent); }
   .word { font-size: calc(8.7 * var(--u)); line-height: .9; }
   [data-tone="unsure"] .word { font-size: calc(7.5 * var(--u)); line-height: calc(7.83 * var(--u)); }
-  [data-tone="takeover"] .word { font-size: calc(5.6 * var(--u)); line-height: calc(7.83 * var(--u)); }
+  [data-tone="takeover"] .word { font-size: calc(5.6 * var(--u)); line-height: calc(5.8 * var(--u)); }  /* lower, for the line that its seconds take */
   .cause { font-size: max(1rem, 1.75 * var(--u)); margin-top: .25em; }
   .more { font-size: max(.875rem, 1.3 * var(--u)); }
   .meters { order: 0; gap: calc(.9 * var(--u)); margin: calc(1.2 * var(--u)) 0 calc(1.3 * var(--u)); }
@@ -233,6 +233,7 @@ main { container: main / inline-size; margin-right: var(--side); }
   .nojs { grid-area: 3 / 2 / auto / 4; }
   .wheel { grid-area: 2 / 1 / auto / -1; width: min(100%, 1180px); height: clamp(240px, 34svh, 340px); margin: 0 auto; border-radius: 18px; }
   .breaks { grid-area: 3 / 1 / auto / -1; justify-content: center; padding: 0 16px; }
+  .show.driving { grid-template-rows: minmax(240px, 1fr) auto auto; }
   .driving .meters { margin-bottom: calc(.4 * var(--u)); }
   .driving .now { display: none; }
 
@@ -242,13 +243,10 @@ main { container: main / inline-size; margin-right: var(--side); }
   .recording :is(.chain, .break) { right: auto; left: 34.6%; }
   .recording .hint { padding: .1em .7em; border-radius: 10px; background: color-mix(in srgb, var(--night) 70%, transparent); min-height: 0; }
 }
-@container main (min-width: 660px) and (max-width: 1100px) {
-  .cases { gap: 6px; }
-  .cases button { gap: 8px; padding: 0 10px; font-size: .9375rem; }
-  .cases svg { width: 22px; height: 22px; }
-}
-@container main (min-width: 660px) and (max-width: 960px) {
-  .cases button { gap: 6px; padding: 0 8px; font-size: .875rem; }
+/* Where the eight do not fit in a line with their names beside, the names go under. */
+@container main (min-width: 660px) and (max-width: 1400px) {
+  .cases { flex-wrap: nowrap; gap: 6px; }
+  .cases button { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 3px; min-height: 60px; padding: 4px 3px; text-align: center; font-size: .8125rem; line-height: 1.15; }
   .cases svg { width: 20px; height: 20px; }
 }
 
@@ -259,8 +257,8 @@ main { container: main / inline-size; margin-right: var(--side); }
   body:not(.recording) .break { bottom: 3.5%; right: 38.5%; }
 }
 
-/* A phone on its side: the control from thumb to thumb, and over it the car and the buttons. */
-@media (max-height: 500px) and (min-width: 660px) {
+/* A phone on its side, or a low window: the control from thumb to thumb, and over it the car and the buttons. */
+@media (max-height: 680px) and (min-width: 660px) {
   body:has(.driving) .top { display: none; }
   .show.driving { grid-template: minmax(0, 37svh) minmax(0, 1fr) / 1fr 1fr; gap: 0 8px; min-height: 0; height: 100svh; padding: 0; }
   .driving .hall { grid-area: 1 / 1; }

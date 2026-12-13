@@ -2,7 +2,8 @@
 """check_page.py: the pages in a real browser: the landing and every step of the viewer at every width, keyboard, reduced
 motion, the wait for the button, a changed line of the record, the two files of the data, the run recorded from the real QNX,
 and the live view with a made-up one. Starts and stops its own server.
-Run: python web/test/check_page.py [folder for screenshots]   Needs Playwright with Chromium, Firefox and WebKit.
+Run: python web/test/check_page.py [folder for screenshots]   Needs Playwright with Chromium, Firefox and WebKit, and the ports 8021
+(or the one in CHAKA_PORT) and 8013 free. Driving the car of the demo is in check_drive.py.
 """
 import csv
 import http.server
@@ -19,7 +20,8 @@ from check_tour import tour
 from playwright.sync_api import Error, expect, sync_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SERVER, URL = os.path.join(HERE, "..", "live_server.py"), "http://127.0.0.1:8021/"
+PORT = int(os.environ.get("CHAKA_PORT", 8021))
+SERVER, URL = os.path.join(HERE, "..", "live_server.py"), f"http://127.0.0.1:{PORT}/"
 VIEWER, LIVE = URL + "viewer?mode=demo", URL + "viewer?mode=live"
 RUN, REAL = (json.load(open(os.path.join(HERE, "..", "site", "data", name), encoding="utf-8")) for name in ("run.json", "real-run.json"))
 STEPS = [s for c in RUN["cases"] for s in c["steps"]]
@@ -84,7 +86,7 @@ def check(ok, name, why=""):
         failed.append(name)
 
 
-def serve(*more, port=8021):
+def serve(*more, port=PORT):
     p = subprocess.Popen([sys.executable, SERVER, "--port", str(port), *more], stdout=subprocess.PIPE)
     if not p.stdout.readline():
         sys.exit(f"check_page: port {port} is taken, so nothing here would count")
@@ -253,7 +255,7 @@ PICTURE = """() => {
 
 # The film at rest for a word: it plays and hides the picture whole, or it is gone and nothing in it moves.
 RESTS = """({ clip, drives }) => {
-  const $ = (s) => document.querySelector('#show ' + s), loop = $('.loop'), opacity = getComputedStyle($('.film')).opacity;
+  const $ = (s) => document.querySelector('#show ' + s), loop = $('.loop.on'), opacity = getComputedStyle($('.film')).opacity;
   return $('.device').dataset.clip === clip && $('.film').dataset.film === (drives ? 'drive' : 'off') && opacity === (drives ? '1' : '0') && loop.paused === !drives && $('.brake').paused; }"""
 
 # Presses a button and looks at every frame after it: what the film shows, how much of it and of the brake clip is seen, and what plays.
@@ -280,10 +282,13 @@ def picture(browser):
         if i:
             page.click("#next")
         at_once, light = page.evaluate(PICTURE), page.evaluate(PULSE)
-        fault = step["decision"] is None or step["reason"] in ("sensors disagree", "car silent")
+        fault = step["decision"] in (None, "TAKEOVER") or step["reason"] in ("sensors disagree", "car silent", "nobody took over") or "still" in step
+        fault = fault and not step.get("raised")  # the same fault, that insists
+        if step.get("raised"):
+            light = []  # the one of the step before may not have ended
         check(light == [True] * fault, f"picture: step {i + 1}, {'the fault starts with its light' if fault else 'no fault and no light'}", light)
         word = page.inner_text("#word")
-        page.wait_for_function(RESTS, arg={"clip": {"AUTO": "auto_loop", "STOP": "stop_loop", "DRIVER": "home_loop"}.get(word, "unsure_loop"), "drives": word == "AUTO"}, timeout=8000)
+        page.wait_for_function(RESTS, arg={"clip": {"AUTO": "auto_loop", "STOP": "stop_loop", "DRIVER": "home_loop", "TAKE OVER": "auto_loop"}.get(word, "unsure_loop"), "drives": word in ("AUTO", "TAKE OVER")}, timeout=8000)
         page.wait_for_timeout(400)
         rest = page.evaluate(PICTURE)
         check(at_once["card"] == at_once["small"] == rest["card"] == rest["small"] and rest["block"] == (step["scene"] == "block"),
@@ -304,7 +309,7 @@ def picture(browser):
         page.context.close()
 
     flat = "const m = matchMedia; matchMedia = (q) => q.includes('transform-3d') ? { matches: false } : m(q);"
-    for name, script, block in (("without depth", flat, None), ("without the clips", "", "**/*.clip"), ("without the film", "", "**/hero-*")):
+    for name, script, block in (("without depth", flat, None), ("without the clips", "", "**/*.clip"), ("without the film", "", re.compile(r"/hero-(loop|brake|poster)"))):
         page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
         page.add_init_script(script)
         if block:
@@ -313,7 +318,7 @@ def picture(browser):
         page.wait_for_timeout(2000)
         got = page.evaluate(PICTURE)
         want = ("home_loop", False) if name == "without the film" else (None, "driver")
-        check((got["clip"], got["icon"], got["table"], got["film"], got["shown"], got["plays"]) == (*want, 2000, "off", 0, "") and got["card"] == ["DRIVER", "The sensors disagree"], f"picture: {name}, what was there stays", got)
+        check((got["clip"], got["icon"], got["table"], got["film"], got["shown"], got["plays"]) == (*want, 1920, "off", 0, "") and got["card"] == ["DRIVER", "The sensors disagree"], f"picture: {name}, what was there stays", got)
         page.context.close()
 
 
@@ -878,7 +883,7 @@ def address(browser):
     errors = []
     page = open_page(browser, (1280, 800), errors)
     count = lambda: page.inner_text("#count")
-    for asked, want in ((str(FAULT), "Sensors disagree, step 2 of 4"), ("999", "Driver steps in, step 3 of 3"), ("0", "Obstacle, step 1 of 3"), ("x", "Obstacle, step 1 of 3")):
+    for asked, want in ((str(FAULT), "Sensors disagree, step 2 of 4"), ("999", "Nobody answers, step 6 of 6"), ("0", "Obstacle, step 1 of 3"), ("x", "Obstacle, step 1 of 3")):
         page.goto(f"{VIEWER}&step={asked}")
         page.wait_for_selector("#cases button")
         check(count() == want and page.inner_text("#play-label") in ("Play", "Play again"), f"step={asked} opens there, paused", count())

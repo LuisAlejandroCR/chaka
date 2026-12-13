@@ -4,10 +4,11 @@
 // remote.js draws. Differs from drive.js, which puts it on the page.
 
 const GEARS = "PRND";
-// What each button of the Demo breaks while somebody drives, with the distances that its case has in data/run.json; null does not answer.
+// What each button of the Demo breaks while somebody drives; null does not answer. The clear sheet stands farther than in its case of
+// data/run.json, outside the limit: so near as there it is an obstacle too, and what the button says is that the sensors disagree.
 export const BREAKS = {
   obstacle: { title: "Obstacle", scene: "block", laser: 200, sound: 210 },
-  sensors: { title: "Sensors disagree", scene: "glass", sound: 200 },
+  sensors: { title: "Sensors disagree", scene: "glass", sound: 500 },
   can: { title: "CAN cable out", lost: "can" },
   wifi: { title: "Wi-Fi lost", lost: "wifi" },
   qnx: { title: "QNX lost", lost: "qnx" },
@@ -18,7 +19,7 @@ const FAR = 900, SURE = 90;
 const AUTOPILOT_PCT = 40;  // kSpeedStartPct of motor_rule.h
 
 /** @param bytes of assets/car.wasm. */
-export async function createCar(bytes) {
+export async function createCar(bytes, breaks = BREAKS) {
   const { exports: c } = (await WebAssembly.instantiate(bytes)).instance;
   c._initialize();
   c.start();
@@ -27,7 +28,7 @@ export async function createCar(bytes) {
 
   /** What stands on the table, what each sensor reads and the links that are cut. One thing in the way at a time. */
   function world() {
-    const all = [...broken].map((id) => BREAKS[id]), last = all.findLast((b) => b.scene);
+    const all = [...broken].map((id) => breaks[id]), last = all.findLast((b) => b.scene);
     const read = (name, normal) => (all.some((b) => b[name] === null) ? null : last?.[name] ?? normal);
     return { scene: last?.scene ?? "clear", laser: read("laser", FAR), sound: read("sound", FAR), confidence: read("confidence", SURE), lost: all.flatMap((b) => b.lost ?? []) };
   }

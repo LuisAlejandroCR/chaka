@@ -13,7 +13,7 @@ const POSTERS = { takeover: "assets/take-over-loop-poster.webp", driver: "assets
 const OF_TONE = { unsure: "takeover" };  // amber too
 const FPS = 24, ROUND = 192 / FPS, REST = 18 / FPS;  // the two clips and the still picture end where the loops are at frame 18
 const STOPPED = 1.5;   // seconds of both clips: from here the car stands still
-const LEAD = .2;       // seconds: what the next film gets to be ready before the one on screen reaches its frame
+const LEAD = .2, MOST = .8;  // seconds: what the next film gets to be ready before the one on screen reaches its frame. A slow computer needs more
 const SLOWEST = .1, FASTEST = 2;
 
 /** Fills the box, which can carry the poster already. data-film says what it shows: drive, brake, or off, when the picture below
@@ -106,14 +106,14 @@ export function createReel(box, { poster, below = Promise.resolve() }) {
     const next = quiet() ? null : await load("loop", key), gone = () => mine !== turns;
     if (gone()) return;
     if (!next) { look(key); return void run(); }  // its first frame, still
-    for (;;) {
+    for (let lead = LEAD; ; lead *= 2) {
       const now = loops[on], running = !now.paused && mode === "drive";
-      const at = (place(on) + (running ? LEAD * now.playbackRate * (on === "back" ? -1 : 1) : 0) + ROUND) % ROUND;
+      const at = (place(on) + (running ? lead * now.playbackRate * (on === "back" ? -1 : 1) : 0) + ROUND) % ROUND;
       await seek(next, timeAt(key, Math.floor(at * FPS) / FPS + .5 / FPS));
       if (gone()) return;
       const left = () => (((on === "back" ? -1 : 1) * (Math.floor(at * FPS) - Math.floor(place(on) * FPS)) + 288) % 192) - 96;  // frames to go; below zero it is past
       while (running && !now.paused && left() > 1) { await frame(now); if (gone()) return; }
-      if (!running || left() > -3) break;  // a film that came too late tries again
+      if (!running || left() > -3 || lead >= MOST) break;  // a film that came too late tries again, and the last time it stays
     }
     const before = loops[on];
     look(key);
