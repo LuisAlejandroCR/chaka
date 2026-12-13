@@ -52,14 +52,15 @@ struct Shot {
   bool word = false;             // the scene's word is shown over the caption
   bool take_over = false;        // and that word is TAKE OVER, whatever the caption
   uint8_t seconds = 0;           // the countdown: the number, and one piece of the ring for each. 0: no countdown
-  bool flash = false;            // the countdown and the picture are in the strong half of the pulse
+  bool raised = false;           // the warning asks harder
+  bool flash = false;            // the countdown and the picture are in the strong half of its pulse
   bool amber = false;            // the green of the clip is painted amber
   Caption caption = Caption::None;
   uint8_t wordmark = 0;          // opacity of the name during the intro
   uint8_t can = 0, qnx = 0;      // opacity of these two icons. 0: no icon
   uint8_t wifi = 0;              // lit pieces of the Wi-Fi icon, from the dot up; the others are dim. 0: no icon
   bool operator==(const Shot& o) const {
-    return clip == o.clip && frame == o.frame && light == o.light && word == o.word && take_over == o.take_over && seconds == o.seconds && flash == o.flash &&
+    return clip == o.clip && frame == o.frame && light == o.light && word == o.word && take_over == o.take_over && seconds == o.seconds && raised == o.raised && flash == o.flash &&
            amber == o.amber && caption == o.caption && wordmark == o.wordmark && can == o.can && qnx == o.qnx && wifi == o.wifi;
   }
 };
@@ -80,7 +81,8 @@ class Pulse {
 Shot text_shot(const ClipInput& in);
 
 // While the speaker sounds the picture may wait, because the amplifier picks up the display bus. New words never do: the
-// screen must not keep saying AUTO over a STOP. The number of the countdown does wait: a sound is shorter than its second.
+// screen must not keep saying AUTO over a STOP. Nor does a warning that gets harder: its first strong frame goes with its
+// first tone. The number of the countdown does wait: a sound is shorter than its second.
 bool may_wait(const Shot& shown, const ClipInput& now);
 
 // Whether the clips are still worth reading. One bad read passes: the words cover that frame and the clip goes on. With

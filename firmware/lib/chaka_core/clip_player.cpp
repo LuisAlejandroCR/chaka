@@ -30,7 +30,8 @@ void put_words(const ClipInput& in, Shot& s) {
   s.word = true;
   s.take_over = in.take_over;
   s.seconds = in.take_over ? in.seconds : 0;
-  s.flash = in.take_over && in.flash;
+  s.raised = in.take_over && in.raised;
+  s.flash = s.raised && in.flash;
   s.caption = in.caption;
 }
 
@@ -106,7 +107,7 @@ bool Pulse::next(bool raised, uint8_t fps) {
 
 bool may_wait(const Shot& shown, const ClipInput& now) {
   if (!shown.word) return !now.take_over;  // the intro, and a warning does not wait for it
-  return shown.caption == now.caption && shown.take_over == now.take_over;
+  return shown.caption == now.caption && shown.take_over == now.take_over && shown.raised == now.raised;
 }
 
 void ClipHealth::painted(const Shot& s, bool ok) {
@@ -188,7 +189,7 @@ Shot ClipPlayer::next(const ClipInput& in) {
   Shot s;
   s.clip = clip_;
   s.frame = frame_;
-  if (in.take_over) s.light = in.flash ? kFlashLight : kWarnLight;
+  if (in.take_over) s.light = in.raised && in.flash ? kFlashLight : kWarnLight;
   if (dark_ > 0) s.light = kFade[dark_ - 1] < s.light ? kFade[dark_ - 1] : s.light;
   put_icons(in, s);
   if (clip_ != ClipId::Intro) {

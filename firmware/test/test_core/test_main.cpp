@@ -1292,6 +1292,7 @@ static void test_the_warning_counts_down() {
   TEST_ASSERT_EQUAL(10, text_shot(calm).seconds);             // with no clips, the same countdown
   TEST_ASSERT_FALSE(text_shot(calm) == text_shot(harder));    // each number is painted
   TEST_ASSERT_TRUE(may_wait(text_shot(calm), warned(9, false)));  // but it does not break into a sound
+  TEST_ASSERT_FALSE(may_wait(text_shot(calm), warned(10, true)));  // asking harder does
   ClipInput after = harder;
   read_decision(true, true, TakeoverDecision(), after);
   TEST_ASSERT_TRUE(after.seconds == 0 && !after.raised);      // nothing of the warning is left behind
