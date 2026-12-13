@@ -53,7 +53,8 @@ flowchart LR
   GW <-->|"Wi-Fi, UDP<br/>chaka-udp v1"| B
 ```
 
-The box never guesses. When it has no fresh decision from QNX it shows `UNSURE`, not the last known answer.
+The box never guesses. When it has no fresh decision from QNX it shows `DRIVER` and the cause, such as `No Wi-Fi` or `QNX lost`, not the
+last known answer.
 
 ## Status
 
@@ -65,7 +66,7 @@ Work in progress. Every command in this table was last run on 2026-12-12.
 | Network link out of the QNX guest | Runs: 5 of 5 lines echoed by the WSL2 host | `qnx/echo_client/`, `tools/qemu/run_echo_test.sh` |
 | Bridge: the CAN bus as `/dev/chaka/can`, for any QNX program to read and write | Runs against a **simulated** gateway: 11 checks | `qnx/bridge/`, `tools/qemu/run_takeover_test.sh` (P1) |
 | Takeover guard: one case per reason for `AUTO`, `STOP` and `DRIVER` | Runs against a **simulated** car: 20 checks | `qnx/takeover_guard/`, same script (P2) |
-| One process dies and the other lives; the box falls back to `UNSURE` | Runs against a **simulated** box: 9 checks | Same script (P3) |
+| One process dies and the other lives; the box falls back to `DRIVER` | Runs against a **simulated** box: 9 checks | Same script (P3) |
 | Second example: battery charge guard, without the bridge | Runs: 16 of 16 checks pass against **simulated** boards | `qnx/charge_guard/`, `tools/qemu/run_guard_test.sh` |
 | Firmware of the boards: `gateway`, `test_bench` and `bms_sim` | Builds; the shared core passes 43 of 43 host tests | `firmware/`, `pio run`, `pio test -e native` |
 | The two boards on one CAN bus, and the box talking to QNX over Wi-Fi | **Pending**: not tested yet | — |
@@ -90,7 +91,7 @@ guard is an ordinary client of it and knows nothing about UDP or the boards.
 | None, on purpose | [`takeover_policy.c`](qnx/takeover_guard/takeover_policy.c): `takeover_decide()` | The rule itself, in plain C, so it can also be tested on a PC |
 
 **Why an RTOS.** "The other side went silent" is a deadline, not a message. One QNX process owns that deadline. Bridge
-and guard are separate processes: if the guard dies, the bridge keeps carrying frames and the box shows `UNSURE`; if
+and guard are separate processes: if the guard dies, the bridge keeps carrying frames and the box shows `DRIVER`; if
 the bridge dies, the guard keeps running and says `DRIVER`.
 
 **The rule.** The thresholds are in [`takeover_limits.h`](qnx/takeover_guard/takeover_limits.h): bench values, still to
@@ -206,7 +207,7 @@ draws a plain screen with the same states, so everything above works as it is.
 ### 4. Join the boards and QNX
 
 Not tested yet with the real boards. The commands are the ones of step 2, with the IP the box shows instead of
-`10.0.2.2` and without `fake_car.py`. `slay takeover_guard` inside QNX should turn the box to `UNSURE`.
+`10.0.2.2` and without `fake_car.py`. `slay takeover_guard` inside QNX should turn the box to `DRIVER`.
 
 For the battery example, flash `bms_sim` instead of `test_bench` and run only `qnx/charge_guard/build/charge_guard`,
 with the same IP: it takes the place of both processes and answers on `/dev/chaka`.
@@ -244,8 +245,8 @@ modules already have: with the power off, CANH to CANL should read about 60 Ω.
 | Blue `DRIVER` | two equal | The human drives; the reason is below the word |
 | Green `CHARGE` (battery example) | rising | The battery is fresh, has no faults and accepted the last request |
 | Red `BLOCK` (battery example) | low | The battery is silent, has a fault, rejected the request, did not answer it, or is full |
-| Yellow `UNSURE` | single mid | No fresh decision |
-| Yellow `UNSURE`, QNX link crossed out | falling | The link to the guard was up and dropped |
+| Blue `DRIVER` with `No Wi-Fi`, `QNX lost` or `The guard is not answering` | two equal, if somebody else was driving | No fresh decision, so the person drives |
+| Yellow `UNSURE`, battery demo only | single mid, falling if the link dropped | No fresh decision |
 
 A tone plays once the new state holds for 300 ms; power-on is silent. The box button says the current state aloud.
 
