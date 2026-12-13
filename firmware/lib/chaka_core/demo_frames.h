@@ -1,4 +1,4 @@
-// demo_frames.h: the CAN frames of the chaka bench demo (BMS simulator, QNX charge guard, gateway screen).
+// demo_frames.h: the CAN frames of the battery example (BMS simulator and QNX charge guard). The box only carries them.
 // These identifiers and layouts are OUR OWN demo protocol. They do not follow any vendor or standard BMS
 // protocol, and the README must not say they do. Pure C++, tested on the host.
 #pragma once
@@ -56,7 +56,7 @@ struct BmsAck {
 
 enum class Decision : uint8_t { Block = 0, Allow = 1, Unknown = 2 };
 
-// Why QNX decided what it decided. Shown on the gateway screen.
+// Why QNX decided what it decided.
 enum class Reason : uint8_t {
   None = 0,
   BmsSilent = 1,      // no BmsStatus within the freshness window

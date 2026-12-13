@@ -1,0 +1,99 @@
+// clip_player.h: which frame of which clip the car screen shows next, and the words over it.
+// Pure logic (no Arduino). It only follows the decision of QNX: the words change at once, the picture changes at the
+// next frame where the running clip can be left without a jump. A change with no clip of its own goes through a short
+// blackout. Without a fresh decision the person drives: the screen says DRIVER and names the link that is missing.
+// The link icons keep one rule: steady is connected; blinking (CAN, QNX) or filling up (Wi-Fi) is waiting or down. The
+// intro plays with the name of the project alone: no icons and no state until its last frame.
+#pragma once
+
+#include <stdint.h>
+
+#include "clip_pack.h"
+#include "takeover_frames.h"
+
+namespace chaka {
+
+// What the screen is about. Home: the person drives, because QNX said so or because it says nothing (fail closed).
+enum class Scene : uint8_t { Home, Auto, Stop };
+
+enum class Caption : uint8_t {
+  None, YouAreDriving, SensorsDisagree, CarSilent, SensorMissing, PilotSilent, LowConfidence, PathClear, ObstacleAhead, GuardSilent,
+  WaitCan, WaitWifi, WaitQnx, NoWifi, QnxLost
+};
+
+struct ClipInput {
+  bool can_up = false, wifi_up = false, qnx_up = false;
+  Scene scene = Scene::Home;
+  bool warning = true;   // the person drives because something failed, not because they asked
+  Caption caption = Caption::GuardSilent;
+};
+
+// The scene and the cause of a decision, only while the link and the decision are fresh.
+void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& d, ClipInput& out);
+
+// Without a decision, the cause is the link that is missing: one still awaited until QNX is heard for the first time, one
+// that was lost after that.
+void name_cause(ClipInput& in, bool qnx_ever);
+
+constexpr uint8_t kIconDim = 77;    // 30 %: the low half of a blink can still be read in a photo
+constexpr uint8_t kWifiPieces = 4;  // the dot and three arcs
+
+struct Shot {
+  ClipId clip = ClipId::Intro;
+  uint16_t frame = 0;
+  uint8_t light = 255;           // 0: black, nothing to decode
+  bool word = false;             // the scene's word is shown over the caption
+  Caption caption = Caption::None;
+  uint8_t wordmark = 0;          // opacity of the name during the intro
+  uint8_t can = 0, qnx = 0;      // opacity of these two icons. 0: no icon
+  uint8_t wifi = 0;              // lit pieces of the Wi-Fi icon, from the dot up; the others are dim. 0: no icon
+  bool operator==(const Shot& o) const {
+    return clip == o.clip && frame == o.frame && light == o.light && word == o.word && caption == o.caption && wordmark == o.wordmark &&
+           can == o.can && qnx == o.qnx && wifi == o.wifi;
+  }
+};
+
+// The screen of a box with no clips to play: black, with the word and its cause. No icons, the cause names the link.
+Shot text_shot(const ClipInput& in);
+
+// While the speaker sounds the picture may wait, because the amplifier picks up the display bus. New words never do: the
+// screen must not keep saying AUTO over a STOP.
+bool may_wait(const Shot& shown, const ClipInput& now);
+
+// Whether the clips are still worth reading. One bad read passes: the words cover that frame and the clip goes on. With
+// kBadReadsToStop in a row the flash is gone, and the words stay until the next reset. A fade reads one frame several
+// times: those count as one.
+constexpr uint8_t kBadReadsToStop = 3;
+
+class ClipHealth {
+ public:
+  bool good() const { return bad_ < kBadReadsToStop; }
+  void painted(const Shot& s, bool ok);  // after each shot; a black one reads nothing, so it says nothing
+
+ private:
+  uint8_t bad_ = 0;
+  ClipId clip_ = ClipId::Intro;  // the last bad frame
+  uint16_t frame_ = 0;
+};
+
+class ClipPlayer {
+ public:
+  explicit ClipPlayer(const ClipPack& pack) : pack_(pack) {}
+  void restart();                   // plays the intro again
+  void skip_intro();                // straight to the scene of the next input
+  Shot next(const ClipInput& in);   // one call per frame period (1 / pack fps)
+
+ private:
+  void step(const ClipInput& in);
+  void put_icons(const ClipInput& in, Shot& s);
+  void go(const ClipInput& in, bool may_leave);
+  void play(ClipId c) { clip_ = c, frame_ = 0; }
+  const ClipPack& pack_;
+  ClipId clip_ = ClipId::Intro;
+  uint16_t frame_ = 0;
+  uint8_t dark_ = 0;                // blackout steps left
+  uint32_t beat_ = 0;               // frame periods since power-on: the clock of the icons, whatever clip is on
+  bool started_ = false;
+};
+
+}  // namespace chaka

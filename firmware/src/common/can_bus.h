@@ -30,6 +30,8 @@ struct Health {
   uint32_t tx_failed = 0;
   uint32_t arb_lost = 0;
   uint32_t bus_errors = 0;
+  uint32_t rx_missed = 0;   // frames lost because nobody emptied the receive queue in time
+  uint32_t rx_overrun = 0;  // frames lost inside the controller, before the queue
 };
 Health health();
 // Call often: starts recovery when the controller went bus-off and restarts it once recovered.

@@ -67,6 +67,10 @@ bool unpack(const CanFrame& f, TakeoverDecision& out) {
   return true;
 }
 
+bool shows_undelivered(const TakeoverDecision& d) {
+  return d.decision == Takeover::Driver || d.decision == Takeover::Stop;
+}
+
 const char* takeover_name(Takeover d) {
   switch (d) {
     case Takeover::Driver: return "DRIVER";
