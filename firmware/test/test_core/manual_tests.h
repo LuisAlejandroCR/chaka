@@ -465,6 +465,9 @@ void test_one_phone_drives_and_the_others_watch() {
   TEST_ASSERT_EQUAL(PhoneAsks::Press, says(1, "b", 1030));
   TEST_ASSERT_EQUAL(PhoneAsks::Nothing, says(1, "rubbish", 1030));
 
+  says(2, "c 100 0 0 1 1", 1025);  // it arrived a little before the last one of the first phone: it takes nothing
+  TEST_ASSERT_EQUAL_INT(1, phones.driver());
+
   // A moment of silence stops the car and keeps the place; a long one gives it to the other phone, and that one finds P.
   says(2, "c 0 0 0 0 1", 1030 + kSeatMs - 1);
   TEST_ASSERT_EQUAL_INT(1, phones.driver());
@@ -513,6 +516,17 @@ void test_what_the_phone_shows() {
   TEST_ASSERT_EQUAL_STRING("DRIVER", car_view(c.qnx, true, true, c.manual).state);
 }
 
+void test_the_password_is_easy_to_type() {
+  static uint32_t seed;
+  for (seed = 0; seed < 5000; ++seed) {
+    char password[kPasswordSize];
+    make_password(password, [] { return seed = seed * 1103515245u + 12345u; });
+    TEST_ASSERT_EQUAL_UINT32(10, strlen(password));  // WPA2 needs 8 or more
+    TEST_ASSERT_NULL(strpbrk(password, "ilo01"));
+    for (const char* p = password; *p; ++p) TEST_ASSERT_TRUE((*p >= 'a' && *p <= 'z') || (*p >= '2' && *p <= '9'));
+  }
+}
+
 void run_manual_tests() {
   RUN_TEST(test_row_1_it_starts_in_p_and_never_by_itself);
   RUN_TEST(test_row_2_the_throttle_drives_in_driver_and_in_unsure);
@@ -532,6 +546,7 @@ void run_manual_tests() {
   RUN_TEST(test_phone_messages);
   RUN_TEST(test_one_phone_drives_and_the_others_watch);
   RUN_TEST(test_what_the_phone_shows);
+  RUN_TEST(test_the_password_is_easy_to_type);
 }
 
 }  // namespace manual_tests

@@ -57,7 +57,7 @@ PhoneAsks Phones::message(int who, const char* text, uint32_t now_ms, ManualDriv
   PhoneMessage m;
   if (!parse_phone(text, m)) return PhoneAsks::Nothing;
   if (who != driver_) {
-    const bool free = driver_ == kNobody || now_ms - heard_ms_ >= kSeatMs;
+    const bool free = driver_ == kNobody || static_cast<int32_t>(now_ms - heard_ms_) >= static_cast<int32_t>(kSeatMs);
     if (!free || m.kind != PhoneMessage::Kind::Controls)
       return m.kind == PhoneMessage::Kind::Shift ? PhoneAsks::Refused : PhoneAsks::Nothing;
     drive.lost();
@@ -103,6 +103,12 @@ CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const M
 void write_view(char* out, size_t size, const CarView& v) {
   snprintf(out, size, "{\"s\":\"%s\",\"w\":\"%s\",\"f\":\"%s\",\"t\":%u,\"r\":%u,\"g\":\"%c\",\"m\":%u,\"b\":%u}", v.state, v.why,
            v.still_wrong, v.seconds_left, v.raised, gear_letter(v.gear), v.moving, v.gives_back);
+}
+
+void make_password(char (&out)[kPasswordSize], uint32_t (*random)()) {
+  constexpr char kLetters[] = "abcdefghjkmnpqrstuvwxyz23456789";  // no i, l, o, 0 or 1
+  for (size_t i = 0; i < kPasswordSize - 1; ++i) out[i] = kLetters[random() % (sizeof(kLetters) - 1)];
+  out[kPasswordSize - 1] = 0;
 }
 
 }  // namespace chaka

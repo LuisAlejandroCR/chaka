@@ -61,4 +61,8 @@ CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const M
 constexpr size_t kViewSize = 160;
 void write_view(char* out, size_t size, const CarView& v);
 
+// The password of the car's Wi-Fi: ten letters and digits that nobody mistakes for another one when typing them.
+constexpr size_t kPasswordSize = 11;
+void make_password(char (&out)[kPasswordSize], uint32_t (*random)());
+
 }  // namespace chaka
