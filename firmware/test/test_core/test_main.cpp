@@ -716,6 +716,13 @@ static int until(ClipPlayer& player, const ClipInput& in, ClipId c, int limit = 
   return -1;
 }
 
+// The clip plays, and soon enough. until() gives -1 when it never does, and that is below any limit.
+static void plays_within(int limit, ClipPlayer& player, const ClipInput& in, ClipId c) {
+  const int frames = until(player, in, c);
+  TEST_ASSERT_GREATER_THAN(0, frames);
+  TEST_ASSERT_LESS_OR_EQUAL(limit, frames);
+}
+
 static void test_intro_never_stops() {
   static TestPack t;
   ClipPack p;
@@ -838,7 +845,7 @@ static void test_auto_is_left_within_half_a_second() {
     for (int i = 0; i < wait; ++i) player.next(kAuto);
     Shot s = player.next(kStop);
     TEST_ASSERT_EQUAL(Caption::ObstacleAhead, s.caption);  // the words never wait for the clip
-    if (s.clip != ClipId::AutoToStop) TEST_ASSERT_LESS_OR_EQUAL(11, until(player, kStop, ClipId::AutoToStop));
+    if (s.clip != ClipId::AutoToStop) plays_within(11, player, kStop, ClipId::AutoToStop);
   }
 }
 
@@ -873,7 +880,7 @@ static void test_long_clip_is_cut_when_the_decision_changes() {
   until(player, kAuto, ClipId::AutoLoop);
   until(player, kFault, ClipId::Warning);
   TEST_ASSERT_LESS_THAN(255, player.next(kAuto).light);  // 3 s of warning do not outlive their cause
-  TEST_ASSERT_LESS_OR_EQUAL(9, until(player, kAuto, ClipId::AutoLoop));
+  plays_within(9, player, kAuto, ClipId::AutoLoop);
 }
 
 // Nobody decides: UNSURE, with its own picture from any other state, and back to the one of QNX when it answers again.
@@ -890,7 +897,7 @@ static void test_without_a_decision_the_box_is_unsure() {
     Shot s = player.next(lost);
     TEST_ASSERT_TRUE(s.word);
     TEST_ASSERT_EQUAL(Caption::GuardSilent, s.caption);  // the words change at once
-    if (start.from == &kAuto && s.clip != ClipId::ToUnsure) TEST_ASSERT_LESS_OR_EQUAL(11, until(player, lost, ClipId::ToUnsure));
+    if (start.from == &kAuto && s.clip != ClipId::ToUnsure) plays_within(11, player, lost, ClipId::ToUnsure);
     TEST_ASSERT_GREATER_THAN(0, until(player, lost, ClipId::UnsureLoop));
     for (int i = 0; i < 200; ++i) TEST_ASSERT_TRUE(player.next(lost).clip == ClipId::UnsureLoop);  // and it stays there
     TEST_ASSERT_GREATER_THAN(0, until(player, kFault, ClipId::HomeLoop));  // QNX is back and says DRIVER

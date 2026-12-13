@@ -32,7 +32,7 @@ struct ClipInput {
 // The scene and the cause of a decision, only while the link and the decision are fresh.
 void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& d, ClipInput& out);
 
-// Without a decision, the cause is the link that is missing: one still awaited until QNX is heard for the first time, one
+// Without a decision, the cause is the link that is missing: one still awaited until QNX decides for the first time, one
 // that was lost after that.
 void name_cause(ClipInput& in, bool decided_ever);
 

@@ -153,11 +153,12 @@ void send_status(uint32_t now) {
     send_udp(buf, chaka::encode_status(tx_seq++, s, buf, sizeof(buf)));
   }
   model.bus = h.state;
-  Serial.printf("stat bus %u tec %u rec %u rx %lu tx %lu drop %lu bad %lu qnx %s bms %s car %s heap %u shows %s\n",
+  Serial.printf("stat bus %u tec %u rec %u rx %lu tx %lu drop %lu bad %lu qnx %s bms %s car %s heap %u word %s shows %s\n",
                 (unsigned)h.state, h.tx_err, h.rx_err, (unsigned long)rx_frames, (unsigned long)tx_frames,
                 (unsigned long)dropped, (unsigned long)udp_bad, qnx.alive(now) ? "up" : "down",
                 bms_seen.alive(now) ? "up" : "down", car_seen.alive(now) ? "up" : "down",
-                (unsigned)ESP.getFreeHeap(), chaka::announce_name(announcer.current()));
+                (unsigned)ESP.getFreeHeap(), chaka::announce_name(chaka::spoken(announcer.current(), model.decided_ever)),
+                chaka::announce_name(announcer.current()));
 
   // How the screen runs, and whether it costs anything to the bridge. Times in ms: per frame, and the worst ones.
   const screen_task::Stats p = screen_task::take_stats();
@@ -208,6 +209,9 @@ ScreenModel demo_model(int v) {
   return d;
 }
 
+// The last word the speaker was given, and what the button repeats. Power-on is silent: the person is at the wheel.
+chaka::Announce said = chaka::Announce::Driver;
+
 void handle_serial() {
   static char line[48];
   static size_t len = 0;
@@ -245,9 +249,8 @@ void handle_serial() {
       demo_state = v < kFirstDemo || v > kLastDemo ? 0 : v;
       Serial.printf("demo %d\n", demo_state);
     } else if (strcmp(line, "say") == 0) {
-      const chaka::Announce a = chaka::spoken(announcer.current(), model.decided_ever);
-      speaker::say(a);
-      Serial.printf("say %s\n", chaka::announce_name(a));
+      speaker::say(said);
+      Serial.printf("say %s\n", chaka::announce_name(said));
     } else if (sscanf(line, "cue %d", &v) == 1 && v >= 0 && v < chaka::kAnnounceCount) {
       speaker::tone(static_cast<chaka::Announce>(v), true);  // a manual test plays even when muted
       Serial.printf("cue %s\n", chaka::announce_name(static_cast<chaka::Announce>(v)));
@@ -272,7 +275,6 @@ void handle_serial() {
 // The state behind the screen, as the speaker names it. A tone once it changed and held.
 void announce(const ScreenModel& m, uint32_t now) {
   const chaka::Announce a = chaka::announce_state(m.qnx_alive, m.qnx_ever, m.decision_fresh, m.who_drives.decision);
-  static chaka::Announce said = chaka::Announce::Driver;  // power-on is silent: the person is at the wheel
   chaka::Announce changed;
   if (announcer.update(a, now, changed)) {
     Serial.printf("state %s\n", chaka::announce_name(changed));
@@ -292,9 +294,8 @@ void handle_button(uint32_t now) {
     changed = now;
     was_down = down;
     if (down) {
-      const chaka::Announce a = chaka::spoken(announcer.current(), model.decided_ever);
-      Serial.printf("button: say %s\n", chaka::announce_name(a));
-      speaker::say(a);
+      Serial.printf("button: say %s\n", chaka::announce_name(said));
+      speaker::say(said);
     }
   }
 }
