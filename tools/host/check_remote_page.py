@@ -299,8 +299,7 @@ def drive(browser, name, shots, car):
     p.gear("R")
     p.down(1, ".rc-accel", 0.5, 0.3)
     c(c.motors(lambda s, l, r: l < 0 and r < 0), "and R gets out")
-    # The motors say it at once, the page hears "m":1 with the next view of the car (kFrameMs later, at most)
-    c(c.wait(lambda: p.text(".rc-cause") == "Reverse manual control", 1), "in R it says so: " + p.text(".rc-cause"))
+    c(p.text(".rc-cause") == "Reverse manual control", "in R it says so: " + p.text(".rc-cause"))
     time.sleep(2.2)
     c(p.shown(".rc-shifter") and not p.shown(".rc-pill") and p.now(".rc-accel") > 0, "and in R the lever stays, also while the car moves")
     c.do("laser 900")
@@ -1136,7 +1135,7 @@ def share(browser, name, shots):
     key.up("ArrowUp")
     key.press("Enter")
     c(js("log.presses === 0") and page.locator("#play .rc-cause").text_content() == "Brake first", "site: Enter presses it, and without the brake it only says so")
-    page.wait_for_timeout(400)  # HOLD_MS: a brake on a car that has just stopped is only slowing down, it holds nothing
+    page.wait_for_timeout(400)  # HOLD comes only after HOLD_MS standing still, and the throttle was let go just now
     key.press(" ")
     key.press("Enter")
     c(js("log.presses === 1 && log.hands.hold"), "site: with HOLD it asks, and HOLD stays until the state is AUTO")
@@ -1151,13 +1150,15 @@ def share(browser, name, shots):
     told = js("JSON.stringify(log)")
     for where in (".rc-brake", ".rc-accel", ".rc-wheel", ".rc-give", "[data-gear=P]"):
         mouse.click(*at("#mirror " + where))
-    untouched = js("JSON.stringify(log)") == told
     reached = []
     page.locator("#before").focus()
-    for _ in range(30):  # on the way, Tab leaves the page once: the window blurs and lets go of HOLD, as it should
+    for _ in range(30):  # the whole page, and no further: leaving the window lets go of everything, HOLD too
         key.press("Tab")
         reached.append(js("Boolean(document.activeElement.closest('#mirror'))"))
-    c(untouched and not any(reached), "site: nobody can touch the mirror, with the mouse or with the keyboard")
+        if js("document.activeElement.id === 'after'"):
+            break
+    walked = js("document.activeElement.id === 'after'")
+    c(js("JSON.stringify(log)") == told and walked and not any(reached), "site: nobody can touch the mirror, with the mouse or with the keyboard")
 
     x, y = at("#small .rc-wheel", 0.5, 0.15)
     mouse.move(x, y)
