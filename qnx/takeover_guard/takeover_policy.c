@@ -12,6 +12,7 @@ static takeover_verdict_t answer(takeover_decision_t d, takeover_reason_t why) {
 void takeover_init(takeover_policy_t *t) {
     memset(t, 0, sizeof *t);
     t->driver_has_control = true;
+    t->agreeing = true;
     t->refused = answer(TAKEOVER_DRIVER, REASON_CAR_SILENT);
 }
 
@@ -42,12 +43,17 @@ bool takeover_on_pilot(takeover_policy_t *t, const pilot_status_t *pilot, uint64
 
 static unsigned in_range(uint16_t mm) { return mm < TAKEOVER_RANGE_MM ? mm : TAKEOVER_RANGE_MM; }
 
-static bool one_sided_for_long(takeover_policy_t *t, uint64_t now_ms) {
-    if (!t->one_sided) {
-        t->one_sided = true;
-        t->one_sided_since_ms = now_ms;
+// An obstacle that comes or goes makes the sensors disagree for a moment; a broken one, or glass, for longer. The time
+// adds up, so a sensor that flickers gets there too: only TAKEOVER_SETTLE_MS of agreement in a row clears it.
+static bool disagreed_for_long(takeover_policy_t *t, bool agree, uint64_t now_ms) {
+    if (agree != t->agreeing) {
+        const uint64_t lasted_ms = now_ms - t->agreeing_since_ms;
+        if (agree) t->disagreed_ms += lasted_ms;
+        else if (lasted_ms >= TAKEOVER_SETTLE_MS) t->disagreed_ms = 0;
+        t->agreeing = agree;
+        t->agreeing_since_ms = now_ms;
     }
-    return now_ms - t->one_sided_since_ms >= TAKEOVER_ONE_SIDED_MS;
+    return !agree && t->disagreed_ms + (now_ms - t->agreeing_since_ms) >= TAKEOVER_DISAGREE_MS;
 }
 
 // The order matters: first whether there is anything to believe, then the obstacle (which also stops an autopilot that
@@ -60,18 +66,13 @@ static takeover_verdict_t judge(takeover_policy_t *t, uint64_t now_ms) {
     const unsigned laser = in_range(t->last_car.laser_mm), ultrasonic = in_range(t->last_car.ultrasonic_mm);
     const unsigned nearest = laser < ultrasonic ? laser : ultrasonic;
     const unsigned farthest = laser < ultrasonic ? ultrasonic : laser;
-    const bool agree = farthest - nearest <= TAKEOVER_AGREE_MM;
-    // Two sensors that agree are as close as the nearest one says: 290 and 310 mm is an obstacle, not a clear path.
-    const bool obstacle = farthest < TAKEOVER_STOP_MM || (agree && nearest < TAKEOVER_STOP_MM);
-    if (obstacle) {
-        t->one_sided = false;
-        if (!t->driver_has_control) return answer(TAKEOVER_STOP, REASON_OBSTACLE);
-    } else if (!agree) {
-        // Something that comes or goes reaches one sensor before the other: brake, and give the other one a moment.
-        if (!t->driver_has_control && nearest < TAKEOVER_STOP_MM && !one_sided_for_long(t, now_ms))
-            return answer(TAKEOVER_STOP, REASON_OBSTACLE);
+    // Both inside the limit agree on what matters, however far apart: 20 and 290 mm is an obstacle.
+    const bool agree = farthest - nearest <= TAKEOVER_AGREE_MM || farthest < TAKEOVER_STOP_MM;
+    if (disagreed_for_long(t, agree, now_ms) || (!agree && t->driver_has_control))
         return answer(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE);
-    }
+    // As close as the nearest one says: 290 and 310 mm is an obstacle, not a clear path. And while they disagree, at any
+    // distance, the car brakes at once: it may be an obstacle that only one of them sees yet.
+    if ((!agree || nearest < TAKEOVER_STOP_MM) && !t->driver_has_control) return answer(TAKEOVER_STOP, REASON_OBSTACLE);
 
     if (!alive(&t->pilot, now_ms)) return answer(TAKEOVER_DRIVER, REASON_PILOT_SILENT);
     if (t->last_pilot.confidence_pct < TAKEOVER_CONFIDENCE) return answer(TAKEOVER_DRIVER, REASON_LOW_CONFIDENCE);
@@ -114,9 +115,7 @@ takeover_verdict_t takeover_decide(takeover_policy_t *t, uint64_t now_ms) {
         t->settling = true;
         t->settling_since_ms = now_ms;
     }
-    if (!settled(t, now_ms)) return t->refused;
-    t->one_sided = false;
-    return v;
+    return settled(t, now_ms) ? v : t->refused;
 }
 
 const char *takeover_decision_name(takeover_decision_t d) {

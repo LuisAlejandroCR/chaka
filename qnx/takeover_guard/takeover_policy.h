@@ -1,7 +1,8 @@
 // takeover_policy.h: who drives, AUTO, STOP or DRIVER, as pure C with no QNX API.
 // The caller feeds it what the car and the autopilot said and the current time; it answers who drives and why.
 // Anything missing, late or contradictory is DRIVER, and it stays DRIVER until a person presses the driver's button:
-// a fault that fixes itself never gives the car back. STOP ends by itself. The numbers are in takeover_limits.h.
+// a fault that fixes itself never gives the car back. An obstacle, or sensors that disagree for a moment as it comes
+// and goes, is STOP, and STOP ends by itself. The numbers are in takeover_limits.h.
 // Tested on the host by test/test_takeover.cpp.
 #pragma once
 
@@ -60,8 +61,9 @@ typedef struct {
     bool give_back_spent;        // the car repeats a request in every frame: only its first GIVE_BACK is a press
     bool settling;               // nothing is wrong, but not yet for TAKEOVER_SETTLE_MS
     uint64_t settling_since_ms;
-    bool one_sided;              // since the last clear path or obstacle, only one sensor saw an obstacle
-    uint64_t one_sided_since_ms;
+    bool agreeing;               // the two sensors, and since when they agree or disagree
+    uint64_t agreeing_since_ms;
+    uint64_t disagreed_ms;       // in all, before that: see disagreed_for_long()
     takeover_verdict_t refused;  // what is answered until things settle
 } takeover_policy_t;
 

@@ -130,7 +130,9 @@ static void stop_when_both_see_an_obstacle() {
 static void driver_when_sensors_disagree() {
     Bench b = healthy();
     b.car.ultrasonic_mm = kNear;                        // glass: the laser goes through, the ultrasound does not
-    b.step(1 + TAKEOVER_ONE_SIDED_MS / 100);
+    b.step(TAKEOVER_DISAGREE_MS / 100);
+    CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));      // it brakes at once, for the nearest one
+    b.step();
     CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE));
     b.car.laser_mm = 600;
     b.car.ultrasonic_mm = 600 + TAKEOVER_AGREE_MM;
@@ -138,9 +140,11 @@ static void driver_when_sensors_disagree() {
     CHECK(b.waits_for_the_button());
     b.press();
     CHECK(b.drives());
-    b.car.ultrasonic_mm++;
+    b.car.ultrasonic_mm++;                              // the same when none of them is inside the limit
     b.step();
-    CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE));  // none of them sees an obstacle: at once
+    CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+    b.step(TAKEOVER_DISAGREE_MS / 100);
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE));
 }
 
 // A hand in front of the car, or leaving it, reaches one sensor before the other. If that were a fault, every
@@ -149,13 +153,13 @@ static void one_sensor_sees_the_obstacle_first() {
     Bench b = healthy();
     for (int i = 0; i < 3; i++) {
         b.car.laser_mm = kNear;
-        b.step(TAKEOVER_ONE_SIDED_MS / 100);
+        b.step(TAKEOVER_DISAGREE_MS / 100);
         CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));  // it brakes at once, for the nearest one
         b.car.ultrasonic_mm = kNear;
         b.step(20);
         CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
         b.car.laser_mm = kFar;
-        b.step(TAKEOVER_ONE_SIDED_MS / 100);
+        b.step(TAKEOVER_DISAGREE_MS / 100);
         CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
         b.car.ultrasonic_mm = kFar;
         b.step(5);
@@ -164,17 +168,64 @@ static void one_sensor_sees_the_obstacle_first() {
         CHECK(b.drives());                              // and nobody had to press anything
     }
     b.car.laser_mm = kNear;                             // the other one never sees it: they disagree
-    b.step(TAKEOVER_ONE_SIDED_MS / 100);
+    b.step(TAKEOVER_DISAGREE_MS / 100);
     CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
     b.step();
     CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE));
+}
 
-    b = healthy();
-    for (int i = 0; i < 20; i++) {                      // a sensor that flickers does not stop the clock
-        b.car.laser_mm = i % 2 ? kFar : kNear;
-        b.step();
+// On its way in or out, an obstacle also gives readings that disagree with none of them inside the limit.
+static void a_moving_obstacle_never_needs_the_button() {
+    const uint16_t ways[][2] = {{kFar, 400}, {400, kFar}, {kFar, 600}, {600, kFar}, {kFar, 250}, {250, kFar}};
+    for (const auto &way : ways) {
+        for (int frames = 1; frames <= 2; frames++) {
+            Bench b = healthy();
+            b.car.laser_mm = way[0];                    // it comes
+            b.car.ultrasonic_mm = way[1];
+            b.step(frames);
+            CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+            b.car.laser_mm = b.car.ultrasonic_mm = 250;
+            b.step(3);                                  // even a quick hand, gone before the agreement counts as one
+            CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+            b.car.laser_mm = way[0];                    // and it goes
+            b.car.ultrasonic_mm = way[1];
+            b.step(frames);
+            CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+            b.car.laser_mm = b.car.ultrasonic_mm = kFar;
+            b.step(5);
+            CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+            b.step();
+            CHECK(b.drives());
+        }
     }
-    CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE));
+}
+
+// The time in disagreement adds up, so a sensor that comes and goes ends in DRIVER too, with the way clear or not.
+static void a_sensor_that_flickers_ends_in_driver() {
+    for (const uint16_t steady : {kFar, kNear}) {
+        for (int agreeing = 1; agreeing <= 4; agreeing++) {
+            Bench b = healthy();
+            b.car.laser_mm = b.car.ultrasonic_mm = steady;
+            b.step(10);
+            for (int i = 0; i <= 5 * (agreeing + 1); i++) {  // five bad readings add up to 500 ms: the next one counts
+                b.car.laser_mm = i % (agreeing + 1) ? steady : kFar + kNear - steady;
+                b.step();
+                if (i < 5 * (agreeing + 1)) CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+            }
+            CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE));
+            b.car.laser_mm = b.car.ultrasonic_mm = kFar;
+            b.step(20);
+            CHECK(b.waits_for_the_button());
+        }
+    }
+    Bench b = healthy();                                // agreeing for long enough clears it: no old time is kept
+    for (int i = 0; i < 10; i++) {
+        b.car.laser_mm = kNear;
+        b.step(4);
+        b.car.laser_mm = kFar;
+        b.step(1 + TAKEOVER_SETTLE_MS / 100);
+        CHECK(b.drives());
+    }
 }
 
 static void driver_when_a_sensor_is_missing() {
@@ -266,6 +317,8 @@ struct Fault {
     takeover_reason_t reason;
     void (*set)(Bench &b, bool broken);
 };
+// Steps with the fault until QNX says DRIVER for any of them: what disagrees takes the longest.
+constexpr int kFaultSteps = 1 + TAKEOVER_DISAGREE_MS / 100;
 static const Fault kFaults[] = {
     {REASON_CAR_SILENT, [](Bench &b, bool broken) { b.car_talks = !broken; }},
     {REASON_SENSOR_MISSING, [](Bench &b, bool broken) { b.car.laser_valid = !broken; }},
@@ -278,7 +331,7 @@ static void a_fixed_fault_waits_for_the_button() {
     for (const Fault &f : kFaults) {
         Bench b = healthy();
         f.set(b, true);
-        b.step(5);
+        b.step(kFaultSteps);
         CHECK(b.says(TAKEOVER_DRIVER, f.reason));
         f.set(b, false);
         b.step(5);
@@ -312,7 +365,7 @@ static void a_press_during_the_fault_is_not_kept() {
         CHECK(b.drives());
 
         f.set(b, true);                                 // pressed a moment too early: the fault is not gone for good yet
-        b.step(5);
+        b.step(kFaultSteps);
         f.set(b, false);
         b.step(2);
         b.press();
@@ -322,7 +375,7 @@ static void a_press_during_the_fault_is_not_kept() {
         // Pressed during the fault by a car that repeats it for ever: fixing the fault is not a press either.
         b.press();
         f.set(b, true);
-        b.step(5);
+        b.step(kFaultSteps);
         b.car.driver = DRIVER_GIVE_BACK;
         b.step(10);
         f.set(b, false);
@@ -481,6 +534,8 @@ static void a_fault_during_a_stop_waits_for_the_button() {
 
 static void autopilot_returns_only_when_things_settle() {
     Bench b = healthy();
+    b.car.ultrasonic_mm = 600;
+    b.step(kFaultSteps);
     for (int i = 0; i < 10; i++) {                      // a reading that flickers never gives the car back
         b.car.ultrasonic_mm = i % 2 ? kFar : 600;
         b.step();
@@ -492,9 +547,10 @@ static void autopilot_returns_only_when_things_settle() {
     CHECK(b.waits_for_the_button());
     b.car.driver = DRIVER_GIVE_BACK;
     b.step(3);
-    b.car.ultrasonic_mm = 600;                          // it fails again right after the press: the press is spent
+    b.car.ultrasonic_valid = false;                     // it fails again right after the press: the press is spent
     b.step();
-    CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE));
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSOR_MISSING));
+    b.car.ultrasonic_valid = true;
     b.car.ultrasonic_mm = kFar;
     b.step(20);
     CHECK(b.waits_for_the_button());
@@ -564,6 +620,8 @@ int main() {
     stop_when_both_see_an_obstacle();
     driver_when_sensors_disagree();
     one_sensor_sees_the_obstacle_first();
+    a_moving_obstacle_never_needs_the_button();
+    a_sensor_that_flickers_ends_in_driver();
     driver_when_a_sensor_is_missing();
     driver_when_confidence_is_low();
     driver_when_someone_goes_silent();
