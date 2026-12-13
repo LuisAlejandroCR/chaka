@@ -22,7 +22,7 @@ const char* announce_name(Announce a) {
   return "?";
 }
 
-Announce spoken(Announce a) { return a == Announce::Unsure || a == Announce::Lost ? Announce::Driver : a; }
+Announce spoken(Announce a) { return a == Announce::Lost ? Announce::Unsure : a; }
 
 bool AnnounceDebounce::update(Announce a, uint32_t now_ms, Announce& out) {
   if (!started_) {

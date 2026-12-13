@@ -1,7 +1,7 @@
 // clip_player.h: which frame of which clip the car screen shows next, and the words over it.
 // Pure logic (no Arduino). It only follows the decision of QNX: the words change at once, the picture changes at the
 // next frame where the running clip can be left without a jump. A change with no clip of its own goes through a short
-// blackout. Without a fresh decision the person drives: the screen says DRIVER and names the link that is missing.
+// blackout. DRIVER is an answer of QNX. Without a fresh one the screen says UNSURE and names the link that is missing.
 // The link icons keep one rule: steady is connected; blinking (CAN, QNX) or filling up (Wi-Fi) is waiting or down. The
 // intro plays with the name of the project alone: no icons and no state until its last frame.
 #pragma once
@@ -13,8 +13,8 @@
 
 namespace chaka {
 
-// What the screen is about. Home: the person drives, because QNX said so or because it says nothing (fail closed).
-enum class Scene : uint8_t { Home, Auto, Stop };
+// What the screen is about. Home: QNX says that the person drives. Unsure: QNX says nothing, and the car stops (fail closed).
+enum class Scene : uint8_t { Home, Auto, Stop, Unsure };
 
 enum class Caption : uint8_t {
   None, YouAreDriving, SensorsDisagree, CarSilent, SensorMissing, PilotSilent, LowConfidence, PathClear, ObstacleAhead, GuardSilent,
@@ -23,8 +23,8 @@ enum class Caption : uint8_t {
 
 struct ClipInput {
   bool can_up = false, wifi_up = false, qnx_up = false;
-  Scene scene = Scene::Home;
-  bool warning = true;   // the person drives because something failed, not because they asked
+  Scene scene = Scene::Unsure;
+  bool warning = false;  // the person drives because something failed, not because they asked
   Caption caption = Caption::GuardSilent;
 };
 

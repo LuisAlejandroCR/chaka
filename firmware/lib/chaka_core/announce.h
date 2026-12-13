@@ -19,7 +19,7 @@ Announce announce_state(bool qnx_alive, bool qnx_ever, bool decision_fresh, Take
 
 const char* announce_name(Announce a);
 
-// What the speaker says for a state. The screen never says UNSURE: without a decision the person drives, so it is DRIVER.
+// What the speaker says for a state. The screen has one word for no fresh decision, UNSURE, so losing the link sounds the same.
 Announce spoken(Announce a);
 
 // Reports a new state once it held for hold_ms. The first state seen is the baseline and is never reported,
