@@ -122,14 +122,30 @@ test("the memory has a limit, and the file says that lines are missing", () => {
   assert.doesNotMatch(run(auto).about, /missing/);
 });
 
-test("the demo downloads with the same functions, without the new fields", () => {
+test("the demo downloads with the same functions, and its warnings have columns of their own", () => {
   assert.deepEqual(JSON.parse(toJson(demo)), demo);
   const rows = toCsv(demo).split("\r\n");
-  assert.equal(rows[0], "case,step,decision,reason,laser_mm,ultrasonic_mm,pilot_confidence,lost,button,source,date");
-  assert.match(rows[1], /,Simulated replay,Simulated$/);
+  assert.equal(rows[0], "case,step,decision,reason,laser_mm,ultrasonic_mm,pilot_confidence,lost,button,source,date,seconds_left,raised,still_wrong,wheels");
+  assert.match(rows[1], /,Simulated replay,Simulated,,,,$/);
   assert.equal(rows.length, 2 + demo.cases.flatMap((c) => c.steps).length);
-  assert.equal(rows[2], "Obstacle,2,STOP,obstacle ahead,200,210,,,,Simulated replay,");
-  assert.ok(rows.includes("Wi-Fi lost,2,,,,,,wifi,,Simulated replay,"));
+  assert.equal(rows[2], "Obstacle,2,STOP,obstacle ahead,200,210,,,,Simulated replay,,,,,");
+  assert.ok(rows.includes("Wi-Fi lost,2,,,,,,wifi,,Simulated replay,,,,,"));
+  assert.ok(rows.includes("Nobody answers,3,TAKEOVER,pilot silent,900,900,,,,Simulated replay,,6,yes,,"));
+  assert.ok(rows.includes("Nobody answers,4,DRIVER,nobody took over,900,900,,,,Simulated replay,,,,pilot silent,"));
+  assert.ok(toCsv(run(auto, stop, auto)).startsWith("case,step,decision,reason,laser_mm,ultrasonic_mm,pilot_confidence,lost,button,source,date\r\n"), "the others keep their columns");
+});
+
+test("a warning, how it ended and what is still wrong are lines of the record, and the one that insists is another", () => {
+  const warned = { ...auto, decision: "TAKEOVER", reason: "sensor missing", left: 10, laser: null }, louder = { ...warned, left: 6, raised: true };
+  const nobody = { ...warned, left: undefined, decision: "DRIVER", reason: "nobody took over", still: "sensor missing" };
+  const lost = run(auto, warned, { ...warned, left: 8 }, louder, nobody, { ...auto, decision: "DRIVER", reason: "nobody took over" }, press(driver, "give back"), auto);
+  assert.deepEqual(brief(lost), [["sensors", "Sensor missing", "AUTO", "TAKEOVER", "TAKEOVER", "DRIVER", "DRIVER", "AUTO give back"]]);
+  const [, first, second, ended, waits] = lost.cases[0].steps;
+  assert.deepEqual([first.left, first.raised, second.left, second.raised, ended.left, ended.still, waits.still], [10, undefined, 6, true, undefined, "sensor missing", undefined]);
+  assert.match(first.what, /A sensor gives no reading\. The car goes on, and QNX asks the driver/);
+  assert.match(ended.what, /Nobody took over/);
+  const taken = run(auto, press(warned, "take"), { ...driver, still: "sensor missing", laser: null }, driver, press(driver, "give back"), auto);
+  assert.equal(taken.cases[0].steps.find((s) => s.press === "take").reason, "driver took over");
 });
 
 test("cells are quoted, empty when missing, and never a formula", () => {

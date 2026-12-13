@@ -38,6 +38,21 @@
       { "what": "The way is clear, and the autopilot drives. The driver can take the car at any moment.", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] },
       { "what": "The driver pressed the button and took the car. It stops and waits.", "press": "take", "scene": "clear", "decision": "DRIVER", "reason": "driver took over", "laser": 900, "sound": 900, "lost": [] },
       { "what": "The driver pressed the button, and the autopilot drives again.", "press": "give back", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] }
+    ] },
+    { "id": "laser", "title": "Laser out", "steps": [
+      { "what": "The way is clear, and the autopilot drives.", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The laser goes out. The sound still watches the road, so the car goes on for ten seconds and asks the driver.", "scene": "clear", "decision": "TAKEOVER", "reason": "sensor missing", "left": 10, "laser": null, "sound": 900, "lost": [] },
+      { "what": "The driver takes over, and the car slows to a stop.", "press": "take", "scene": "clear", "decision": "DRIVER", "reason": "driver took over", "still": "sensor missing", "laser": null, "sound": 900, "lost": [] },
+      { "what": "The laser is back. The car still waits for the driver.", "scene": "clear", "decision": "DRIVER", "reason": "driver took over", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The driver pressed the button, and the autopilot drives again.", "press": "give back", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] }
+    ] },
+    { "id": "nobody", "title": "Nobody answers", "steps": [
+      { "what": "The way is clear, and the autopilot drives.", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The autopilot goes silent. The car goes on for ten seconds, and asks the driver.", "scene": "clear", "decision": "TAKEOVER", "reason": "pilot silent", "left": 10, "laser": 900, "sound": 900, "lost": [] },
+      { "what": "Four seconds and no answer: the warning insists.", "scene": "clear", "decision": "TAKEOVER", "reason": "pilot silent", "left": 6, "raised": true, "laser": 900, "sound": 900, "lost": [] },
+      { "what": "Ten seconds, and nobody took over. The car slows to a stop.", "scene": "clear", "decision": "DRIVER", "reason": "nobody took over", "still": "pilot silent", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The autopilot is back, and somebody pressed the button to say: I am here. The car still waits.", "scene": "clear", "decision": "DRIVER", "reason": "driver took over", "laser": 900, "sound": 900, "lost": [] },
+      { "what": "The driver pressed the button, and the autopilot drives again.", "press": "give back", "scene": "clear", "decision": "AUTO", "reason": "path clear", "laser": 900, "sound": 900, "lost": [] }
     ] }
   ]
 }

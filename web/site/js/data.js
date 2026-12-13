@@ -24,8 +24,8 @@ export function addEvents(recording, answer) {
   return { server, last, date: recording.date ?? date, dropped: recording.dropped || missed || lines.length > KEEP, lines: lines.slice(-KEEP) };
 }
 
-const same = (a, b) => a?.decision === b.decision && a?.reason === b.reason;
-const driving = (line) => line?.decision === "AUTO" || line?.decision === "STOP";  // not the driver
+const same = (a, b) => a?.decision === b.decision && a?.reason === b.reason && a?.still === b.still && a?.raised === b.raised;
+const driving = (line) => ["AUTO", "STOP", "TAKEOVER"].includes(line?.decision);  // not the driver
 
 // A press comes with the answer from before it, and the demo wants it on the line that it led to.
 // The car also asks for the driver by itself when it stops hearing QNX, and the frame does not say which. So "take" only stays
@@ -59,7 +59,7 @@ function joinRepeated(lines) {
   return joined;
 }
 
-const isFault = (line) => !line.decision || line.lost.length > 0 || (line.decision === "DRIVER" && line.reason !== "driver took over");
+const isFault = (line) => !line.decision || line.lost.length > 0 || line.decision === "TAKEOVER" || (line.decision === "DRIVER" && (line.reason !== "driver took over" || Boolean(line.still)));
 
 const FAULTS = {
   "car silent": ["can", "Car silent", "QNX no longer hears the car, and calls the driver."],
@@ -74,11 +74,14 @@ function fault(line) {
   if (line.lost.includes("wifi")) return ["wifi", "Wi-Fi lost", "The Wi-Fi is gone. No answer from QNX reaches the car."];
   if (line.lost.includes("qnx") && line.decision) return ["qnx", "Bridge lost", "The bridge in QNX is gone. No answer reaches the car."];
   if (line.lost.includes("qnx")) return ["qnx", "QNX lost", "QNX does not answer."];
-  return FAULTS[line.reason] ?? ["qnx", "Guard lost", "Nobody decides in QNX: the guard is not there."];
+  return FAULTS[line.still ?? line.reason] ?? ["qnx", "Guard lost", "Nobody decides in QNX: the guard is not there."];
 }
 
 function sentence(line, before) {
   if (line.press && same(before, line)) return "The driver pressed the button, and QNX still says the same.";
+  if (line.decision === "TAKEOVER") return line.raised ? "Nobody answers, and QNX insists." : `${fault(line)[2].split(".")[0].replace(/, and QNX calls the driver$/, "")}. The car goes on, and QNX asks the driver to take over.`;
+  if (line.reason === "nobody took over") return before?.reason === line.reason ? "The fault is gone. QNX still waits for the driver." : "Nobody took over in time. The car slows down and stops.";
+  if (line.decision === "DRIVER" && line.still) return before?.decision === "TAKEOVER" ? "The driver took over. The fault is still there." : "The driver has the car, and the fault is still there.";
   if (line.reason === "pilot silent" && before && (before.reason === "car silent" || !before.decision)) return "QNX hears the car again, and its autopilot comes last.";
   if (isFault(line)) return fault(line)[2];
   if (line.press === "take") return "The car asked for the driver: somebody pressed the button, or it stopped hearing QNX.";
@@ -99,8 +102,11 @@ function nameOf(steps) {
 }
 
 function toStep(line, before) {
-  const { press, scene, decision, reason, laser, sound, confidence, lost } = line;
-  return { what: sentence(line, before), ...(press && { press }), scene, decision, reason, laser, sound, confidence, lost };
+  const { press, scene, decision, reason, left, raised, still, laser, sound, confidence, lost, moving, blocked } = line;
+  return {
+    what: sentence(line, before), ...(press && { press }), scene, decision, reason, ...(Number.isFinite(left) && { left }), ...(raised && { raised }), ...(still && { still }),
+    laser, sound, confidence, lost, ...(moving && { moving }), ...(blocked && { blocked }),
+  };
 }
 
 // A case goes from AUTO to the next AUTO, which also opens the case after it. The first and the last one may be cut: they
@@ -144,14 +150,17 @@ export function toJson(run) {
 }
 
 const COLUMNS = ["case", "step", "decision", "reason", "laser_mm", "ultrasonic_mm", "pilot_confidence", "lost", "button", "source", "date"];
+const MORE = ["seconds_left", "raised", "still_wrong", "wheels"];  // only in a record that has them: the others keep the columns they had
 
 /** The text of the CSV file (RFC 4180), one row per step. A missing reading is an empty cell, never a zero. The date of
  *  the record is only in the first row. */
 export function toCsv(run) {
+  const more = run.cases.some((c) => c.steps.some((s) => Number.isFinite(s.left) || s.still || s.moving || s.blocked));
   const rows = run.cases.flatMap((c) => c.steps.map((s, i) => [c.title, i + 1, s.decision, s.reason, number(s.laser),
-    number(s.sound), number(s.confidence), (s.lost ?? []).join(" "), s.press, run.source.label, ""]));
-  if (rows.length) rows[0][COLUMNS.length - 1] = run.date;
-  return [COLUMNS, ...rows].map((row) => `${row.map(cell).join(",")}\r\n`).join("");
+    number(s.sound), number(s.confidence), (s.lost ?? []).join(" "), s.press, run.source.label, "",
+    ...(more ? [number(s.left), s.raised ? "yes" : "", s.still, s.blocked ? "blocked" : s.moving ? "by hand" : ""] : [])]));
+  if (rows.length) rows[0][COLUMNS.indexOf("date")] = run.date;
+  return [[...COLUMNS, ...(more ? MORE : [])], ...rows].map((row) => `${row.map(cell).join(",")}\r\n`).join("");
 }
 
 const number = (n) => (Number.isFinite(n) && n >= 0 ? n : null);

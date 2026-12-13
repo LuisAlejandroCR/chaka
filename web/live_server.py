@@ -46,12 +46,15 @@ UNTIL_STDIN_CLOSES = "exec 3<&0; {} & reader=$!; (cat <&3; kill $reader) >/dev/n
 LISTEN = UNTIL_STDIN_CLOSES.format(SSH + "-M root@127.0.0.1 'cat /dev/chaka/can'")
 BASH = (["wsl", "-d", "Ubuntu-24.04", "-e"] if os.name == "nt" else []) + ["bash", "-c"]
 
-# What the guard can say (qnx/takeover_guard/takeover_policy.c): the only decision that goes with each reason.
-REASONS = {"path clear": "AUTO", "obstacle ahead": "STOP", **dict.fromkeys((
-    "driver took over", "car silent", "sensor missing", "sensors disagree", "pilot silent", "low confidence"), "DRIVER")}
+# What the guard can say (qnx/takeover_guard/takeover_policy.c): the decisions that go with each reason.
+WARNED = ("sensor missing", "sensors disagree", "pilot silent", "low confidence")  # TAKEOVER: the car goes on, and a person is asked
+REASONS = {"path clear": ("AUTO",), "obstacle ahead": ("STOP",), **dict.fromkeys(("driver took over", "car silent", "nobody took over"), ("DRIVER",)),
+           **dict.fromkeys(WARNED, ("DRIVER", "TAKEOVER"))}
 DECISION = re.compile(
     r"^decision: (\w+)\nreason: (.+)\ncar: (fresh|silent), laser (missing|\d+ mm), ultrasonic (missing|\d+ mm)\n"
-    r"(?:autopilot: (fresh|silent), confidence (\d+) %\ndriver: .+\n)?bridge: (open|missing)$", re.M)
+    r"(?:autopilot: (fresh|silent), confidence (\d+) %\ndriver: .+\n)?bridge: (open|missing)$"
+    # A guard from before TAKEOVER does not have these two lines.
+    r"(?:\nwarning: (?:none|(\d+) s left(, raised)?)\nstill wrong: (.+))?", re.M)
 LINK = re.compile(r"^link: (up|down)$", re.M)
 NO_GUARD = re.compile(r"(?:qnx\n)?link: (?:up|down)\n.*|qnx\n", re.S)
 
@@ -82,9 +85,9 @@ def read_answer(text):
     said, link = DECISION.search(text), LINK.search(text)
     if not said and NO_GUARD.fullmatch(text):
         return "no guard", step
-    if not said or REASONS.get(said[2]) != said[1] or (said[8] == "open" and not link):
+    if not said or said[1] not in REASONS.get(said[2], ()) or (said[1] == "TAKEOVER") != bool(said[9]) or (said[8] == "open" and not link):
         return "off", {**step, "lost": LOST["off"]}
-    decision, reason, car, laser, sound, pilot, confidence, bridge = said.groups()
+    decision, reason, car, laser, sound, pilot, confidence, bridge, left, raised, still = said.groups()
     state = ("no bridge" if bridge == "missing" else "no wifi" if link[1] == "down" else "no can" if car == "silent" else "live")
 
     def mm(reading):
@@ -92,7 +95,9 @@ def read_answer(text):
 
     return state, {"scene": {"obstacle ahead": "block", "sensors disagree": "glass"}.get(reason, "clear"),
                    "decision": decision, "reason": reason, "laser": mm(laser), "sound": mm(sound),
-                   "confidence": int(confidence) if pilot == "fresh" else None, "lost": LOST.get(state, [])}
+                   "confidence": int(confidence) if pilot == "fresh" else None, "lost": LOST.get(state, []),
+                   # Only when there is something to say: a page from before them ignores them.
+                   **({"left": int(left)} if left else {}), **({"raised": True} if raised else {}), **({"still": still} if still in REASONS else {})}
 
 
 class Live:
@@ -122,7 +127,7 @@ class Live:
         """The readings change all the time and are not events; what QNX decides, why, and what is lost are."""
         (self.state, self.step), self.at = read_answer(text), time.monotonic()
         source = self.source()
-        known = [self.step["decision"], self.step["reason"], self.step["lost"], source]
+        known = [self.step["decision"], self.step["reason"], self.step["lost"], self.step.get("raised"), self.step.get("still"), source]
         if source and known != self.known:
             self.known = known
             self._add(self.step)
@@ -235,11 +240,13 @@ def made_up(step):
     if step["decision"] is None and not silent:
         return frame, "qnx\nlink: up\n"
     laser, sound = ("missing" if mm is None else f"{mm} mm" for mm in (step["laser"], step["sound"]))
+    warning = f"{step['left']} s left{', raised' if step.get('raised') else ''}" if step["decision"] == "TAKEOVER" else "none"
     return frame, (
         f"qnx\ndecision: {'DRIVER' if silent else step['decision']}\nreason: {'car silent' if silent else step['reason']}\n"
         f"car: {'silent' if silent else 'fresh'}, laser {laser}, ultrasonic {sound}\n"
         f"autopilot: {'silent' if silent else 'fresh'}, confidence {step.get('confidence') or 90} %\n"
         f"driver: {'has control' if step['reason'] == 'driver took over' else 'watching'}\nbridge: open\n"
+        f"warning: {warning}\nstill wrong: {step.get('still', 'none')}\n"
         f"link: {'down' if 'wifi' in step['lost'] else 'up'}\n")
 
 
