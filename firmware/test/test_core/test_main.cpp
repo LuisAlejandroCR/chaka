@@ -453,6 +453,18 @@ static void test_a_press_is_told_from_a_loss() {
   TEST_ASSERT_FALSE(r.by_itself());
 }
 
+// A sensor that got stuck goes on showing its last reading: "nothing near", for ever.
+static void test_an_old_reading_is_a_missing_sensor() {
+  const Distance d = typed_distance(900);
+  for (const uint32_t at : {0u, 5000u, 0xFFFFFF80u}) {  // the clock wraps around in the last one
+    TEST_ASSERT_TRUE(still_valid(d, at, at).valid);
+    TEST_ASSERT_EQUAL_UINT16(900, still_valid(d, at, at + 299).mm);
+    TEST_ASSERT_TRUE(still_valid(d, at, at - 2).valid);  // stored a moment after the clock was read
+    for (const uint32_t age : {300u, 301u, 1000u, 30000u, 600000u}) TEST_ASSERT_FALSE(still_valid(d, at, at + age).valid);
+  }
+  TEST_ASSERT_FALSE(still_valid(Distance{}, 5000, 5000).valid);
+}
+
 static void test_press_needs_to_hold() {
   PressDetector b;
   TEST_ASSERT_FALSE(b.pressed(false, 0));
@@ -1554,6 +1566,7 @@ int main(int, char**) {
   RUN_TEST(test_a_press_qnx_could_not_obey_is_not_undone);
   RUN_TEST(test_lost_decisions_ask_for_the_driver);
   RUN_TEST(test_a_press_is_told_from_a_loss);
+  RUN_TEST(test_an_old_reading_is_a_missing_sensor);
   RUN_TEST(test_press_needs_to_hold);
   RUN_TEST(test_loose_button_counts_once);
   RUN_TEST(test_motors_start_stopped);

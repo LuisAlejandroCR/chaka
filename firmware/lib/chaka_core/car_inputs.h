@@ -27,6 +27,10 @@ Distance laser_distance(uint16_t raw_mm);
 // nobody is there; a pulse cut off by the wait (ended = false) means there was no echo in range.
 Distance ultrasonic_distance(bool started, bool ended, uint32_t pulse_us);
 
+// What is left of a reading taken at at_ms: after this long, a missing sensor. A stuck one must not look alive.
+constexpr uint32_t kReadingMaxAgeMs = 300;
+Distance still_valid(const Distance& d, uint32_t at_ms, uint32_t now_ms);
+
 // A distance typed on the serial port, for a rehearsal with no sensors and no knobs. It looks like a reading of a real
 // sensor: never farther than kFarMm. A negative number is not a distance.
 Distance typed_distance(int mm);

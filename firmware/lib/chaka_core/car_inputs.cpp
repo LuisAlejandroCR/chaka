@@ -34,6 +34,12 @@ Distance ultrasonic_distance(bool started, bool ended, uint32_t pulse_us) {
   return seen(pulse_us * 343 / 2000);  // 343 m/s, there and back
 }
 
+Distance still_valid(const Distance& d, uint32_t at_ms, uint32_t now_ms) {
+  // Signed: the sensors are read in a task of their own, which may have stored this one a moment after now_ms was taken.
+  const int32_t age = static_cast<int32_t>(now_ms - at_ms);
+  return age < static_cast<int32_t>(kReadingMaxAgeMs) ? d : Distance{};
+}
+
 Distance typed_distance(int mm) { return mm < 0 ? Distance{} : seen(static_cast<uint32_t>(mm)); }
 
 const char* source_name(Source s) {
