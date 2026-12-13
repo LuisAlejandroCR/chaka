@@ -118,9 +118,9 @@ test("nothing published carries a time", () => {
 });
 
 test("the real run says what was real and what was typed, has its date once, and only words that the guard of QNX can say", () => {
-  assert.deepEqual([real.source, real.date], [{ kind: "recorded", label: "Recorded on the real boards and QNX, distances typed by hand" }, "2026-12-13"]);
+  assert.deepEqual([real.source, real.date], [{ kind: "recorded", label: "Recorded on the real boards and QNX, events typed by hand" }, "2026-12-13"]);
   assert.ok(real.cases.some((c) => c.steps.some((s) => s.press)) && real.about.includes("the distances and the presses of the button were typed"));
-  assert.match(viewer, /The distances and the button presses were typed by hand\./);
+  assert.match(viewer, /What happened to the car was typed by hand\. Every answer is from QNX\./);
   assert.equal(realText.split(real.date).length, 2);
   assert.deepEqual([real.stop_mm, real.range_mm, real.cases.map((c) => c.id)], [run.stop_mm, run.range_mm, run.cases.map((c) => c.id)]);
   const policy = readFileSync(new URL("../../qnx/takeover_guard/takeover_policy.c", import.meta.url), "utf8");
