@@ -103,9 +103,9 @@ const drawing = (n) => `
  </div></section>
 
  <footer class="rc-bottom"><button type="button" class="rc-give is-off"></button></footer>
- <div class="rc-upright"><svg viewBox="0 0 96 96" fill="none" aria-hidden="true"><rect x="31" y="14" width="34" height="68" rx="8" fill="#131316" stroke="#52525C" stroke-width="2.5"/><path d="M43 21h10" stroke="#52525C" stroke-width="2.5" stroke-linecap="round"/></svg>
-  <b>Turn the phone</b>sideways to drive</div>
-</div></div>`;
+</div></div>
+<div class="rc-upright"><svg viewBox="0 0 96 96" fill="none" aria-hidden="true"><rect x="31" y="14" width="34" height="68" rx="8" fill="#131316" stroke="#52525C" stroke-width="2.5"/><path d="M43 21h10" stroke="#52525C" stroke-width="2.5" stroke-linecap="round"/></svg>
+  <b>Turn the phone</b>sideways to drive</div>`;
 
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -186,7 +186,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     [...GEARS].forEach((g, i) => {
       const at = online && g === v.gear, suggested = mode === "STOP" && g === "R" && v.gear === "D";
       for (const node of [gears[i], letters[i]]) { flag(node, "is-active", at); flag(node, "is-suggested", suggested); }
-      flag(gears[i], "is-asked", g === wants && !at);
+      flag(gears[i], "is-asked", g === (sliding || asked) && !at);
       attr(gears[i], "aria-pressed", at);
     });
     text(el.secs, v.secondsLeft + "s");
