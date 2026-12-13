@@ -26,10 +26,11 @@ from playwright.sync_api import sync_playwright
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "firmware"))
-from join_remote_page import join, pack  # noqa: E402
+from join_remote_page import PHOTOS, join, pack, photo  # noqa: E402
 
 LINUX = ["wsl", "-d", "Ubuntu-24.04", "--cd", ROOT, "-e"] if os.name == "nt" else []
 PORT, SIZE, SMALL = 8391, {"width": 844, "height": 390}, {"width": 667, "height": 331}
+LOW = {"width": 844, "height": 331}  # the same phone with the bars of Safari
 MOTORS = re.compile(r"^motors (.+), speed .*, now (-?\d+)/(-?\d+)")
 FINGERS = """
 window.fingers = {};
@@ -85,7 +86,7 @@ class Phone:
 
     def lift(self):
         """Every finger off the glass, also those the page has forgotten."""
-        if self.touches:
+        if self.touches and self.at:
             self.touches.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
             self.at.clear()
         self.up(*list(self.at))
@@ -123,6 +124,14 @@ class Phone:
         self.tap(2, f"[data-gear={letter}]")
         time.sleep(0.3)
         self.up(1)
+
+
+    def steering(self):
+        """What the wheel shows, in the units of what is sent."""
+        return round(float(re.search(r"-?[\d.]+", self.js("document.querySelector('.rc-rotor').style.transform"))[0]) / 1.1)
+
+    def dressed(self):
+        return all(self.has(".rc", "has-" + piece) for piece in PHOTOS)
 
 
 class Check:
@@ -227,7 +236,7 @@ def drive(browser, name, shots, car):
 
     mark = c.mark()
     p.up(1, 2)
-    c(p.now(".rc-rotor") == p.now(".rc-accel") == 0, "the wheel goes back to the centre, and the throttle to zero")
+    c(p.now(".rc-accel") == 0 and c.wait(lambda: p.now(".rc-rotor") == 0, 0.8), "the wheel goes back to the centre, and the throttle to zero")
     c(not p.shown(".rc-shifter"), "row 3: released, it slows down, and the lever is not back yet")
     c(c.wait(lambda: p.shown(".rc-shifter")) and c.when(mark, "motors stopped") is not None, "it is back once the car stands still")
 
@@ -348,17 +357,23 @@ def drive(browser, name, shots, car):
     c(c.motors(lambda s, l, r: (l, r) == (0, 0)) and p.has(".rc-brake", "is-pressed"), "and space brakes")
     for key in ("ArrowUp", "ArrowLeft", " "):
         p.page.keyboard.up(key)
-    c(p.now(".rc-rotor") == p.now(".rc-accel") == 0 and not p.has(".rc-brake", "is-pressed"), "released, nothing stays pressed")
+    c(p.now(".rc-accel") == 0 and p.has(".rc-hold", "is-visible") and p.now(".rc-rotor") < -10, "released, the car stands still: HOLD, and the wheel where it was")
 
     if p.touches:  # only Chromium counts them
         count = lambda: {m["name"]: m["value"] for m in p.touches.send("Performance.getMetrics")["metrics"]}["LayoutCount"]
         p.touches.send("Performance.enable")
         p.down(2, ".rc-wheel", 0.1, 0.5)
         p.page.wait_for_timeout(300)
-        before = count()
+        before, was = count(), p.now(".rc-rotor")
         p.move(2, 0, -60, 30)
-        c(count() - before <= 1 and p.now(".rc-rotor") > 40, f"the wheel turns with no layout ({count() - before} in 30 moves)")
+        c(count() - before <= 1 and p.now(".rc-rotor") > was + 40, f"the wheel turns with no layout ({count() - before} in 30 moves)")
+        p.down(1, ".rc-accel", 0.5, 0.3)
+        p.page.wait_for_timeout(700)
+        before = count()
         p.up(2)
+        p.page.wait_for_timeout(700)
+        c(count() - before <= 1 and p.now(".rc-rotor") == 0, f"and goes back with none ({count() - before} in half a second)")
+        p.up(1)
 
     style = p.js("(()=>{const s=getComputedStyle(document.querySelector('.rc-rotor'));"
                  "return [s.touchAction, s.userSelect || s.webkitUserSelect]})()")
@@ -376,6 +391,288 @@ def drive(browser, name, shots, car):
     c(not p.has(".rc-brake", "is-pressed"), "and nothing answers to a finger")
     c.shot(p, "offline")
     p.context.close()
+    return c.failed
+
+
+LIT = ".rc-hold"
+
+
+def hold(browser, name, shots):
+    """The brake that stays pressed, row by row, and the wheel that stays where it is left."""
+    c = Check(name, shots)
+    c.do("qnx driver")
+    c.do("laser 900")
+    p = Phone(browser, name)
+    lit = lambda: p.has(LIT, "is-visible")
+    still = lambda s, l, r: (l, r) == (0, 0)
+    c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.dressed())
+    time.sleep(0.4)
+    c(not lit() and not p.has(".rc-brake", "is-pressed"), "HOLD: off until somebody brakes")
+
+    p.tap(1, ".rc-brake", 0.5, 0.7)
+    c(lit() and p.has(".rc-brake", "is-pressed") and p.page.locator(".rc-brake").get_attribute("aria-pressed") == "true",
+      "H2: standing still, one tap on the brake: HOLD, and the brake is drawn pressed with no finger on it")
+    c(p.text(".rc-said") == "Hold: the brake stays pressed" and p.text(".rc-cause") == "Choose a gear",
+      f"and it says so, also to a screen reader: {p.text('.rc-said')} / {p.text('.rc-cause')}")
+    c.shot(p, "hold")
+    mark, seen = c.mark(), []
+    for letter in "RNDP":
+        p.tap(2, f"[data-gear={letter}]")
+        seen.append(c.wait(lambda: p.text(".rc-letter") == letter, 1) and lit())
+    c(all(seen) and c.when(mark, "gear . stays") is None, "H3: with HOLD, R, N, D and P with one finger, and the car refuses none")
+
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    c(c.motors(still) and lit(), "H4: in P the throttle does not let HOLD go")
+    p.up(1)
+    p.tap(2, "[data-gear=N]")
+    c.wait(lambda: p.text(".rc-letter") == "N")
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    c(c.motors(still) and lit(), "H4: nor in N")
+    p.up(1)
+    for letter, way in (("R", -1), ("D", 1)):
+        p.tap(2, f"[data-gear={letter}]")
+        c.wait(lambda: p.text(".rc-letter") == letter)
+        p.down(1, ".rc-accel", 0.5, 0.3)
+        off = not lit() and not p.has(".rc-brake", "is-pressed")
+        c(off and c.motors(lambda s, l, r: l * way > 0 and r * way > 0), f"H4: in {letter} the throttle lets HOLD go at once, and the car moves")
+        if letter == "R":
+            p.up(1)
+            p.down(1, ".rc-brake", 0.5, 0.7)
+            c(not lit(), "H1: braking, HOLD is not on while the car still rolls")
+            c(c.wait(lit, 1), "H1: and it is once the car stands still")
+            p.up(1)
+            time.sleep(0.2)
+            c(lit() and c.motors(still), "H1: the finger leaves and the brake stays")
+
+    mark = c.mark()  # in D, with the thumb still on the throttle
+    p.tap(2, ".rc-brake", 0.5, 0.7)
+    c(not lit() and c.motors(lambda s, l, r: l > 0, mark) and not lit(), "H5: a short press while it moves is not HOLD: the car goes on")
+    p.up(1)
+
+    c.wait(lambda: not p.page.locator(".rc-pill").is_visible() or p.shown(".rc-shifter"))
+    time.sleep(0.6)
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    c.motors(lambda s, l, r: l > 0)
+    c.do("laser 100")
+    c(c.wait(lambda: p.text(".rc-title") == "STOP") and not c.wait(lit, 0.8), "H7: an obstacle stops the car, and HOLD stays off")
+    p.up(1)
+    p.tap(1, ".rc-brake", 0.5, 0.7)
+    c(lit() and c.wait(lambda: p.text(".rc-cause") == "Stopped by an obstacle · shift to R") and p.has("[data-gear=R]", "is-suggested"),
+      "H7: then the brake: HOLD, and R is still the one to choose: " + p.text(".rc-cause"))
+    mark = c.mark()
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    c(c.wait(lambda: p.text(".rc-title") == "STOP") and not any(m and int(m[2]) for m in map(MOTORS.match, c.said(mark))),
+      "H7: the throttle in D lets it go, and the car does not move: STOP again")
+    p.up(1)
+    p.tap(1, ".rc-brake", 0.5, 0.7)
+    p.tap(1, "[data-gear=R]")
+    c.wait(lambda: p.text(".rc-letter") == "R")
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    c(not lit() and c.motors(lambda s, l, r: l < 0 and r < 0), "H7: R, with one finger, and out")
+    p.up(1)
+    c.do("laser 900")
+
+    # H6: each way of losing it, and it does not come back by itself.
+    def again():
+        p.lift()
+        c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.text(".rc-title") == "DRIVER" and p.shown(".rc-shifter"))
+        c.motors(still)
+        time.sleep(0.4)
+        p.tap(1, ".rc-brake", 0.5, 0.7)
+        return lit()
+
+    on = again()
+    p.js("Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});"
+         "document.dispatchEvent(new Event('visibilitychange'))")
+    off = c.wait(lambda: not lit())
+    p.js("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+    c(on and off and c.wait(lambda: p.text(".rc-link-text") == "Connected") and not c.wait(lit, 0.6), "H6: the phone is hidden or lost: HOLD is off, also when it comes back")
+    on = again()
+    p.page.set_viewport_size({"width": SIZE["height"], "height": SIZE["width"]})
+    off = c.wait(lambda: not lit())
+    p.page.set_viewport_size(SIZE)
+    c(on and off and c.wait(lambda: p.text(".rc-link-text") == "Connected") and not c.wait(lit, 0.6), "H6: turned upright: the same")
+    on = again()
+    p.down(1, ".rc-wheel", 0.5, 0.06)
+    p.move(1, 50, 0)
+    p.up(1)
+    turned = p.steering()
+    p.tap(1, ".rc-give")
+    c(on and turned > 20 and c.wait(lambda: p.text(".rc-title") == "AUTO") and not lit() and p.steering() == 0,
+      f"H6: given to the autopilot with HOLD on and the wheel at {turned} %: both are let go first")
+    c(not c.wait(lambda: p.text(".rc-title") != "AUTO", 1), "H6: so the car stays in AUTO")
+    c.do("qnx takeover")
+    c(c.wait(lambda: p.text(".rc-title") == "TAKE OVER") and not lit(), "H6: and in TAKE OVER there is none")
+    c.do("qnx driver")
+    on = again() and not p.tap(2, "[data-gear=D]") and c.wait(lambda: p.text(".rc-letter") == "D") and lit()
+    p.js("(() => { const end = performance.now() + 700; while (performance.now() < end); })()")
+    c(on and c.wait(lambda: p.text(".rc-letter") == "P" and not lit()), "H6: the phone is silent for a moment: the car goes to P by itself, and HOLD is off")
+    on = again()
+    second = Phone(browser, name, SMALL)
+    c.wait(lambda: second.text(".rc-link-text") == "Watching")
+    c(on and lit() and not second.has(LIT, "is-visible"), "H6: a second phone that watches changes nothing")
+    p.js("Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});"
+         "document.dispatchEvent(new Event('visibilitychange'))")
+    c.wait(lambda: second.text(".rc-link-text") == "Connected")
+    c(not second.has(LIT, "is-visible") and not c.wait(lambda: second.has(LIT, "is-visible"), 0.5), "H6: and when it gets the car, it starts without HOLD")
+    p.js("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+    c.wait(lambda: p.text(".rc-link-text") == "Watching")
+    c(not lit(), "H6: the first one, that now watches, has none either")
+    second.context.close()
+
+    again()
+    p.down(1, ".rc-wheel", 0.5, 0.06)
+    p.move(1, 60, 0)
+    p.up(1)
+    left = p.steering()
+    time.sleep(0.8)
+    c(left > 25 and p.steering() == left == p.now(".rc-rotor"), f"the wheel stays where it is left while the car stands still ({left} %)")
+    p.tap(2, "[data-gear=D]")
+    c.wait(lambda: p.text(".rc-letter") == "D")
+    mark = c.mark()
+    p.js("""window.way = []; (function look() { const r = document.querySelector('.rc-rotor');
+      way.push([performance.now(), parseFloat(r.style.transform.slice(7)) / 1.1, +r.getAttribute('aria-valuenow')]); way.length < 600 && requestAnimationFrame(look); })()""")
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    c(c.motors(lambda s, l, r: 0 < l == r, mark), "and when the car moves with no finger on it, it goes back to the centre")
+    way = p.js("way")
+    start, end = [t for t, d, _ in way if abs(d - way[0][1]) < 0.01][-1], [t for t, d, _ in way if d == 0][0]
+    c(400 <= end - start <= 650 and len({round(d, 1) for _, d, _ in way}) > 8 and all(abs(d - n) <= 0.51 for _, d, n in way),
+      f"in half a second ({round(end - start)} ms), and what is sent is what it shows on the way")
+    p.down(2, ".rc-wheel", 0.08, 0.5)
+    p.move(2, 0, -50)
+    kept = p.steering()
+    time.sleep(0.8)
+    c(kept > 20 and p.steering() == kept, f"with a finger on it, it stays also while the car moves ({kept} %)")
+    p.up(1, 2)
+    c(not p.errors, f"no error in the page {p.errors}")
+    p.context.close()
+    return c.failed
+
+
+def two_drives(browser, name, shots, size):
+    """The two drives of the author, with two thumbs: the left one is always on the wheel, the right one does all the rest."""
+    c = Check(name, shots)
+    c.do("qnx driver")
+    c.do("laser 900")
+    p = Phone(browser, name, size)
+    where = f"{size['width']}x{size['height']}"
+    lit = lambda: p.has(LIT, "is-visible")
+    c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.dressed())
+    time.sleep(0.4)  # nobody is faster than this, and the car has to be seen standing still
+    places = p.boxes()
+    touch = p.js("""[...document.querySelectorAll('.rc-gear')].map(g => { const b = g.getBoundingClientRect(), on = (x, y) =>
+      document.elementFromPoint(x, y)?.closest('.rc-gear') === g; return [b.width, b.height, on(b.x + 5, b.y + 5) && on(b.right - 5, b.bottom - 5)]; })""")
+    c(min(t[0] for t in touch) >= 44 and min(t[1] for t in touch) >= 44 and all(t[2] for t in touch),
+      f"{where}: each letter of the lever is at least 44 px ({round(touch[0][0])}x{round(touch[0][1])})")
+    b = {w: p.page.locator(w).bounding_box() for w in (".rc-slots", ".rc-lever", ".rc-accel", ".rc-wheel", ".rc-brake .rc-photo", ".rc-give")}
+    gap = b[".rc-brake .rc-photo"]["x"] - b[".rc-slots"]["x"] - b[".rc-slots"]["width"]
+    c(0 <= gap < 20 and b[".rc-wheel"]["x"] + b[".rc-wheel"]["width"] <= b[".rc-lever"]["x"] + 1 and
+      b[".rc-slots"]["y"] + b[".rc-slots"]["height"] <= b[".rc-give"]["y"],
+      f"{where}: the letters are next to the brake ({round(gap)} px) and over nothing")
+
+    # 1. Out forwards, with an S, up to a barrier.
+    p.tap(1, ".rc-brake", 0.5, 0.7)
+    p.down(2, ".rc-wheel", 0.08, 0.5)
+    p.tap(1, "[data-gear=D]")
+    c(c.wait(lambda: p.text(".rc-letter") == "D") and lit(), f"{where}, drive 1: right thumb: brake, D; the left one is already on the wheel")
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    p.move(2, 0, -45)
+    c(c.motors(lambda s, l, r: 0 <= r < l), "drive 1: throttle, and the S begins to the right")
+    p.move(2, 0, 90)
+    c(c.motors(lambda s, l, r: 0 <= l < r), "drive 1: and goes on to the left, with the throttle down")
+    c.shot(p, "s-" + where)
+    p.move(2, 0, -45)
+    p.up(1)
+    p.down(1, ".rc-brake", 0.5, 0.7)
+    c(c.wait(lit, 1.5), "drive 1: the barrier: the right thumb brakes until HOLD")
+    p.up(1)
+    c(c.motors(lambda s, l, r: (l, r) == (0, 0)) and lit(), "drive 1: and the car waits there by itself")
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    c(not lit() and c.motors(lambda s, l, r: l > 0 and r > 0), "drive 1: the barrier opens: only the throttle")
+    p.up(1, 2)
+    c.wait(lambda: p.shown(".rc-shifter"))
+    time.sleep(0.4)
+
+    # 2. Out in reverse, turning; brake; turn the other way and shift to D, both at the same time.
+    p.tap(1, ".rc-brake", 0.5, 0.7)
+    p.down(2, ".rc-wheel", 0.08, 0.5)
+    p.tap(1, "[data-gear=R]")
+    c.wait(lambda: p.text(".rc-letter") == "R")
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    p.move(2, 0, -60)
+    c(c.motors(lambda s, l, r: l < r <= 0), "drive 2: brake, R and throttle with the right thumb, and the left one turns: out in reverse")
+    p.up(1)
+    p.down(1, ".rc-brake", 0.5, 0.7)
+    c(c.wait(lit, 1.5), "drive 2: brake until HOLD")
+    p.up(1)
+    was, mark = p.steering(), c.mark()
+    p.down(1, "[data-gear=D]")
+    p.move(2, 0, 120)
+    p.up(1)
+    c(c.wait(lambda: p.text(".rc-letter") == "D", 1) and lit() and was > 20 and p.steering() < -20 and c.when(mark, "gear . stays") is None,
+      f"drive 2: with HOLD, the left thumb turns from {was} to {p.steering()} % while the right one shifts to D")
+    c.shot(p, "turn-and-shift-" + where)
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    c(not lit() and c.motors(lambda s, l, r: 0 <= l < r) and c.wait(lambda: not p.shown(".rc-shifter"), 1),
+      "drive 2: and the throttle lets HOLD go: forwards, to the left, and the lever is gone")
+    c.shot(p, "out-" + where)
+    c(p.boxes() == places, f"{where}: and nothing moved from its place")
+
+    # The paddles turn with the wheel: what is hit is what is seen.
+    p.up(1)
+    for turned in (p.steering(), 0):
+        level = int(p.text(".rc-level"))
+        p.tap(3, ".rc-plus") if level < 3 else p.tap(3, ".rc-minus")
+        c(abs(int(p.text(".rc-level")) - level) == 1, f"{where}: with the wheel at {turned} % held, another finger finds the paddle where it is seen")
+        if turned:
+            p.up(2)
+            c.wait(lambda: p.shown(".rc-shifter"))
+            p.down(1, ".rc-accel", 0.5, 0.3)
+            c.wait(lambda: p.steering() == 0)
+            p.up(1)
+    size_ = p.page.locator(".rc-plus").bounding_box()
+    level = p.text(".rc-level")
+    p.down(2, ".rc-minus")
+    p.move(2, 0, -40)
+    c(p.steering() > 15 and p.text(".rc-level") == level and min(size_["width"], size_["height"]) >= 44,
+      f"{where}: and a finger that starts on a paddle ({round(size_['width'])}x{round(size_['height'])} px) and goes on turns the wheel, and shifts nothing")
+    p.up(2)
+    c(not p.errors, f"no error in the page {p.errors}")
+    p.context.close()
+    return c.failed
+
+
+def pictures(browser, name, shots):
+    """The photos: they travel once, and where one is missing the drawing stays."""
+    c = Check(name, shots)
+    sent = lambda: json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/sent"))
+    before = len(sent())
+    p = Phone(browser, name)
+    c(c.wait(p.dressed), "the photos take the place of the drawings")
+    first = sent()[before:]
+    p.page.reload()
+    c.wait(p.dressed)
+    again = sent()[before + len(first):]
+    c([f for f, n in first] == [f"/assets/remote/{piece}.webp" for piece in PHOTOS] and all(n for _, n in first) and not any(n for _, n in again),
+      f"each one travels once, one after another: {sum(n for _, n in first)} bytes, and loading the page again {sum(n for _, n in again)}")
+    p.context.close()
+
+    for missing in PHOTOS:
+        context = browser.new_context(viewport=SIZE, has_touch=True)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route(f"**/{missing}.webp", lambda r: r.fulfill(status=404))
+        page.goto(f"http://localhost:{PORT}/")
+        has = lambda piece: page.evaluate(f"document.querySelector('.rc').classList.contains('has-{piece}')")
+        there = c.wait(lambda: all(has(piece) for piece in PHOTOS if piece != missing))
+        drawing = {"wheel": ".rc-rotor svg", "brake": ".rc-rib", "accelerator": ".rc-accel-ribs", "lever": ".rc-lever > svg"}
+        seen = {piece: page.locator(where).first.is_visible() for piece, where in drawing.items()}
+        c(there and not has(missing) and seen == {piece: piece == missing for piece in PHOTOS} and not errors,
+          f"without the photo of the {missing}, its drawing is there, and the other three photos too")
+        if shots:
+            page.screenshot(path=os.path.join(shots, f"{name}-no-{missing}.png"))
+        context.close()
     return c.failed
 
 
@@ -413,6 +710,8 @@ class Site(BaseHTTPRequestHandler):
 
     def do_GET(self):
         kind, out = TRY.get(self.path, (None, ""))
+        if self.path in (f"/assets/remote/{piece}.webp" for piece in PHOTOS):
+            kind, out = "image/webp", photo(os.path.join(ROOT, "firmware"), self.path.split("/")[-1][:-5])
         if self.path in ("/base.css", "/remote.css", "/js/remote.js"):
             kind = "text/css" if self.path.endswith("css") else "text/javascript"
             out = open(os.path.join(SITE, *self.path.split("/")), encoding="utf-8").read()
@@ -420,7 +719,7 @@ class Site(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind or "text/plain")
         self.send_header("Content-Security-Policy", self.csp)
         self.end_headers()
-        self.wfile.write(out.encode())
+        self.wfile.write(out if isinstance(out, bytes) else out.encode())
 
 
 def share(browser, name, shots):
@@ -438,14 +737,14 @@ def share(browser, name, shots):
     has = lambda where, what: js(f"document.querySelector('{where}').classList.contains('{what}')")
     sizes = js("['.rc-wheel','.rc-brake-well','.rc-accel-well','.rc-give','.rc-shifter'].map(w => {const b = "
                "document.querySelector('#play ' + w).getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]})")
-    c(sizes == [[232, 232], [96, 102], [78, 214], [210, 40], [146, 158]], f"site: the same sizes next to the styles of the site {sizes}")
+    c(sizes == [[232, 232], [96, 102], [78, 214], [210, 40], [189, 212]], f"site: the same sizes next to the styles of the site {sizes}")
     c(page.locator("#play .rc-link-text").text_content() == "Simulated", "site: it can say that the car is not real")
 
     key.press("ArrowUp")
     c(not js("log.hands.throttle"), "site: without the focus the arrows belong to the page")
     page.locator("#before").focus()
     key.press("Tab")
-    c(js("document.activeElement.className") == "rc", "site: the Tab key reaches the control")
+    c(js("document.activeElement.classList.contains('rc')"), "site: the Tab key reaches the control")
     key.down(" ")
     mouse.click(*at("#play [data-gear=D]"))
     c(page.locator("#play .rc-letter").text_content() == "D", "site: space holds the brake and the mouse moves the lever to D")
@@ -467,12 +766,13 @@ def share(browser, name, shots):
         page.screenshot(path=os.path.join(shots, f"{name}-site.png"))  # Playwright itself breaks the CSP to take it
         js("log.blocked.length = 0")
     mouse.up()
-    c(js("log.hands.steering") == 0, "site: released, the wheel goes back")
+    page.wait_for_timeout(700)
+    c(js("log.hands.steering") == 0, "site: released while the car moves, the wheel goes back")
     turns = {}
     for name_, start in (("top", -90), ("right", 0), ("bottom", 90), ("left", 180)):  # 60 degrees along the rim, from four places
         cx, cy = at("#play .rc-wheel", 0.5, 0.5)
         place = lambda a: (cx + 85 * math.cos(math.radians(a)), cy + 85 * math.sin(math.radians(a)))
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(700)  # it goes back, because the car moves
         mouse.move(*place(start))
         mouse.down()
         for a in range(5, 61, 5):
@@ -480,6 +780,7 @@ def share(browser, name, shots):
         turns[name_] = js("log.hands.steering")
         mouse.up()
     c(min(turns.values()) >= 75 and max(turns.values()) - min(turns.values()) <= 4, f"site: the wheel turns the same from wherever it is grabbed {turns}")
+    page.wait_for_timeout(700)
     mouse.move(*at("#play .rc-wheel", 0.5, 0.5))
     mouse.down()
     x, y = at("#play .rc-wheel", 0.5, 0.5)
@@ -492,9 +793,18 @@ def share(browser, name, shots):
     key.up("ArrowUp")
 
     page.locator("#play .rc-give").focus()
+    page.wait_for_timeout(400)
     key.down(" ")
     c(js("log.hands.brake && log.presses === 0"), "site: space brakes also with the focus on the button, and does not press it")
     key.up(" ")
+    held = "['#play', '#mirror'].every(p => document.querySelector(p + ' .rc-hold.is-visible') && document.querySelector(p + ' .rc-brake.is-pressed'))"
+    c(js("log.hands.brake && log.hands.hold") and js(held), "site: HOLD with the space key, and the mirror shows it too")
+    c(page.locator("#mirror .rc").get_attribute("aria-label").endswith("Hold"), "site: and the mirror says it: " + page.locator("#mirror .rc").get_attribute("aria-label"))
+    key.press("r")
+    c(page.locator("#play .rc-letter").text_content() == "R" and js("log.hands.hold"), "site: R, with one key and nothing held")
+    key.down("ArrowUp")
+    c(js("log.hands.throttle === 60 && !log.hands.hold && !log.hands.brake") and not js(held), "site: and the up arrow lets HOLD go")
+    key.up("ArrowUp")
     key.press("Enter")
     c(js("log.presses === 1 && !log.hands.brake"), "site: Enter presses it")
     key.press("3")
@@ -534,8 +844,13 @@ def parts():
     for path in ("remote.css", "js/remote.js"):
         c(open(os.path.join(SITE, *path.split("/")), encoding="utf-8").read() in text, f"it carries web/site/{path} word for word")
     ini = open(os.path.join(ROOT, "firmware", "platformio.ini"), encoding="utf-8").read()
-    c("extra_scripts = pre:join_remote_page.py" in ini and "embed_files = .pio/remote.html.gz" in ini, "and each build joins it again")
+    c("extra_scripts = pre:join_remote_page.py" in ini and ".pio/remote.html.gz" in ini, "and each build joins it again")
     c(len(pack(page)) < 20000, f"{len(pack(page))} bytes on the air, in one file ({len(page)} open)")
+    photos = [len(photo(os.path.join(ROOT, "firmware"), piece)) for piece in PHOTOS]
+    c(all(photos) and sum(photos) < 150000 and all(f".pio/{piece}.webp" in ini for piece in PHOTOS), f"and the four photos, {sum(photos)} bytes, once")
+    js, rule = (open(os.path.join(ROOT, *path), encoding="utf-8").read() for path in
+                (("web", "site", "js", "remote.js"), ("firmware", "lib", "chaka_core", "manual_drive.h")))
+    c(re.search(r"HOLD_MS = (\d+)", js)[1] == re.search(r"kStandStillMs = (\d+)", rule)[1], "HOLD waits as long as the car does before it takes a gear")
     css = re.sub(r"/\*.*?\*/", "", text[text.index("<style>"):text.index("</style>")], flags=re.S)
     new = [w for w in ("color-mix(", "@property", "@starting-style", "@layer", "text-wrap", "light-dark(", "&", " linear(", "oklch(") if w in css]
     c(not new, f"nothing that Safari of iOS 16.0 does not know {new}")
@@ -560,7 +875,9 @@ def main():
                 raise SystemExit("check_remote_page: the fake car did not start")
             with sync_playwright() as play:
                 browser = getattr(play, name).launch()
-                failed += share(browser, name, a.shots) + drive(browser, name, a.shots, car)
+                failed += share(browser, name, a.shots) + pictures(browser, name, a.shots) + hold(browser, name, a.shots)
+                failed += sum(two_drives(browser, name, a.shots, size) for size in (SIZE, LOW, SMALL))
+                failed += drive(browser, name, a.shots, car)
                 browser.close()
         finally:
             if not car.stdin.closed:

@@ -134,14 +134,15 @@ The car opens its own Wi-Fi, so this needs no router, no internet, no app and no
    password once, by itself.
 2. On the phone, join `chaka-remote` with that password. If the phone says that there is no internet, stay on it.
 3. Open `http://192.168.4.1` and turn the phone sideways.
-4. Hold the brake, move the lever to `D`, release the brake and press the throttle. `−` and `+` on the wheel change the top
-   speed: 40, 60 or 80 % of the power.
+4. Press the brake. `HOLD` comes on and keeps it pressed, so both thumbs are free: move the lever to `D` and press the throttle,
+   which lets it go. `−` and `+` on the wheel change the top speed: 40, 60 or 80 % of the power.
 
 Touching the wheel or a pedal takes the car from the autopilot, and `Give to autopilot` does the same as the button on the car.
 The brake always stops the car at once. It also stops if the phone is locked, leaves the page or loses the network; and for an
 obstacle while it goes forward, and then only `R` moves it. One phone drives and the others watch.
 
 To try the page with no board, run `python3 tools/host/fake_remote.py` in WSL2 and open `http://localhost:8090`.
+`python tools/remote/cut_pieces.py FOLDER` makes the pictures of the wheel, the lever and the pedals again from new photos.
 
 ## Hardware
 
