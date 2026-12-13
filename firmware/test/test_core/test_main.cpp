@@ -753,6 +753,61 @@ static void test_the_picture_waits_for_a_sound_but_the_words_do_not() {
   TEST_ASSERT_TRUE(chaka::may_wait(shown, kStop));
 }
 
+// The icons keep one rule: steady is connected, anything that moves is waiting or down.
+static void test_link_icons_move_only_while_a_link_is_down() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  ClipInput in = kAuto;
+  in.can_up = in.wifi_up = in.qnx_up = true;
+  for (int i = 0; i < 200; ++i) {  // the intro included
+    const Shot s = player.next(in);
+    TEST_ASSERT_EQUAL(255, s.can);
+    TEST_ASSERT_EQUAL(kWifiPieces, s.wifi);
+    TEST_ASSERT_EQUAL(255, s.qnx);
+  }
+  in.qnx_up = false;
+  int lit = 0, changes = 0;
+  uint8_t last = player.next(in).qnx;
+  for (int i = 0; i < 240; ++i) {  // ten seconds, with whatever blackout the scene takes
+    const Shot s = player.next(in);
+    TEST_ASSERT_EQUAL(255, s.can);
+    TEST_ASSERT_EQUAL(kWifiPieces, s.wifi);
+    TEST_ASSERT_TRUE(s.qnx == 255 || s.qnx == kIconDim);
+    lit += s.qnx == 255;
+    changes += s.qnx != last;
+    last = s.qnx;
+  }
+  TEST_ASSERT_EQUAL(120, lit);     // half of each second
+  TEST_ASSERT_EQUAL(20, changes);  // on and off once per second
+}
+
+static void test_wifi_fills_from_the_dot_up() {
+  static TestPack t;
+  ClipPack p;
+  p.open(t.bytes, t.len);
+  ClipPlayer player(p);
+  const ClipInput in;  // nothing answers
+  for (int i = 0; i < 128; ++i) {
+    const Shot s = player.next(in);
+    TEST_ASSERT_EQUAL(1 + i / 8 % 4, s.wifi);  // a third of a second per piece, and the dot never goes off
+    TEST_ASSERT_EQUAL(s.can, s.qnx);           // the other two blink together
+  }
+}
+
+static void test_a_still_picture_is_drawn_again_for_an_icon() {
+  const chaka::Shot a;
+  chaka::Shot b = a;
+  TEST_ASSERT_TRUE(a == b);
+  b.can = kIconDim;
+  TEST_ASSERT_FALSE(a == b);
+  b = a, b.wifi = 1;
+  TEST_ASSERT_FALSE(a == b);
+  b = a, b.qnx = kIconDim;
+  TEST_ASSERT_FALSE(a == b);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_hello_roundtrip);
@@ -798,5 +853,8 @@ int main(int, char**) {
   RUN_TEST(test_strip_mask_blends_across_two_strips);
   RUN_TEST(test_pacer_skips_late_frames);
   RUN_TEST(test_the_picture_waits_for_a_sound_but_the_words_do_not);
+  RUN_TEST(test_link_icons_move_only_while_a_link_is_down);
+  RUN_TEST(test_wifi_fills_from_the_dot_up);
+  RUN_TEST(test_a_still_picture_is_drawn_again_for_an_icon);
   return UNITY_END();
 }

@@ -121,6 +121,16 @@ void ClipPlayer::step(const ClipInput& in) {
   }
 }
 
+// Blinks once per second; Wi-Fi gains a piece every third of a second, like a phone looking for a network.
+void ClipPlayer::put_icons(const ClipInput& in, Shot& s) {
+  const uint32_t fps = pack_.fps();
+  const uint8_t blink = beat_ % fps < fps / 2 ? 255 : kIconDim;
+  s.can = in.can_up ? 255 : blink;
+  s.qnx = in.qnx_up ? 255 : blink;
+  s.wifi = in.wifi_up ? kWifiPieces : static_cast<uint8_t>(1 + beat_ * 3 / fps % kWifiPieces);
+  ++beat_;
+}
+
 Shot ClipPlayer::next(const ClipInput& in) {
   if (started_) step(in);
   started_ = true;
@@ -129,6 +139,7 @@ Shot ClipPlayer::next(const ClipInput& in) {
   s.clip = clip_;
   s.frame = frame_;
   if (dark_ > 0) s.light = kFade[dark_ - 1];
+  put_icons(in, s);
   if (clip_ != ClipId::Intro) {
     s.word = true;
     s.caption = in.caption;

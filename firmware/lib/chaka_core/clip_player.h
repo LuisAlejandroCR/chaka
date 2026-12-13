@@ -2,6 +2,7 @@
 // Pure logic (no Arduino). It only follows the decision of QNX: the words change at once, the picture changes at the
 // next frame where the running clip can be left without a jump. A change with no clip of its own goes through a short
 // blackout. The intro never stops for a link: it names the one still missing and, if QNX has not spoken, ends in UNSURE.
+// The link icons keep one rule: steady is connected; blinking (CAN, QNX) or filling up (Wi-Fi) is waiting or down.
 #pragma once
 
 #include <stdint.h>
@@ -32,6 +33,9 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
 // Until QNX is heard for the first time there is no guard to call silent: UNSURE names the link still missing.
 void name_wait(ClipInput& in);
 
+constexpr uint8_t kIconDim = 77;    // 30 %: the low half of a blink can still be read in a photo
+constexpr uint8_t kWifiPieces = 4;  // the dot and three arcs
+
 struct Shot {
   ClipId clip = ClipId::Intro;
   uint16_t frame = 0;
@@ -39,8 +43,11 @@ struct Shot {
   bool word = false;             // the scene's word is shown over the caption
   Caption caption = Caption::None;
   uint8_t wordmark = 0;          // opacity of the name during the intro
+  uint8_t can = 0, qnx = 0;      // opacity of these two icons
+  uint8_t wifi = 0;              // lit pieces of the Wi-Fi icon, from the dot up; the others are dim. 0: no icon
   bool operator==(const Shot& o) const {
-    return clip == o.clip && frame == o.frame && light == o.light && word == o.word && caption == o.caption && wordmark == o.wordmark;
+    return clip == o.clip && frame == o.frame && light == o.light && word == o.word && caption == o.caption && wordmark == o.wordmark &&
+           can == o.can && qnx == o.qnx && wifi == o.wifi;
   }
 };
 
@@ -57,12 +64,14 @@ class ClipPlayer {
 
  private:
   void step(const ClipInput& in);
+  void put_icons(const ClipInput& in, Shot& s);
   void go(const ClipInput& in, bool may_leave);
   void play(ClipId c) { clip_ = c, frame_ = 0; }
   const ClipPack& pack_;
   ClipId clip_ = ClipId::Intro;
   uint16_t frame_ = 0;
   uint8_t dark_ = 0;                // blackout steps left
+  uint32_t beat_ = 0;               // frame periods since power-on: the clock of the icons, whatever clip is on
   bool started_ = false;
 };
 

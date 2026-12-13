@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "inter_text.h"
+#include "link_icons.h"
 #include "strip.h"
 
 namespace {
@@ -57,12 +58,21 @@ void text(Job& j, const TextMask& m, int x, int y, uint8_t opacity) {
   chaka::strip_mask(j.strip, m.bits, x + m.dx, y + m.dy, m.w, m.h, m.rgb, opacity, j.swap_rb);
 }
 
-// The strip is complete: the words go over it, it is sent, and the other buffer takes the next lines.
+// The masks carry their place on the screen. CAN and QNX blink; Wi-Fi fills from the dot up.
+void icons(Job& j) {
+  const chaka::Shot& s = *j.shot;
+  if (s.can) text(j, kIconCan, 0, 0, s.can);
+  if (s.qnx) text(j, kIconQnx, 0, 0, s.qnx);
+  for (uint8_t i = 0; s.wifi && i < chaka::kWifiPieces; ++i) text(j, kIconWifi[i], 0, 0, i < s.wifi ? 255 : chaka::kIconDim);
+}
+
+// The strip is complete: the words and the icons go over it, it is sent, and the other buffer takes the next lines.
 void finish_strip(Job& j) {
   const chaka::Shot& s = *j.shot;
   if (s.wordmark) text(j, kName, (j.strip.w - kName.w) / 2 - kName.dx, 34 + kName.h / 2, s.wordmark);
   if (s.word) text(j, word_of(s.caption), 14, 210, 255);
   if (const TextMask* cause = cause_of(s.caption)) text(j, *cause, 15, 229, 255);
+  icons(j);
   j.sink(j.ctx, j.strip.px, static_cast<size_t>(j.strip.w) * j.strip.h);
   j.which ^= 1;
   j.strip.px = j.mem->strip[j.which];
