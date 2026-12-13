@@ -54,6 +54,12 @@ test("the landing repeats the words of a fault and of no answer, each with its c
   }
 });
 
+test("the strip of the landing puts under DRIVER only what QNX answers with DRIVER", () => {
+  const said = landing.match(/<p><b class="driver"[^>]*>DRIVER<\/b> ([^<]*)</)[1];
+  assert.equal(said, "Sensor, bus, or pilot fails. Human takes back control.");
+  assert.equal(readState({ ...ok, lost: ["qnx"] }).word, NO_ANSWER.word);
+});
+
 test("the colours are in one place", () => {
   const base = read("base.css"), root = base.match(/:root \{[^}]*\}/)[0];
   for (const css of [base.replace(root, ""), read("viewer.css"), read("landing.css")])
