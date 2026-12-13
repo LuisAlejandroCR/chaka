@@ -19,7 +19,7 @@ enum class Scene : uint8_t { Home, Auto, Stop, Unsure };
 
 enum class Caption : uint8_t {
   None, YouAreDriving, SensorsDisagree, CarSilent, SensorMissing, PilotSilent, LowConfidence, PathClear, ObstacleAhead, GuardSilent,
-  WaitCan, WaitWifi, WaitQnx, NoWifi, QnxLost
+  WaitCan, WaitWifi, WaitQnx, NoWifi, QnxLost, NobodyTook
 };
 
 struct ClipInput {

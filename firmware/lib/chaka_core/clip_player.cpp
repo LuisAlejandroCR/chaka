@@ -73,6 +73,7 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
     case TakeoverReason::SensorsDisagree: out.caption = Caption::SensorsDisagree; break;
     case TakeoverReason::PilotSilent: out.caption = Caption::PilotSilent; break;
     case TakeoverReason::LowConfidence: out.caption = Caption::LowConfidence; break;
+    case TakeoverReason::NobodyTook: out.caption = Caption::NobodyTook; break;
     default: out.caption = Caption::YouAreDriving; break;
   }
   out.warning = !out.take_over && out.caption != Caption::YouAreDriving;

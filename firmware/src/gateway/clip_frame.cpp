@@ -41,6 +41,7 @@ const TextMask* cause_of(Caption c) {
     case Caption::WaitQnx: return &kCauseWaitQnx;
     case Caption::NoWifi: return &kCauseNoWifi;
     case Caption::QnxLost: return &kCauseQnxLost;
+    case Caption::NobodyTook: return &kCauseNobodyTook;
     case Caption::None: break;
   }
   return nullptr;

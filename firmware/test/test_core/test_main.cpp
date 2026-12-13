@@ -1257,6 +1257,23 @@ static void test_the_warning_has_its_word_and_its_cause() {
   TEST_ASSERT_FALSE(may_wait(text_shot(asks), over));
 }
 
+// Nobody answered: DRIVER, and the cause is that. The first press changes the cause, and nothing else on the screen.
+static void test_the_end_of_a_warning_names_who_answered() {
+  TakeoverDecision d;
+  d.reason = TakeoverReason::NobodyTook;
+  d.still_wrong = TakeoverReason::SensorMissing;
+  ClipInput in;
+  read_decision(true, true, d, in);
+  TEST_ASSERT_TRUE(in.scene == Scene::Home && in.warning && !in.take_over);
+  TEST_ASSERT_EQUAL(Caption::NobodyTook, in.caption);
+  const Shot nobody = text_shot(in);
+  d.reason = TakeoverReason::DriverTook;
+  read_decision(true, true, d, in);
+  TEST_ASSERT_TRUE(in.scene == Scene::Home && !in.warning);
+  TEST_ASSERT_EQUAL(Caption::YouAreDriving, in.caption);
+  TEST_ASSERT_FALSE(may_wait(nobody, in));  // at once, also while a tone sounds
+}
+
 static void test_stale_decision_is_never_shown() {
   ClipInput in;
   TakeoverDecision d;
@@ -1537,6 +1554,7 @@ int main(int, char**) {
   RUN_TEST(test_auto_is_left_within_half_a_second);
   RUN_TEST(test_blackout_when_there_is_no_clip);
   RUN_TEST(test_long_clip_is_cut_when_the_decision_changes);
+  RUN_TEST(test_the_end_of_a_warning_names_who_answered);
   RUN_TEST(test_stale_decision_is_never_shown);
   RUN_TEST(test_the_warning_has_its_word_and_its_cause);
   RUN_TEST(test_the_warning_counts_down);
