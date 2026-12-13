@@ -403,7 +403,7 @@ class Rehearsal:
         self.phone.hand()
         self.waits(name)
         self.phone.hand(brake=1)  # HOLD: the brake, and no finger on it
-        time.sleep(0.2)
+        time.sleep(0.4)  # the car stands still for kStandStillMs before a press may give it
         self.phone.say("b")
         self.clear(name)
         self.phone.hand()  # the page lets HOLD go when it hears AUTO
@@ -413,6 +413,7 @@ class Rehearsal:
         phone = self.phone
         phone.hand()
         self.waits("T18")
+        time.sleep(0.4)  # the car stands still for kStandStillMs: before that, a press takes it instead
         mark = len(self.car.lines)
         phone.say("b")
         self.result(bool(self.wait(lambda: self.car.last(r"^driver: refused, the brake first", mark), 2)), "T18",
