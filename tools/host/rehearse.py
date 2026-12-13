@@ -2,7 +2,8 @@
 """rehearse.py: the whole takeover demo with both boards and QNX, before there is a car. The distances are typed on the
 serial port of the car ("source sim"), so no sensor and no knob is needed; everything else is the real thing. One PASS
 or FAIL per case: what QNX says, what the box shows, what the car hears on the CAN bus and what the motors do. The
-warnings of ten seconds are waited for real, so it takes about six minutes after QNX has started.
+warnings of ten seconds are waited for real, so it takes about eight minutes after QNX has started. The phone that drives
+the car is typed too ("phone c 50 0 0 1 1 0", remote_link.h); its page has its own test, check_remote_page.py.
 Differs from tools/qemu/run_takeover_test.sh, which uses no boards at all and plays them with fake_car.py.
 
 Usage:  python tools/host/rehearse.py [--car COM6 --box COM7] [--stay] [--wheels-ok]
@@ -34,11 +35,13 @@ NO_DECISION = "stopped, no fresh decision"
 SILENT = "stopped, car silent"
 OBSTACLE = "stopped, obstacle ahead"
 SLOWING = "slowing down"
+BY_HAND = "driven by hand"
 WARN_S, RAISE_S, SLOW_S = 10.0, 4.0, 1.5  # takeover_limits.h in QNX, and kSlowDownMs in the car
+LOST_S = 0.5  # a phone that goes away stops the car before this
 
 CAR_STAT = re.compile(r"stat (\w+) laser (\w+) ultra (\w+) conf (\d+) driver \d qnx (\w+) \((.+?)\)(?: (\d+) s left)? tx")
-MOTORS = re.compile(r"^motors (.+), speed (\d+)/(\d+), now (\d+)/(\d+)(, hazard lights)?$")
-CAR_SAID = re.compile(r"^at (\d+) (motors|qnx) (.+)$")  # each change, on the clock of the car
+MOTORS = re.compile(r"^motors (.+), speed (\d+)/(\d+), now (-?\d+)/(-?\d+)(, hazard lights)?$")
+CAR_SAID = re.compile(r"^at (\d+) (motors|qnx|gear|phone) (.+)$")  # each change, on the clock of the car
 BOX_STAT = re.compile(r"stat bus \d+ .* qnx (up|down) bms \w+ car (up|down) .* word (.+) shows (.+)")
 
 
@@ -141,6 +144,46 @@ class Board:
             print(f"rehearse: a port closed badly, its cable may be out: {e}")
 
 
+class TypedPhone:
+    """What the page of a phone sends to the car, typed on its serial port 20 times per second while it is on."""
+
+    def __init__(self, car):
+        self.car, self.on, self.open = car, False, True
+        self.throttle = self.steering = self.brake = self.touched = 0
+        self.level, self.cut, self.read = 1, 0, 0
+        self.drives = []  # from which line of the car to which one its throttle was pressed
+        self.last = 0.0   # when the last message left
+        threading.Thread(target=self._talk, daemon=True).start()
+
+    def _talk(self):
+        while self.open:
+            if self.on:
+                new, self.read = self.car.lines[self.read:], len(self.car.lines)
+                for line in new:  # the obstacles it has heard of: the page reads the same number in what the car sends
+                    m = re.search(r"^at \d+ cut (\d+)", line)
+                    self.cut = int(m[1]) if m else 0 if '"hello"' in line else self.cut
+                self.car.type(f"phone c {self.throttle} {self.steering} {self.brake} {self.touched} {self.level} {self.cut}")
+                self.last = time.monotonic()
+            time.sleep(0.05)
+
+    def hand(self, throttle=0, steering=0, brake=0, touched=0, level=1):
+        if throttle and not self.throttle:
+            self.drives.append([len(self.car.lines), None])
+        elif self.throttle and not throttle:
+            self.drives[-1][1] = len(self.car.lines)
+        self.throttle, self.steering, self.brake, self.touched, self.level = throttle, steering, brake, touched, level
+
+    def say(self, text):
+        self.car.type("phone " + text)
+
+    def vanish(self):
+        self.on = False
+        if self.throttle:
+            self.drives[-1][1] = len(self.car.lines)
+        self.throttle = self.steering = self.brake = self.touched = 0
+        time.sleep(0.1)  # a message that was already leaving
+
+
 class Qnx:
     """QNX in QEMU: each call runs one command there. It stops when this object closes, or when the program dies."""
 
@@ -177,6 +220,7 @@ class Qnx:
 class Rehearsal:
     def __init__(self, car, box):
         self.car, self.box, self.qnx, self.failed = car, box, None, 0
+        self.phone = TypedPhone(car)
 
     def result(self, ok, name, what):
         print(f"{'PASS' if ok else 'FAIL'}  {name:<15} {what}", flush=True)
@@ -299,6 +343,155 @@ class Rehearsal:
         self.waits("first press")
         self.stays("first press", "it answers the warning, and it does not set the car off")
         self.press(name)
+
+    def turns(self, name, what, want, seconds=5):
+        """The wheels do this, in a line newer than the call. want gets the two sides."""
+        mark = len(self.car.lines)
+        ok = self.wait(lambda: (m := self.car.last(MOTORS, mark)) and want(int(m[4]), int(m[5])), seconds)
+        m = self.car.last(MOTORS)
+        return self.result(ok, name, f"{what}: {m[4]}/{m[5]}, {m[1]}" if m else what)
+
+    def after(self, name, what, since, mark, low, high, state="stopped"):
+        """The wheels stopped, between low and high seconds after since. On the clock of this computer."""
+        stopped = self.wait(lambda: any(w == "motors" and s.startswith(state) for _, w, s in self.changes(mark)), 5)
+        took = time.monotonic() - since
+        self.result(stopped and low <= took <= high, name, f"{what}: {took:.1f} s" if stopped else f"{what}: it did not stop")
+
+    def gear(self, name, letter):
+        """With the brake held and the car standing still."""
+        self.phone.hand(brake=1)
+        time.sleep(0.6)
+        mark = len(self.car.lines)
+        self.phone.say("g " + letter)
+        self.result(bool(self.wait(lambda: any(w == "gear" and s == letter for _, w, s in self.changes(mark)), 2)), name,
+                    f"standing still, with the brake: gear {letter}")
+        self.phone.hand()
+
+    def gear_stays(self, name, letter, where, what):
+        mark = len(self.car.lines)
+        self.phone.say("g " + letter)
+        self.result(self.wait(lambda: any(w == "gear" and s == f"{where} stays" for _, w, s in self.changes(mark)), 2), name, what)
+
+    def give_back_by_phone(self, name):
+        self.phone.hand()
+        self.waits(name)
+        self.phone.say("b")
+        self.clear(name)
+
+    def by_hand(self):
+        """The rows of the table in firmware/lib/chaka_core/manual_drive.h."""
+        phone = self.phone
+        print("== a person drives from the phone")
+        phone.on = True
+        mark = len(self.car.lines)
+        time.sleep(3)
+        self.result(not self.changes(mark) or all(w == "phone" for _, w, _ in self.changes(mark)), "row 5",
+                    "a phone that nobody touches takes nothing from the autopilot")
+        mark = len(self.car.lines)
+        phone.hand(brake=1)
+        self.expect("row 5: brake", "DRIVER", "driver took over", NOT_AUTO)
+        self.stop_is("row 4", False, mark, "the brake, in AUTO")
+        self.give_back_by_phone("row 8")
+        phone.hand(throttle=50)
+        self.expect("row 5: throttle", "DRIVER", "driver took over", BY_HAND)
+        self.turns("row 5: throttle", "it goes on, with the power of the pedal", lambda l, r: l == r == 20)
+        self.give_back_by_phone("row 8")
+        mark = len(self.car.lines)
+        phone.hand(touched=1)
+        self.expect("row 5: wheel", "DRIVER", "driver took over", NOT_AUTO)
+        self.stop_is("row 5: wheel", True, mark, "a finger on the wheel and no throttle")
+        self.give_back_by_phone("row 8")
+        self.warned("row 5: warning", ["laser off"], "sensor missing")
+        phone.hand(touched=1)
+        self.expect("row 5: warning", "DRIVER", "driver took over, still sensor missing", NOT_AUTO)
+        phone.hand()
+        time.sleep(SLOW_S)
+        phone.say("b")
+        time.sleep(1.5)
+        self.expect("row 8", "DRIVER", "driver took over, still sensor missing", NOT_AUTO)
+        self.type("laser 900")
+        self.waits("row 8")
+        self.stays("row 8", "the button of the phone during a fault is not kept for later")
+
+        phone.vanish()
+        self.reset_car("row 1")
+        self.simulate()
+        phone.on = True
+        phone.hand(throttle=100, level=3)
+        self.waits("row 1")
+        self.stays("row 1", "it starts in P: the throttle moves nothing")
+        self.turns("row 1", "and the wheels stand still", lambda l, r: l == r == 0)
+        phone.hand()
+        self.gear_stays("lever", "D", "P", "without the brake the gear does not change")
+        self.gear("lever", "D")
+        phone.hand(throttle=100)
+        self.expect("row 2: DRIVER", "DRIVER", "driver took over", BY_HAND)
+        self.turns("row 2: DRIVER", "the throttle to the floor, in speed 1", lambda l, r: l == r == 40)
+        phone.hand(throttle=100, steering=-50)
+        self.turns("row 2: wheel", "to the left", lambda l, r: (l, r) == (20, 40))
+        self.gear_stays("lever", "R", "D", "moving, the gear does not change")
+        self.type("qnx off")
+        self.expect("row 2: UNSURE", "UNSURE", "no fresh decision", BY_HAND, box="DRIVER", ask_qnx=False)
+        self.type("qnx on")
+        phone.hand(throttle=100, level=3)
+        self.turns("row 3", "in speed 3", lambda l, r: l == r == 80)
+        mark, since = len(self.car.lines), time.monotonic()
+        phone.hand()
+        self.after("row 3", "the throttle released: it slowed down gently", since, mark, SLOW_S - 0.2, SLOW_S + 0.5)
+        phone.hand(throttle=100, level=3)
+        self.turns("row 4", "in speed 3", lambda l, r: l == r == 80)
+        mark, since = len(self.car.lines), time.monotonic()
+        phone.hand(throttle=100, level=3, brake=1)
+        self.after("row 4", "the brake, with the throttle still pressed", since, mark, 0, 0.4)
+        phone.hand(throttle=100, level=3)
+        self.turns("row 7", "in speed 3", lambda l, r: l == r == 80)
+        mark, since = len(self.car.lines), time.monotonic()
+        self.type("laser 200", "ultra 210")
+        self.after("row 7", "an obstacle, with the throttle pressed", since, mark, 0, 0.4, OBSTACLE)
+        self.expect("row 7", "DRIVER", "driver took over", OBSTACLE)
+        self.gear("row 7", "R")
+        phone.hand(throttle=50)
+        self.turns("row 7", "R gets out", lambda l, r: l == r == -20)
+        phone.hand()
+        self.waits("row 7")
+        self.gear("row 7", "D")
+        phone.hand(throttle=100)
+        time.sleep(1)
+        self.type("laser 900", "ultra 900")
+        time.sleep(2)
+        self.turns("row 7", "it left and the throttle was never released", lambda l, r: l == r == 0)
+        phone.hand()
+        time.sleep(0.3)
+        phone.hand(throttle=100, level=3)
+        self.turns("row 6", "released, and pressed again", lambda l, r: l == r == 80)
+        mark = len(self.car.lines)
+        phone.vanish()
+        self.after("row 6", "no more messages", phone.last, mark, 0.2, LOST_S)
+        self.result(self.wait(lambda: any(w == "gear" and s == "P" for _, w, s in self.changes(mark)), 2), "row 6", "and it is in P")
+        phone.on = True
+        phone.hand(throttle=100, level=3)
+        self.stays("row 6", "it comes back with the throttle pressed")
+        self.turns("row 6", "and nothing moves until somebody puts it in D", lambda l, r: l == r == 0)
+        self.gear("row 6", "D")
+        phone.hand(throttle=100, level=3)
+        self.turns("row 6", "in speed 3", lambda l, r: l == r == 80)
+        mark, since = len(self.car.lines), time.monotonic()
+        phone.vanish()
+        phone.say("x")
+        self.after("row 6", "the page is hidden and says goodbye", since, mark, 0, 0.4)
+        self.waits("row 6")
+        phone.on = True
+        time.sleep(0.5)
+        self.give_back_by_phone("row 8")
+        self.result(any(w == "gear" and s == "D" for _, w, s in self.changes(mark)), "row 8", "with AUTO the lever goes to D")
+        phone.vanish()
+        self.stays_auto("row 6", "with the autopilot driving, a phone that goes away changes nothing")
+
+    def stays_auto(self, name, what):
+        mark = len(self.car.lines)
+        time.sleep(3)
+        said = {(m[5], m[6]) for m in map(CAR_STAT.search, self.car.lines[mark:]) if m}
+        self.result(said == {("AUTO", "path clear")} and self.car.last(MOTORS)[1] == RUNNING, name, what)
 
     def simulate(self):
         mark = len(self.car.lines)
@@ -547,20 +740,31 @@ class Rehearsal:
         self.stays("box back", "the link came back by itself, AUTO did not")
         self.press("given back")
 
+        self.by_hand()
+
         print("== the rule of the motors, in every second of the rehearsal")
-        pairs = [(c, m) for a, b in zip(self.car.lines, self.car.lines[1:])
+        pairs = [(i, c, m) for i, (a, b) in enumerate(zip(self.car.lines, self.car.lines[1:]))
                  if (c := CAR_STAT.search(a)) and (m := MOTORS.search(b))]
-        wrong, slow, ran = None, 0, 0
-        for c, m in pairs:
+
+        def pressed(i):
+            """The throttle of the phone was pressed at that line, or at most two seconds before."""
+            return any(a <= i and (b is None or sum(s.startswith("stat ") for s in self.car.lines[b:i]) <= 2)
+                       for a, b in self.phone.drives)
+
+        wrong, slow, ran, by_hand = None, 0, 0, 0
+        for i, c, m in pairs:
             turning = m[4] != "0" or m[5] != "0"
             slow = slow + 1 if m[1] == SLOWING else 0
             ran += m[1] == RUNNING
-            fine = c[5] in ("AUTO", "TAKEOVER") if m[1] == RUNNING else slow <= 2 if slow else not turning
+            by_hand += m[1] == BY_HAND
+            fine = (c[5] in ("AUTO", "TAKEOVER") if m[1] == RUNNING else pressed(i) if m[1] == BY_HAND
+                    else slow <= 2 if slow else not turning)
             wrong = wrong or (None if fine else f"{c[0]} / {m[0]}")
         seconds = sum(line.startswith("stat ") for line in self.car.lines)  # a line nobody could read proves nothing
         wrong = wrong or (None if len(pairs) > 0.95 * seconds else f"only {len(pairs)} of {seconds} lines were readable")
-        self.result(ran and not wrong, "motors", f"{len(pairs)} seconds: {ran} driving, all in AUTO or TAKEOVER, and none "
-                    f"turning after a gentle stop" if not wrong else f"not proved that they only turn when they may: {wrong}")
+        self.result(ran and by_hand and not wrong, "motors", f"{len(pairs)} seconds: {ran} driving alone, all in AUTO or "
+                    f"TAKEOVER, {by_hand} by hand, all with the throttle pressed, and none turning after a gentle stop"
+                    if not wrong else f"not proved that they only turn when they may: {wrong}")
         moves = [(int(m[1]), m[3]) for m in map(CAR_SAID.search, self.car.lines) if m and m[2] == "motors"]
         late = [b[0] - a[0] for a, b in zip(moves, moves[1:]) if a[1] == SLOWING and b[0] - a[0] > 1000 * SLOW_S + 100]
         self.result(not late, "motors", f"{sum(s == SLOWING for _, s in moves)} gentle stops, none longer than {SLOW_S} s")
@@ -627,6 +831,7 @@ def main():
             r.car.reset()  # whatever happened: no typed distances, and the wheels wait for the driver
         except Exception as e:
             r.result(False, "car", f"press its RESET button, it may still drive on typed distances: {e}")
+        r.phone.on = r.phone.open = False
         for board in (r.car, r.box):
             board.close()
         if r.qnx and a.stay and finished:
