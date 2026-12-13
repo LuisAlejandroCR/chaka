@@ -363,8 +363,7 @@ while True:
         before = beats()
         time.sleep(0.5)
         self.assertEqual(beats(), before)
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", PORT))
+        socket.create_server(("127.0.0.1", PORT)).close()  # it fails if anybody listens, and not for a connection that just ended
 
     def test_simulate(self):
         p = self.serve("--simulate")
