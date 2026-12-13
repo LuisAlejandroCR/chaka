@@ -58,6 +58,8 @@ class DriverRequests {
   // A press asks for the opposite of who has the car now, so one press is always enough; or it undoes a GiveBack.
   // qnx_can_obey: nothing is wrong right now, so a GiveBack made at this moment counts.
   DriverRequest press(bool driver_has_it, bool qnx_can_obey, uint32_t now_ms);
+  // A hand on the wheel or the pedals of the phone: always a Take. False if the car was already asking for it.
+  bool take(uint32_t now_ms);
   // For every frame. decisions_lost comes from MotorRule, and it ends when QNX says DRIVER.
   DriverRequest now(bool qnx_says_driver, bool decisions_lost, uint32_t now_ms);
 

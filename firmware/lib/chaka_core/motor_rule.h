@@ -37,6 +37,7 @@ enum class MotorState : uint8_t {
   Running = 5,
   SlowingDown = 6,      // on the way to one of the others
   Obstacle = 7,         // the sensors of the car saw it, whatever QNX says
+  ByHand = 8,           // a person drives from the phone: ManualDrive says so, never this rule
 };
 
 const char* motor_state_name(MotorState s);
@@ -72,6 +73,15 @@ class MotorRule {
   Speeds update(uint32_t now_ms);  // call it all the time: what each side turns at right now
   MotorState state() const { return state_; }
   bool decisions_lost() const { return lost_; }  // QNX has to hear it: see DriverRequests in car_inputs.h
+
+  // For ManualDrive, which decides what the wheels do when a person drives.
+  bool has_the_car() const { return handed_over_ && last_ != Takeover::Driver; }  // also stopped by an obstacle
+  bool waits_for_a_person() const { return handed_over_ || unanswered_; }
+  bool heard_qnx() const { return heard_; }
+  bool sees_obstacle() const { return near_; }
+  bool silenced() const { return silenced_; }
+  void yield() { stop_test(), cut(); }  // forget the gentle stop: somebody else has the wheels
+
   // The hazard lights: while the car slows down, and from the moment something took the car from the autopilot, or is
   // about to, until a person presses the button.
   bool hazard() const { return state_ == MotorState::SlowingDown || unanswered_; }

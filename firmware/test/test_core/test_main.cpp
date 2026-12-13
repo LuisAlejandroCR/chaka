@@ -11,6 +11,7 @@
 #include "clip_player.h"
 #include "demo_frames.h"
 #include "chaka_wire.h"
+#include "manual_tests.h"
 #include "motor_rule.h"
 #include "strip.h"
 #include "takeover_frames.h"
@@ -1437,5 +1438,6 @@ int main(int, char**) {
   RUN_TEST(test_wifi_fills_from_the_dot_up);
   RUN_TEST(test_the_intro_has_no_icons);
   RUN_TEST(test_a_still_picture_is_drawn_again_for_an_icon);
+  manual_tests::run_manual_tests();
   return UNITY_END();
 }

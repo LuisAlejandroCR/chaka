@@ -18,6 +18,7 @@ const char* motor_state_name(MotorState s) {
     case MotorState::Running: return "running";
     case MotorState::SlowingDown: return "slowing down";
     case MotorState::Obstacle: return "stopped, obstacle ahead";
+    case MotorState::ByHand: return "driven by hand";
   }
   return "?";
 }
