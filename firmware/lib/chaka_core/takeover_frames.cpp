@@ -86,8 +86,7 @@ bool unpack(const CanFrame& f, TakeoverDecision& out) {
 }
 
 bool button_gives_back(const TakeoverDecision& d) {
-  return d.decision == Takeover::Driver && d.still_wrong == TakeoverReason::None &&
-         (d.reason == TakeoverReason::DriverTook || d.reason == TakeoverReason::NobodyTook);
+  return d.decision == Takeover::Driver && d.still_wrong == TakeoverReason::None && d.reason == TakeoverReason::DriverTook;
 }
 
 bool shows_undelivered(const TakeoverDecision& d) {

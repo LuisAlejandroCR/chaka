@@ -33,7 +33,7 @@ flowchart LR
 | `AUTO` | Everyone talks, both sensors agree, the way is clear, and the driver handed the car over |
 | `STOP` | A sensor sees an obstacle close: the wheels are cut. `AUTO` returns by itself when it goes away |
 | `TAKEOVER` | Something failed and a sensor still watches the road. The car keeps driving for ten seconds, unless an obstacle appears, and asks the person to take it; after four the warning gets stronger |
-| `DRIVER` | The driver took the car, nobody answered the warning, or nobody is left to watch. The car slows down gently to a stop. `AUTO` returns only when the fault is gone **and** the driver presses the button |
+| `DRIVER` | The driver took the car, nobody answered the warning, or nobody is left to watch. The car slows down gently to a stop. `AUTO` returns only when the fault is gone **and** the driver presses the button. If nobody answered the warning, the first press only answers it, and the second one gives the car back |
 
 The order is the one of UN Regulation No. 157 for automated lane keeping: warn, keep driving, and stop gently if nobody
 answers. chaka follows that order; it is a toy car, and it is neither certified nor compliant. Nobody steers it by hand: to

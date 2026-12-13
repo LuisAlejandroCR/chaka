@@ -293,6 +293,13 @@ class Rehearsal:
         self.type("driver")
         self.clear(name)
 
+    def press_twice(self, name):
+        """Nobody answered the warning: the first press only says that somebody is there, the second gives the car back."""
+        self.type("driver")
+        self.waits("first press")
+        self.stays("first press", "it answers the warning, and it does not set the car off")
+        self.press(name)
+
     def simulate(self):
         mark = len(self.car.lines)
         self.type("source sim")
@@ -396,13 +403,13 @@ class Rehearsal:
         self.nobody_answers("row 5", mark, "sensor missing", ", still sensor missing")
         self.type("laser 900")
         self.expect("fixed", "DRIVER", "nobody took over", NOT_AUTO)
-        self.press("and back")
+        self.press_twice("and back")
         mark = self.warned("row 6", ["conf 40"], "low confidence")
         self.type("conf 90")
         time.sleep(2)
         self.expect("row 6", "TAKEOVER", "low confidence", RUNNING)
         self.nobody_answers("row 6", mark, "low confidence", "")
-        self.press("and back")
+        self.press_twice("and back")
         self.type("laser off")
         self.expect("no laser", "TAKEOVER", "sensor missing", RUNNING)
         self.answers("row 4", "sensor missing")

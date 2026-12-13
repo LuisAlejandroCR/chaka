@@ -291,7 +291,7 @@ static void test_the_bytes_of_the_warning() {
   f = pack(d);
   TEST_ASSERT_EQUAL_UINT8(3, f.dlc);
   TEST_ASSERT_TRUE(old_firmware_refuses(f));
-  TEST_ASSERT_TRUE(unpack(f, o) && button_gives_back(o));
+  TEST_ASSERT_TRUE(unpack(f, o) && !button_gives_back(o));  // the first press only answers
   d.still_wrong = TakeoverReason::LowConfidence;  // the fault is still there: a press gives nothing back
   f = pack(d);
   TEST_ASSERT_EQUAL_UINT8(4, f.dlc);
