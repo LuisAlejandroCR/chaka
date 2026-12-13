@@ -283,6 +283,8 @@ def data(browser, name):
     check((as_csv, as_json) == ("chaka-simulated.csv", "chaka-simulated.json") and run["cases"] == RUN["cases"] and run["source"] == RUN["source"], f"{name} data: the JSON is the record", run["source"])
     check([(r["decision"], r["laser_mm"], r["source"]) for r in table] == [(s["decision"] or "", "" if s["laser"] is None else str(s["laser"]), "Simulated replay") for s in STEPS],
           f"{name} data: the CSV has a line for every step, and each one says that it is simulated", table[:2])
+    check((page.text_content(".data summary"), run["date"], [r["date"] for r in table]) == ("Data Simulated", "Simulated", ["Simulated"] + [""] * (TOTAL - 1)),
+          f"{name} data: where the date would be, the header and both files say Simulated once", page.text_content(".data summary"))
     check(not TIME.search(str(table) + text + page.inner_text("main")), f"{name} data: no times, in the page or in the files")
     page.context.close()
     check(not errors, f"{name} data: no errors in the console", errors)

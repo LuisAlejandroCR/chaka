@@ -1,6 +1,7 @@
 {
   "about": "run.json: the record that the page replays, one line per event. Change a line and the page changes. No times on purpose: the replay goes event by event.",
   "source": { "kind": "simulated", "label": "Simulated replay" },
+  "date": "Simulated",
   "stop_mm": 300,
   "range_mm": 1200,
   "cases": [

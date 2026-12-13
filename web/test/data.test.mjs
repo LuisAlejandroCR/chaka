@@ -19,8 +19,9 @@ const off = { ...noCan, decision: null, reason: null, lost: ["qnx"] };
 const noGuard = { ...off, lost: [] };
 const press = (line, what) => ({ ...line, press: what });
 
-const answer = (steps, first = 1, source = real) =>
-  ({ last: first + steps.length - 1, events: steps.map((step, i) => ({ n: first + i, source, step })) });
+const day = "2026-12-13";
+const answer = (steps, first = 1, source = real, date = day) =>
+  ({ date, last: first + steps.length - 1, events: steps.map((step, i) => ({ n: first + i, source, step })) });
 const run = (...steps) => toRun(addEvents(newRecording(), answer(steps)));
 const brief = (r) => r.cases.map((c) => [c.id, c.title, ...c.steps.map((s) => [s.decision, s.press].filter((x) => x !== undefined).join(" "))]);
 
@@ -85,7 +86,7 @@ test("one simulated line makes the whole file simulated, and both files say so",
   const mixed = toRun(addEvents(addEvents(newRecording(), answer([auto, stop])), answer([auto], 3, typed)));
   assert.deepEqual(mixed.source, typed);
   assert.equal(fileName(mixed, "csv"), "chaka-simulated.csv");
-  assert.ok(toCsv(mixed).trim().split("\r\n").slice(1).every((row) => row.endsWith(",\"Real QNX, simulated distances\"")));
+  assert.ok(toCsv(mixed).trim().split("\r\n").slice(1).every((row) => /,"Real QNX, simulated distances",(2026-12-13)?$/.test(row)));
   assert.equal(JSON.parse(toJson(mixed)).source.kind, "simulated");
   assert.equal(fileName(run(auto), "json"), "chaka-recorded.json");
 });
@@ -111,16 +112,17 @@ test("the memory has a limit, and the file says that lines are missing", () => {
 test("the demo downloads with the same functions, without the new fields", () => {
   assert.deepEqual(JSON.parse(toJson(demo)), demo);
   const rows = toCsv(demo).split("\r\n");
-  assert.equal(rows[0], "case,step,decision,reason,laser_mm,ultrasonic_mm,pilot_confidence,lost,button,source");
+  assert.equal(rows[0], "case,step,decision,reason,laser_mm,ultrasonic_mm,pilot_confidence,lost,button,source,date");
+  assert.match(rows[1], /,Simulated replay,Simulated$/);
   assert.equal(rows.length, 2 + demo.cases.flatMap((c) => c.steps).length);
-  assert.equal(rows[2], "Obstacle,2,STOP,obstacle ahead,200,210,,,,Simulated replay");
-  assert.ok(rows.includes("Wi-Fi lost,2,,,,,,wifi,,Simulated replay"));
+  assert.equal(rows[2], "Obstacle,2,STOP,obstacle ahead,200,210,,,,Simulated replay,");
+  assert.ok(rows.includes("Wi-Fi lost,2,,,,,,wifi,,Simulated replay,"));
 });
 
 test("cells are quoted, empty when missing, and never a formula", () => {
   const step = { ...auto, laser: 0, sound: null, confidence: undefined, reason: 'a "b", c', press: "=1+1" };
-  const csv = (s, title = "x") => toCsv({ source: real, cases: [{ id: "can", title, steps: [s] }] }).split("\r\n").slice(1).join("\r\n");
-  assert.equal(csv(step), 'x,1,AUTO,"a ""b"", c",0,,,,\'=1+1,Recorded from QNX\r\n');
+  const csv = (s, title = "x") => toCsv({ source: real, date: day, cases: [{ id: "can", title, steps: [s] }] }).split("\r\n").slice(1).join("\r\n");
+  assert.equal(csv(step), 'x,1,AUTO,"a ""b"", c",0,,,,\'=1+1,Recorded from QNX,2026-12-13\r\n');
   for (const bad of ["=1", "+1", "-1", "@a", "\ta"]) assert.ok(csv(auto, bad).startsWith(`'${bad}`), bad);
   assert.ok(csv(auto, "\r=1").startsWith("\"'\r=1\""));
   assert.match(csv({ ...auto, laser: "=1+1" }), /^x,1,AUTO,path clear,,910/);
@@ -133,11 +135,19 @@ test("the limits are those of the demo and of the guard", () => {
   assert.match(header, new RegExp(`TAKEOVER_RANGE_MM ${r.range_mm}u`));
 });
 
+test("the record has one date, the one of its first answer, or says that it is simulated", () => {
+  const later = addEvents(addEvents(newRecording(), answer([auto, stop])), answer([auto], 3, real, "2026-12-14"));
+  assert.deepEqual([toRun(later).date, toRun(newRecording()).date], [day, "Simulated"]);
+  assert.equal(toRun(newRecording({ source: real, step: auto, last: 7, date: day, events: [] })).date, day);
+  for (const text of [toJson(toRun(later)), toCsv(toRun(later))]) assert.equal(text.split(day).length, 2, text);
+  assert.equal(toJson(demo).split('"date": "Simulated"').length, 2);
+});
+
 test("nothing that gets downloaded carries a time", () => {
   const time = /\d\s*(ms|milliseconds?|seconds?|s|hz)\b|\d\d:\d\d|\d{4}-\d\d|\d{9}|latency|time":/i;
   const r = run(off, noGuard, noCan, driver, press(driver, "give back"), auto, stop, auto, press(auto, "take"), driver, glass, noWifi);
-  for (const text of [toJson(r), toCsv(r), fileName(r, "json"), fileName(r, "csv")]) assert.doesNotMatch(text, time);
-  assert.deepEqual(Object.keys(r), ["about", "source", "stop_mm", "range_mm", "cases"]);
+  for (const text of [toJson(r), toCsv(r), fileName(r, "json"), fileName(r, "csv")]) assert.doesNotMatch(text.replace(day, ""), time);
+  assert.deepEqual(Object.keys(r), ["about", "source", "date", "stop_mm", "range_mm", "cases"]);
   for (const s of r.cases.flatMap((c) => c.steps))
     assert.deepEqual(Object.keys(s).filter((k) => k !== "press"), ["what", "scene", "decision", "reason", "laser", "sound", "confidence", "lost"]);
   assert.doesNotMatch(readFileSync(new URL("../site/js/data.js", import.meta.url), "utf8"), /\bDate\b|performance\./);

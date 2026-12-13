@@ -155,7 +155,8 @@ class Live:
                 label = ("Live: QNX does not answer" if self.state == "off" else
                          "Live from QNX, simulated distances" if source is TYPED else "Live from QNX")
             since = self.last if after is None else after if after <= self.last else 0  # 0: this server started again
-            return {"state": self.state, "label": label, "note": note, "source": source, "step": self.step,
+            date = "Simulated" if self.made_up else time.strftime("%Y-%m-%d")  # of the record, and never a time
+            return {"state": self.state, "label": label, "date": date, "note": note, "source": source, "step": self.step,
                     "last": self.last, "events": [e for e in self.events if e["n"] > since]}
 
 

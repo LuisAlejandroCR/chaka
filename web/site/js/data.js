@@ -1,6 +1,7 @@
 // data.js: the recording of the live view and its two files: a JSON that the demo replays as data/run.json, and a CSV.
 // Pure functions, no page. It keeps the words of QNX, and only adds to each line its sentence and its case.
-// Differs from state.js, which turns one line into the words of the card. No times anywhere: lines only have an order.
+// Differs from state.js, which turns one line into the words of the card. No times anywhere: lines only have an order, and
+// the whole record has one date, or "Simulated" in its place.
 
 // The limits of the guard (qnx/takeover_guard/takeover_limits.h).
 const LIMITS = { stop_mm: 300, range_mm: 1200 };
@@ -9,14 +10,14 @@ const KEEP = 1000;
 /** An empty recording that will take all the events the server still has; or, given an answer of /live.json, one that starts there. */
 export function newRecording(answer) {
   const lines = answer?.source ? [{ ...answer.step, source: answer.source }] : [];
-  return { last: answer?.last ?? 0, dropped: false, lines };
+  return { last: answer?.last ?? 0, date: answer?.date, dropped: false, lines };
 }
 
 /** The recording with what one answer of /live.json?after=<recording.last> adds to it. */
-export function addEvents(recording, { events, last }) {
+export function addEvents(recording, { events, last, date }) {
   const lines = [...recording.lines, ...events.map((e) => ({ ...e.step, source: e.source }))];
   const missed = events.length > 0 && events[0].n > recording.last + 1;
-  return { last, dropped: recording.dropped || missed || lines.length > KEEP, lines: lines.slice(-KEEP) };
+  return { last, date: recording.date ?? date, dropped: recording.dropped || missed || lines.length > KEEP, lines: lines.slice(-KEEP) };
 }
 
 const same = (a, b) => a?.decision === b.decision && a?.reason === b.reason;
@@ -116,12 +117,13 @@ function cutCases(lines) {
 }
 
 /** The recording as the object of data/run.json. One simulated line makes all of it simulated. Without lines it has no cases. */
-export function toRun({ lines, dropped }) {
+export function toRun({ lines, dropped, date }) {
   const source = lines.find((l) => l.source.kind !== "recorded")?.source ?? lines[0]?.source;
   return {
     about: "The record of the live view of chaka, as data/run.json: one line per change in what QNX says. No times on purpose."
       + (dropped ? " It was too long: the oldest lines are missing." : ""),
     source,
+    date: date ?? "Simulated",
     ...LIMITS,
     cases: cutCases(joinRepeated(placePresses(lines))),
   };
@@ -136,12 +138,14 @@ export function toJson(run) {
   return `{\n${top}  "cases": [\n${blocks.join(",\n")}\n  ]\n}\n`;
 }
 
-const COLUMNS = ["case", "step", "decision", "reason", "laser_mm", "ultrasonic_mm", "pilot_confidence", "lost", "button", "source"];
+const COLUMNS = ["case", "step", "decision", "reason", "laser_mm", "ultrasonic_mm", "pilot_confidence", "lost", "button", "source", "date"];
 
-/** The text of the CSV file (RFC 4180), one row per step. A missing reading is an empty cell, never a zero. */
+/** The text of the CSV file (RFC 4180), one row per step. A missing reading is an empty cell, never a zero. The date of
+ *  the record is only in the first row. */
 export function toCsv(run) {
   const rows = run.cases.flatMap((c) => c.steps.map((s, i) => [c.title, i + 1, s.decision, s.reason, number(s.laser),
-    number(s.sound), number(s.confidence), (s.lost ?? []).join(" "), s.press, run.source.label]));
+    number(s.sound), number(s.confidence), (s.lost ?? []).join(" "), s.press, run.source.label, ""]));
+  if (rows.length) rows[0][COLUMNS.length - 1] = run.date;
   return [COLUMNS, ...rows].map((row) => `${row.map(cell).join(",")}\r\n`).join("");
 }
 
