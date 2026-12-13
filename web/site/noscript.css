@@ -1,2 +1,5 @@
-/* noscript.css: hides what does nothing in the viewer without the script. Only loaded then; viewer.css has the rest. */
+/* noscript.css: hides what does nothing in the viewer without the script. On the landing the notes, which open over
+   the page, are its last part. Only loaded then; viewer.css and landing.css have the rest. */
 .transport, .cases, .press, .hint { display: none !important; }
+.notes { display: block; position: static; max-width: 720px; margin: 0 auto 40px; }
+.notes button { display: none; }

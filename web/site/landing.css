@@ -41,8 +41,7 @@ h1 { margin: 16px 0 20px; font-size: clamp(2rem, 11.6vw, 4.5rem); line-height: 1
 .view .picture { aspect-ratio: 4 / 3; }
 .view .frame { --s: max(100cqh / 1100, 100cqw / 1467); bottom: 0; }
 .view .leader { display: none; }
-.picture:has(video)::after { content: none; }
-.view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.view video { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--night); }  /* the real car, when data/hardware.json has its film */
 .tag { position: absolute; left: 12px; top: 12px; padding: 5px 12px; border: 1px solid var(--edge); border-radius: 99px; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--mute); font: 500 .8125rem/1.5 ui-monospace, Consolas, Menlo, monospace; }
 .play { position: absolute; left: 8px; bottom: 8px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: color-mix(in srgb, var(--night) 62%, transparent); }
 .play:hover { border-color: var(--bright); }
@@ -63,13 +62,23 @@ h2 { font-size: clamp(2rem, 10.4vw, 4rem); line-height: 1; letter-spacing: -.035
 button.state:not([aria-pressed="true"]):hover { border-color: var(--dim); }
 .state[aria-pressed="true"] { border-color: var(--bright); }
 .state[aria-pressed="true"] span { color: var(--bright); }
-.honesty { margin-top: 8px; color: var(--soft); font-size: .875rem; }
-.honesty summary { min-height: 44px; padding: 12px 0; list-style: none; text-wrap: balance; cursor: pointer; }
-.honesty summary::-webkit-details-marker { display: none; }
-.honesty summary::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 3px 10px; border: solid; border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
-.honesty[open] summary::after { margin-bottom: -1px; rotate: 225deg; }
-.honesty summary:hover { color: var(--ink); }
-.honesty ul { display: grid; gap: 8px; max-width: 62ch; padding: 4px 0 8px 1.2em; }
+.truth { display: block; margin-top: 8px; padding: 12px 0; color: var(--soft); font-size: .875rem; text-decoration: none; text-wrap: balance; }
+.truth span { color: var(--ink); text-decoration: underline; white-space: nowrap; }
+.truth:hover { color: var(--ink); }
+
+/* ---- what is real, over the page ---- */
+.notes { width: min(680px, 100% - 24px); max-height: min(100svh - 24px, 760px); margin: auto; padding: 0; border: 1px solid var(--edge); border-radius: 16px; background: var(--drawer); color: var(--ink); overscroll-behavior: contain; }
+.notes::backdrop { background: color-mix(in srgb, var(--night) 78%, transparent); }
+.head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 10px 20px; border-bottom: 1px solid var(--edge); background: var(--drawer); }
+.head h2 { font-size: 1.25rem; letter-spacing: -.01em; outline: 0; }
+.head button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--mute); }
+.head button:hover { background: var(--wash); }
+.head svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; }
+.notes dl { padding: 4px 20px 12px; }
+.notes dl div { display: grid; gap: 2px 16px; padding: 14px 0; }
+.notes dl div + div { border-top: 1px solid var(--rule); }
+.notes dt { font-weight: 700; }
+.notes dd { margin: 0; color: var(--mute); text-wrap: pretty; }
 
 .doors { display: grid; gap: 16px; padding-top: 24px; border-top: 1px solid var(--rule-soft); }
 .doors section { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 16px 20px; border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); }
@@ -95,6 +104,7 @@ footer { padding: 8px var(--side) 24px; color: var(--soft); text-align: center; 
   .top .pill { justify-self: end; }
   .strip { grid-template-columns: 1fr 1fr; }
   .doors { grid-template-columns: 1fr 1fr; }
+  .notes dl div { grid-template-columns: 6.5em minmax(0, 1fr); }
 }
 /* The bar stays only where it leaves room for the page. */
 @media (min-width: 640px) and (min-height: 560px) {
@@ -104,7 +114,7 @@ footer { padding: 8px var(--side) 24px; color: var(--soft); text-align: center; 
 
 @media (min-width: 1024px) {
   :root { --strip: max(96px, 6.1vw); }
-  .hero { position: relative; display: grid; grid-template-columns: 33% 67%; height: clamp(480px, 100svh - var(--top) - var(--strip) - 1px, 62vw); }
+  .hero { position: relative; display: grid; grid-template-columns: 33% 67%; height: clamp(430px, 100svh - var(--top) - var(--strip) - 1px, 62vw); }
   .say { z-index: 1; align-self: center; padding: 0 0 0 var(--side); }
   .kicker { font-size: clamp(.75rem, 1vw, 1.125rem); }
   h1 { margin: 1.4vw 0 1.6vw; font-size: min(4.7vw, 9.4svh); white-space: nowrap; }
@@ -133,7 +143,7 @@ footer { padding: 8px var(--side) 24px; color: var(--soft); text-align: center; 
   .strip b { font-size: .9em; }
 
   .proof { grid-template-columns: 58fr 38fr; gap: 2.6vw 4%; align-content: center; min-height: min(100svh - var(--top) - 61px, 62vw); padding-block: 2.2vw 1vw; }
-  #rules, #honesty { scroll-margin-top: 20vw; }
+  #rules { scroll-margin-top: 20vw; }
   .side { padding-top: 2.4vw; }
   h2 { font-size: min(4.6vw, 8.6svh); }
   .states { margin-top: 2.4vw; }
@@ -141,7 +151,7 @@ footer { padding: 8px var(--side) 24px; color: var(--soft); text-align: center; 
   .state b { font-size: max(1.125rem, 1.35vw); }
   .state span { font-size: max(.9375rem, 1.1vw); }
   .said { min-height: 2.8vw; }
-  .said code, .honesty, .doors p, footer { font-size: max(.875rem, .98vw); }
+  .said code, .truth, .doors p, footer { font-size: max(.875rem, .98vw); }
   .tag { font-size: max(.8125rem, .9vw); }
   .doors section { padding: 1.2vw max(20px, 1.4vw); }
   .doors h3, .doors .pill { font-size: max(1rem, 1.12vw); }

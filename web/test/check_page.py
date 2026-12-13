@@ -9,8 +9,10 @@ import http.server
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 
 from playwright.sync_api import Error, expect, sync_playwright
@@ -46,7 +48,7 @@ MEASURE = """() => {
 # The same for the landing. The boxes of the car and of the glass are in pixels of table.webp.
 LANDING = """() => {
   const bad = [], $ = (s) => document.querySelector(s), box = (e) => e.getBoundingClientRect();
-  for (const e of document.querySelectorAll('a,button,summary')) if (box(e).height > 0 && box(e).height < 44) bad.push('small ' + e.textContent);
+  for (const e of document.querySelectorAll('a,button')) if (box(e).height > 0 && box(e).height < 44) bad.push('small ' + e.textContent);
   if (document.documentElement.scrollWidth > document.documentElement.clientWidth) bad.push('sideways scroll');
   if (document.querySelectorAll('h1').length !== 1) bad.push('h1');
   const f = box($('.photo .frame')), s = f.width / 2000;
@@ -63,6 +65,15 @@ LANDING = """() => {
   if (Math.hypot(path.left - end.left, path.bottom - end.top) > 2) bad.push('the line is broken');
   if (layers.title.right > f.left + 160 * s) bad.push('title over the car');
   if (Math.abs(layers.strip.bottom + scrollY - innerHeight) > 2 && innerWidth / innerHeight > 1.4) bad.push('first screen ' + layers.strip.bottom);
+  return bad; }"""
+
+
+NOTES = """() => {
+  const bad = [], d = document.querySelector('#honesty'), b = d.getBoundingClientRect(), close = document.querySelector('#close').getBoundingClientRect();
+  if (!d.open || b.left < 0 || b.right > innerWidth || b.top < 0 || b.bottom > innerHeight || d.scrollWidth > d.clientWidth) bad.push('notes out of the screen');
+  if (innerWidth >= 640 && innerHeight >= 700 && d.scrollHeight > d.clientHeight) bad.push('the notes scroll');
+  d.scrollTop = 9999;
+  if (close.height < 44 || document.querySelector('#close').getBoundingClientRect().top < b.top) bad.push('the cross goes away');
   return bad; }"""
 
 
@@ -118,10 +129,13 @@ def landing(browser, name, shots):
                 bad.append(f"{word}: picked, and its border does not say it")
         if size[0] >= 375 and max(tops) - min(tops) > 1:
             bad.append(f"the page jumps from state to state {tops}")
-        page.click("summary")
-        bad += [f"limits: {b}" for b in page.evaluate(LANDING)]
         if shots:
+            page.evaluate("scrollTo(0, 0)")
             page.screenshot(path=os.path.join(shots, f"landing-{size[0]}.png"), full_page=True)
+        page.click(".truth")
+        bad += page.evaluate(NOTES)
+        if shots:
+            page.screenshot(path=os.path.join(shots, f"notes-{size[0]}.png"))
         check(not bad and not errors, f"{name} landing {size[0]}x{size[1]}", bad[:4] + errors[:3])
         page.context.close()
 
@@ -143,14 +157,27 @@ def story(browser):
         got = said.inner_text().replace("\u00a0", " ")
         check((pressed.inner_text(), got) == (word, line) and word in page.inner_text("#picked"), f"landing: {word} shows its line", got)
     check(page.inner_text("#tag") == "Simulated preview", "landing: the scene says that it is simulated")
-    page.click(".links a >> nth=2")
-    check(page.is_visible("#honesty li") and page.url == URL + "#honesty", "landing: What is real opens the limits")
+    open_, focus = lambda: page.is_visible("#honesty dd"), lambda: page.evaluate("document.activeElement.id || document.activeElement.className || document.activeElement.textContent")
+    for link, name in ((".links a >> nth=2", "What is real"), (".truth", "truth")):
+        page.focus(link)
+        page.keyboard.press("Enter")
+        got = [open_(), focus(), page.locator("#honesty dd").count()]
+        page.keyboard.press("Tab")
+        got.append(focus())
+        page.keyboard.press("Escape")
+        check(got + [open_(), focus()] == [True, "notes-title", 6, "close", False, name], f"landing: {name} opens the notes with the keyboard, and Esc goes back", got + [open_(), focus()])
+    page.click(".truth")
+    page.mouse.click(20, 450)
+    check(not open_(), "landing: a click outside closes the notes")
+    page.click(".truth")
+    page.click("#close")
+    check(not open_() and page.url == URL, "landing: and so does the cross", page.url)
     for link in ("Story", "Rules"):
         page.click(f".links a:text-is('{link}')")
         check(page.evaluate("document.querySelector(location.hash).getBoundingClientRect().top") >= 64, f"landing: {link} stops under the bar")
     links = page.eval_on_selector_all("main a, .top .pill", "(all) => all.map((a) => [a.textContent, a.getAttribute('href')])")
-    want = {"Open viewer": "demo", "Try demo": "demo", "See the real run": "live#run", "Enter demo": "demo"}
-    check(dict(map(tuple, links)) == {text: f"/viewer?mode={mode}" for text, mode in want.items()} and len(links) == 5, "landing: every button goes to its mode", links)
+    want = {"Open viewer": "demo", "Try demo": "demo", "See the real run": "live#run", "Enter demo": "demo", "Simulated autopilot \u00b7 Real QNX 8.0 VM \u00b7 Single-point laser Read notes": None}
+    check(dict(map(tuple, links)) == {text: f"/viewer?mode={mode}" if mode else "#honesty" for text, mode in want.items()} and len(links) == 6, "landing: every button goes to its mode", links)
     page.context.close()
 
     page = open_page(browser, (1440, 900), errors, URL)
@@ -168,16 +195,49 @@ def story(browser):
     check(said.inner_text() == line and page.get_attribute("#play", "aria-label") == "Play", "landing: pause stops it")
     page.goto(URL + "#honesty")
     page.reload()
-    expect(page.locator("#honesty li").first).to_be_visible()
-    check(True, "landing: the link of the viewer finds the limits open")
+    expect(page.locator("#honesty dd").first).to_be_visible()
+    page.keyboard.press("Escape")
+    check(page.url == URL, "landing: the link of the viewer finds the notes open", page.url)
     page.context.close()
 
     page = browser.new_context(java_script_enabled=False, viewport={"width": 375, "height": 812}).new_page()
     page.goto(URL)
-    check(page.is_visible(".photo .table") and page.inner_text("#rules").count("\n") >= 2 and not page.is_visible("#play") and page.evaluate(LANDING) == [],
-          "landing without JavaScript: the picture, the three rules and the links", page.evaluate(LANDING))
+    check(page.is_visible(".photo .table") and page.inner_text("#rules").count("\n") >= 2 and not page.is_visible("#play") and page.is_visible("#honesty dd") and page.evaluate(LANDING) == [],
+          "landing without JavaScript: the picture, the three rules, the links and the notes", page.evaluate(LANDING))
     page.context.close()
     check(not errors, "landing: no errors in the console", errors)
+
+
+def clip(folder, name, *more):
+    """A short film made here, only for the tests. Nothing without ffmpeg."""
+    path = os.path.join(folder, name)
+    if not shutil.which("ffmpeg"):
+        return None
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=1", *more, "-c:v", "libvpx", "-b:v", "400k", "-y", path], check=True)
+    return path
+
+
+def film(browser):
+    """The place of the real car in the second screen: the file and one line of data/hardware.json, and nothing else."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = clip(folder, "hardware.webm")
+        if not path:
+            return print("SKIP film: no ffmpeg on this computer", flush=True)
+        data = {**json.load(open(os.path.join(HERE, "..", "site", "data", "hardware.json"), encoding="utf-8")), "video": "assets/hardware.webm"}
+        for there in (True, False):
+            page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+            page.route("**/data/hardware.json", lambda r: r.fulfill(json=data))
+            page.route("**/assets/hardware.webm", lambda r: r.fulfill(path=path, content_type="video/webm") if there else r.fulfill(status=404))
+            page.goto(URL)
+            page.evaluate("document.querySelector('#story').scrollIntoView({ behavior: 'instant' })")
+            if there:
+                page.wait_for_selector(".view video")
+                check((page.inner_text("#tag"), page.is_visible(".said"), page.locator("button.state").count(), page.evaluate("document.querySelector('.view video').controls")) == ("Real hardware", False, 0, True) and page.evaluate(LANDING) == [],
+                      "film: the file and one line put the real car there", page.evaluate(LANDING))
+            else:
+                expect(page.locator("button.state")).to_have_count(3)
+                check((page.inner_text("#tag"), page.locator(".view video").count()) == ("Simulated preview", 0), "film: without the file the drawing stays, and says what it is")
+            page.context.close()
 
 
 # What moves: the word and the cause of the card and of the small screen, what shows on it, and the road.
@@ -740,6 +800,7 @@ def main():
                 connect(browser, name, shots if name == "chromium" else None)
                 if name == "chromium":
                     story(browser)
+                    film(browser)
                     behavior(browser)
                 browser.close()
             browser = p.chromium.launch(args=["--host-resolver-rules=MAP chaka.test 127.0.0.1"])

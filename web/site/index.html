@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- index.html: the landing of chaka, at /. Two screens: what it is, and the three states with a player, the limits and the way in.
+<!-- index.html: the landing of chaka, at /. Two screens: what it is, and the three states with a player and the way in. What is real
+     and what is not opens over them, at #honesty.
      Its words are those of the fault of the glass in data/run.json, so it is right without the script too. Differs from
      viewer.html, which replays the record or reads QNX. -->
 <html lang="en">
@@ -16,6 +17,7 @@
   <link rel="stylesheet" href="base.css">
   <link rel="stylesheet" href="landing.css">
   <script type="module" src="js/landing.js"></script>
+  <noscript><link rel="stylesheet" href="noscript.css"></noscript>
 </head>
 <body>
 <header class="top">
@@ -71,17 +73,7 @@
         <p class="state" data-state="unsure" data-tone="unsure"><b data-says="no-answer">UNSURE</b> <span>Link lost · Holds safe</span></p>
       </div>
       <p class="sr" id="picked" role="status"></p>
-      <details class="honesty" id="honesty">
-        <summary>Simulated autopilot · Real QNX 8.0 VM · Single-point laser</summary>
-        <ul>
-          <li>The autopilot is simulated. Nothing here drives by itself, and it is not for a real vehicle.</li>
-          <li>The guard is a process on QNX 8.0, in a virtual machine on a laptop. The boards in the car do not run QNX.</li>
-          <li>QNX answers AUTO, STOP or DRIVER. UNSURE means that no answer came from QNX.</li>
-          <li>The laser measures the distance to one point. It is not a LiDAR and it makes no map.</li>
-          <li>The picture is an illustration. It is not a photo of the real car, and the road that moves under it is drawn.</li>
-          <li>The demo replays a simulated record, event by event. It does not show how fast anything is, and its button sends nothing to a real car.</li>
-        </ul>
-      </details>
+      <a class="truth" href="#honesty">Simulated autopilot · Real QNX 8.0 VM · Single-point laser <span>Read notes</span></a>
     </div>
     <div class="doors">
       <section aria-labelledby="demo-title">
@@ -94,6 +86,22 @@
       </section>
     </div>
   </section>
+  <dialog class="notes" id="honesty" aria-labelledby="notes-title">
+    <div class="paper">
+      <div class="head">
+        <h2 id="notes-title" tabindex="-1">What is real</h2>
+        <button type="button" id="close" aria-label="Close the notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <dl>
+        <div><dt>Autopilot</dt><dd>Simulated. Nothing here drives by itself, and it is not for a real vehicle.</dd></div>
+        <div><dt>QNX</dt><dd>Real. The guard is a process on QNX 8.0, in a virtual machine on a laptop. The boards in the car do not run QNX.</dd></div>
+        <div><dt>Words</dt><dd>QNX answers AUTO, STOP or DRIVER. UNSURE means that no answer came from QNX.</dd></div>
+        <div><dt>Laser</dt><dd>It measures the distance to one point. It is not a LiDAR and it makes no map.</dd></div>
+        <div><dt>Picture</dt><dd>The picture is an illustration. It is not a photo or a film of the real car.</dd></div>
+        <div><dt>Demo</dt><dd>It replays a simulated record, event by event. It does not show how fast anything is, and its button sends nothing to a real car.</dd></div>
+      </dl>
+    </div>
+  </dialog>
 </main>
 <footer><p>chaka is Quechua for bridge.</p></footer>
 </body>

@@ -1,10 +1,9 @@
 {
-  "about": "hardware.json: what the player of the landing shows. Without a video it draws the scene, and the label has to say that it is simulated. With a film of the real car: video is its path (for example assets/hardware.mp4), label says Real hardware, and start and end are the stretch of each state inside it, in the unit of the player of the browser. case and step are the line of run.json that goes under the picture.",
+  "about": "hardware.json: what the second screen of the landing shows. Without a video, the player draws the scene and says that it is simulated: case and step are the line of run.json of each state. With a film of the real car, put the file in assets and its path in video, for example \"assets/hardware.mp4\": nothing else changes. Its label says Real hardware, so it must be that.",
   "video": null,
-  "label": "Simulated preview",
   "states": {
-    "stop": { "case": "obstacle", "step": 2, "start": null, "end": null },
-    "driver": { "case": "sensors", "step": 2, "start": null, "end": null },
-    "unsure": { "case": "wifi", "step": 2, "start": null, "end": null }
+    "stop": { "case": "obstacle", "step": 2 },
+    "driver": { "case": "sensors", "step": 2 },
+    "unsure": { "case": "wifi", "step": 2 }
   }
 }
