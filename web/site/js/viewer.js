@@ -3,6 +3,7 @@
 // reads; anywhere else it opens the card of connect.js, which leads to the recorded run, data/real-run.json, or to that server. The parts of the path that can fail are
 // buttons of the replay, as the cards are. What each state says is in state.js, the picture in scene.js, and the drawer with the record and its two files in panel.js.
 import { LOCAL, askLocal, createCard } from "./connect.js";
+import { SILENT, createDesk } from "./desk.js";
 import { addEvents, isOther, newRecording, toRun } from "./data.js";
 import { createPanel } from "./panel.js";
 import { buildScene, el } from "./scene.js";
@@ -12,9 +13,10 @@ const $ = (id) => document.getElementById(id);
 const BREAKS = { can: "can", bridge: "wifi", qnx: "qnx" };  // the case where each part of the path fails
 // The reading pace of the page, nothing measured: a step, a press that the person can do first, and the clear road that opens
 // a case, which is short because it looks the same in all of them.
-const STEP_PAUSE = 4200, PRESS_PAUSE = 8000, OPENING = 600;
+const STEP_PAUSE = 4200, PRESS_PAUSE = 8000, OPENING = 600, OFFER = 3000;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const params = new URLSearchParams(location.search);
+let entered = false;  // through the card
 const mode = params.get("mode") === "live" ? "live" : "demo";
 const atHome = ["localhost", "127.0.0.1"].includes(location.hostname);  // served by live_server.py
 
@@ -162,19 +164,28 @@ async function startReplay(file, asked = false) {
   $("show").hidden = false;
 }
 
+/** Shows the view. From the card, the keyboard goes on from here, because the button that was pressed is not there any more. */
+function arrive() {
+  $("show").hidden = false;
+  if (!entered) return;
+  $("show").tabIndex = -1;
+  $("show").focus({ preventScroll: true });
+}
+
 // ---- live, on the computer that runs QNX ----
 
-async function watch(ask) {
+/** @param silent what to say when nothing answers. */
+async function watch(ask, silent = "The page gets no answer from the server on this computer.") {
   $("show").classList.add("live");
   $("press").setAttribute("aria-disabled", "true");
   setText($("press"), "Use the button on the car");
   setText($("hint"), "This page only watches. It sends nothing to the car.");
-  let before = "", decided = false, recording = newRecording();
+  let before = "", decided = false, lost = 0, recording = newRecording();
   panel = createPanel($("drawer"), $("record"));
   panel.record(toRun(recording));
   for (;;) {
     let step = { decision: null, lost: ["qnx"] };
-    let note = "The page gets no answer from the server on this computer.", label = "Live: no connection", state = "gone";
+    let note = silent, label = "Live: no connection", state = "gone";
     try {
       let answer = await ask(`?after=${recording.last}`, 1000);  // an old AUTO must not stay
       if (isOther(recording, answer)) answer = await ask("?after=0", 1000);
@@ -192,7 +203,9 @@ async function watch(ask) {
     setText($("what"), note);
     if (before !== s.word + s.cause) $("live").textContent = `${s.word}: ${s.cause}.`;
     before = s.word + s.cause;
-    $("show").hidden = false;
+    lost = state === "live" ? 0 : lost || performance.now();  // when it stopped: then the recorded run is there too
+    $("offer").hidden = !lost || performance.now() - lost < OFFER;
+    if ($("show").hidden) arrive();
     await new Promise((r) => setTimeout(r, 500));
   }
 }
@@ -207,15 +220,20 @@ drawScene = buildScene($("frame"), await getJson("data/scene.json"));
 const REAL = "data/real-run.json";
 if (mode === "demo") startReplay("data/run.json");
 else if (params.has("step") || location.hash === "#run") startReplay(REAL);
-else if (atHome) watch((query, wait) => getJson(`live.json${query}`, { signal: AbortSignal.timeout(wait) }));
+else if (atHome && await fetch("live.json").then((r) => r.status !== 404, () => true)) watch((query, wait) => getJson(`live.json${query}`, { signal: AbortSignal.timeout(wait) }));
 else {
-  const { date } = await getJson(REAL), leave = (to) => {  // "back" comes back to the card, and "forward" to what it opened
-    $("connect").hidden = true;
+  const desk = createDesk(), leave = (to) => {  // "back" comes back to the card, and "forward" to what it opened
+    $("connect").hidden = entered = true;
     history.pushState(null, "", `?mode=live${to}`);
   };
   createCard($("connect"), {
-    recorded: `Recorded on ${date}`,
-    play() { leave("#run"); startReplay(REAL, true); },
-    live() { leave(""); watch(askLocal); },
+    look: desk.look,
+    live() { leave(""); watch(desk.ask, SILENT); },
+    off() {
+      leave("#run");
+      $("notice").hidden = false;
+      startReplay(REAL, true).then(arrive);
+    },
+    own() { leave(""); watch(askLocal); },
   });
 }

@@ -25,33 +25,37 @@
 }
 @media (max-width: 340px) { .top { padding: 0 10px; } .home { gap: 0; font-size: 0; } }  /* the arrow stays, and its name for who hears it */
 
-/* ---- the card of Live: its top stays where it is, so that the tabs do not move from one to the other ---- */
-.connect { display: grid; justify-items: center; align-content: start; gap: 16px; padding: clamp(14px, 24svh - 120px, 14svh) 16px 14px; }
-.box { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; width: 100%; max-width: 450px; padding: 24px; border: 1px solid var(--edge); border-radius: 16px; background: var(--panel); color: var(--soft); text-align: center; text-wrap: balance; }
-.box h2 { color: var(--ink); font-size: 1.5rem; }
-.status { padding: 4px 14px; border: 1px solid var(--edge); border-radius: 99px; color: var(--mute); font-size: .875rem; }
-.status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; background: var(--tone, var(--mute)); }
-.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 100%; margin-top: 8px; padding: 4px; border-radius: 12px; background: var(--edge); }
-.tabs button { min-height: 44px; padding: 0 4px; font-size: clamp(.8125rem, 4.2cqi, 1rem); border: 1px solid transparent; border-radius: 9px; background: none; color: var(--mute); }
-.tabs button:hover { color: var(--ink); }
-.tabs [aria-selected="true"] { border-color: var(--dim); background: var(--panel); color: var(--ink); }
-[role="tabpanel"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: 100%; padding-top: 8px; }
+/* ---- the card of Live: one big button, and under it the small way for who runs their own QNX ---- */
+.connect { display: grid; justify-items: center; align-content: start; padding: clamp(14px, 26svh - 100px, 18svh) 16px 14px; }
+.box { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 14px; width: 100%; max-width: 450px; padding: 28px 24px 14px; border: 1px solid var(--edge); border-radius: 16px; background: var(--panel); color: var(--soft); text-align: center; text-wrap: balance; }
+.box h2 { color: var(--ink); font-size: 1.75rem; }
 .box .pill { width: 100%; min-height: 48px; font-weight: 700; }
+.box .full { min-height: 64px; margin-top: 6px; font-size: 1.25rem; }
+.box .full[aria-busy="true"] { opacity: .75; cursor: progress; }
+.status { padding: 4px 14px; border: 1px solid var(--edge); border-radius: 99px; color: var(--ink); font-size: .9375rem; }
+.status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; background: var(--tone, var(--mute)); }
+.note { font-size: .9375rem; }
+.mine { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--mute); font-size: .875rem; text-decoration: underline; text-underline-offset: 4px; }
+.mine:hover { color: var(--ink); }
+.own { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; padding: 16px 0 10px; border-top: 1px solid var(--edge); font-size: .9375rem; }
+.own b { color: var(--ink); overflow-wrap: anywhere; }
+.own .note { font-size: .875rem; }
 .command { display: flex; text-align: left; align-items: center; gap: 8px; padding: 4px 4px 4px 14px; border: 1px solid var(--edge); border-radius: 10px; background: var(--night); color: var(--ink); }
 .command code { flex: 1; text-wrap: wrap; }
 .command button { min-width: 72px; min-height: 44px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); }
 .command button:hover { border-color: var(--dim); }
-.note, .other { font-size: .875rem; }
-.box .chain li + li::before { padding: 0 .8em; }
-.box a, .other a { color: var(--ink); }
-.note a, .other a { display: inline-block; padding: 12px 0; margin: -12px 0; }
-.box .chain { justify-content: center; padding-top: 14px; font-size: .8125rem; border-top: 1px solid var(--edge); }
-.box .chain span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--dim); }
-.box .ready { color: var(--ink); }
-.box .ready span::before { background: var(--auto); }
-.other { color: var(--soft); }
-@media (max-width: 420px) { .box .chain { font-size: .75rem; } .box .chain li + li::before { padding: 0 .4em; } .box .chain span::before { margin-right: 5px; } }
-@media (max-height: 700px) and (min-width: 760px) { .box { gap: 8px; padding: 16px 24px; } .box .lead { display: none; } }
+@media (max-height: 700px) and (min-width: 760px) { .connect { padding-top: 10px; } .box { gap: 8px; padding: 16px 24px 8px; } .own { gap: 8px; padding: 10px 0 6px; } .box .lead { display: none; } }
+/* What the recorded run says when the car was off, and the way to it when the car stops. */
+.was-off { order: 0; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--edge); border-left: 3px solid var(--unsure); border-radius: 10px; background: var(--panel); color: var(--soft); font-size: .9375rem; }
+.was-off b { color: var(--ink); }
+.offer { order: 3; }  /* on a phone, beside what it answers to */
+.offer .pill { width: 100%; min-height: 48px; font-weight: 700; }
+#show:focus { outline: 0; }
+@container main (min-width: 660px) {
+  .was-off { position: absolute; z-index: 1; margin: 0; left: 2.6%; top: 4%; max-width: 46%; background: color-mix(in srgb, var(--panel) 88%, transparent); }
+  .offer { grid-area: 2 / 3; align-self: center; }
+}
+@container main (min-width: 660px) and (max-width: 1250px) { .was-off { top: 15%; max-width: 57%; padding: 6px 12px; font-size: .875rem; } }  /* under the label, which is long */
 
 /* ---- the replay, on a phone ---- */
 main { container: main / inline-size; margin-right: var(--side); }
