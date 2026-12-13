@@ -419,10 +419,34 @@ def cards(browser):
         for i, c in enumerate(RUN["cases"]):
             got = page.evaluate(PRESSED, f"#cases button:nth-child({i + 1})")
             want = {"first": "AUTO", "marked": c["title"], "play": "Pause", "word": c["steps"][1]["decision"] or "UNSURE", "soon": True}
-            check({k: got[k] for k in want} == want and in_sight(page), f"cards {size[0]}, {motion}: {c['title']} shows {want['word']} at once", got)
+            check({k: got[k] for k in want} == want and in_sight(page) and in_sight(page, "#what"), f"cards {size[0]}, {motion}: {c['title']} shows {want['word']} at once", got)
+        page.context.close()
+
+    parts = {"CAN bus": "can", "Bridge": "wifi", "QNX guard": "qnx"}
+    for size, where, run in (((1440, 900), VIEWER, RUN), ((375, 812), VIEWER, RUN), ((1440, 900), LIVE.replace("127.0.0.1", "chaka.test"), REAL)):
+        page = browser.new_context(viewport=dict(zip(("width", "height"), size))).new_page()
+        page.goto(where + "&step=1")
+        page.wait_for_selector("#cases button")
+        names = page.eval_on_selector_all(".chain button", "(all) => all.map((b) => [b.textContent, b.getAttribute('aria-label')])")
+        titles = {text: next(c["title"] for c in run["cases"] if c["id"] == id) for text, id in parts.items()}
+        check(dict(map(tuple, names)) == {text: f"{text}: play {title}" for text, title in titles.items()} and page.inner_text("#break") == "Press CAN bus, Bridge or QNX guard to break it.",
+              f"path {size[0]}, {run['source']['kind']}: its three links are buttons with a name, the car is text, and a hint says so", names)
+        for i, (text, title) in enumerate(titles.items()):
+            page.focus(f".chain button >> nth={i}")
+            page.keyboard.press("Shift+Tab")
+            page.keyboard.press("Tab")
+            ring = page.evaluate("[document.activeElement.textContent, getComputedStyle(document.activeElement).outlineStyle]")
+            got = page.evaluate(PRESSED, f".chain li:nth-child({i + 2}) button")
+            lost = page.eval_on_selector_all(".chain .lost button", "(all) => all.map((b) => b.textContent)")
+            check((ring, got["marked"], got["play"], got["soon"], lost) == ([text, "solid"], title, "Pause", True, [text]) and in_sight(page),
+                  f"path {size[0]}, {run['source']['kind']}: {text} fails at once, and it is marked there", (ring, got, lost))
         page.context.close()
 
     page = open_page(browser, (1440, 900), errors, VIEWER + "&step=1")
+    page.focus(".chain button >> nth=1")
+    page.keyboard.press("Enter")
+    expect(page.locator("#cause")).to_have_text("No Wi-Fi", timeout=1500)
+    check(True, "path: it works with the keyboard")
     page.click("#cases button:nth-child(2)")
     count = page.locator("#count")
     expect(count).to_have_text("Sensors disagree, step 3 of 4", timeout=9000)
@@ -537,7 +561,7 @@ def live(browser):
             check(got == want and not errors, f"live: {want[0]}, {want[1]}", got + errors)
             before = page.inner_text("#word")
             page.click("#press", force=True)
-            check(not page.is_visible(".transport") and not page.is_visible(".cases"), "live: no controls of the replay")
+            check(not page.is_visible(".transport") and not page.is_visible(".cases") and page.locator(".chain button, .break:visible").count() == 0, "live: no controls of the replay")
             check(page.inner_text("#word") == before and "sends nothing" in page.inner_text("#hint"), "live: the button does nothing")
             p.kill()
             page.wait_for_timeout(2500)
@@ -568,10 +592,10 @@ def main():
                 if name == "chromium":
                     story(browser)
                     behavior(browser)
-                    cards(browser)
                 browser.close()
             browser = p.chromium.launch(args=["--host-resolver-rules=MAP chaka.test 127.0.0.1"])
             address(browser)
+            cards(browser)
             real_run(browser, shots)
             browser.close()
         finally:

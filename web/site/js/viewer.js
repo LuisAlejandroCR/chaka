@@ -1,12 +1,14 @@
 // viewer.js: the viewer. It draws the state and moves the replay, event by event; at every press of the driver button it gives
 // the person time to be the driver, because that is the rule it tells, and then goes on. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
-// reads; anywhere else it replays the run that was recorded there, data/real-run.json. What each state says is in state.js, the picture in scene.js, and the table with its two files in panel.js.
+// reads; anywhere else it replays the run that was recorded there, data/real-run.json. The parts of the path that can fail are
+// buttons of the replay, as the cards are. What each state says is in state.js, the picture in scene.js, and the table with its two files in panel.js.
 import { addEvents, newRecording, toRun } from "./data.js";
 import { createPanel } from "./panel.js";
 import { buildScene, el } from "./scene.js";
 import { allSteps, buttonAt, readState } from "./state.js";
 
 const $ = (id) => document.getElementById(id);
+const BREAKS = { can: "can", bridge: "wifi", qnx: "qnx" };  // the case where each part of the path fails
 // The reading pace of the page, nothing measured: a step, a press that the person can do first, and the clear road that opens
 // a case, which is short because it looks the same in all of them.
 const STEP_PAUSE = 4200, PRESS_PAUSE = 8000, OPENING = 600;
@@ -99,12 +101,11 @@ function plan() {
 
 function stop() { playing = false; plan(); }
 
-/** Plays the case i from its clear road, where the person can see it: on a phone the card is above the buttons. */
+/** Plays the case i from its clear road, where the person can see it: on a phone the picture and the card are above the buttons. */
 function play(i) {
   playing = true;
   go(all.findIndex((e) => e.c === i));
-  const { top, bottom } = $("word").getBoundingClientRect();
-  if (top < 0 || bottom > innerHeight) $("show").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
+  if ($("what").getBoundingClientRect().top < 0 || $("word").getBoundingClientRect().bottom > innerHeight) $("show").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
 }
 
 function startReplay() {
@@ -122,6 +123,16 @@ function startReplay() {
     b.addEventListener("click", () => play(i));
     return b;
   }));
+  for (const li of $("chain").children) {
+    const i = run.cases.findIndex((c) => c.id === BREAKS[li.dataset.node]);
+    if (i < 0) continue;  // the car is not a link: it is who waits for the answer
+    const b = Object.assign(document.createElement("button"), { type: "button" });
+    b.setAttribute("aria-label", `${li.textContent}: play ${run.cases[i].title}`);
+    b.append(...li.childNodes);
+    b.addEventListener("click", () => play(i));
+    li.append(b);
+    $("break").hidden = false;
+  }
   const move = (by) => { stop(); go(at + by); };
   $("back").addEventListener("click", () => move(-1));
   $("next").addEventListener("click", () => move(1));
