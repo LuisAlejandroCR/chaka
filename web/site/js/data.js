@@ -75,6 +75,7 @@ function fault(line) {
 
 function sentence(line, before) {
   if (line.press && same(before, line)) return "The driver pressed the button, and QNX still says the same.";
+  if (line.reason === "pilot silent" && before && (before.reason === "car silent" || !before.decision)) return "QNX hears the car again, and its autopilot comes last.";
   if (isFault(line)) return fault(line)[2];
   if (line.press === "take") return "The car asked for the driver: somebody pressed the button, or it stopped hearing QNX.";
   if (line.decision === "DRIVER") return before && isFault(before) ? "The fault is gone. QNX still waits for the driver." : "The driver has the car.";

@@ -12,7 +12,7 @@ const LINKS = {
   "no guard": "No guard in QNX",
   "no bridge": "No bridge in QNX",
   "no wifi": "No Wi-Fi",
-  "no can": "No CAN cable",
+  "no can": "The car is silent",
 };
 
 const make = (tag, more = {}, ...inside) => {

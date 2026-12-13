@@ -41,6 +41,9 @@ test("the sentences come from what QNX said and why", () => {
     "The two sensors do not agree, so one of them is wrong. QNX calls the driver.",
     "The fault is gone. QNX still waits for the driver.", "The driver pressed the button, and the autopilot may drive again."]);
   assert.equal(said(auto, glass, auto)[0][2], "The fault is gone, and the autopilot may drive again.");
+  const silent = { ...driver, reason: "pilot silent" };  // the real QNX also says it for a moment when the car or the guard comes back
+  assert.deepEqual([noCan, noWifi, noGuard].map((line) => said(auto, line, silent)[0][2]), Array(3).fill("QNX hears the car again, and its autopilot comes last."));
+  assert.equal(said(auto, silent)[0][1], "The autopilot went silent, and QNX calls the driver.");
 });
 
 test("every way to fail has its icon and its title", () => {
