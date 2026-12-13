@@ -69,7 +69,7 @@ const drawing = (n) => `
   <button type="button" class="rc-pill" aria-label="Show gear lever"><span class="rc-dot"></span><span class="rc-letter"></span></button></header>
  <div class="rc-link"><span class="rc-link-dot"></span><span class="rc-link-text"></span></div>
 
- <section class="rc-centre" aria-label="Gear selector"><div class="rc-shifter is-hidden">
+ <section class="rc-centre" aria-label="Gear selector"><div class="rc-shifter">
   <svg viewBox="0 0 90 164" aria-hidden="true"><defs>
     <radialGradient id="rc${n}-boot" cx="50%" cy="45%" r="55%"><stop offset="0%" stop-color="#292932"/><stop offset="65%" stop-color="#141418"/><stop offset="100%" stop-color="#0A0A0D"/></radialGradient>
     <linearGradient id="rc${n}-chrome" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#B8B8C6"/><stop offset="35%" stop-color="#585866"/><stop offset="70%" stop-color="#2A2A32"/><stop offset="100%" stop-color="#8C8C9A"/></linearGradient>
