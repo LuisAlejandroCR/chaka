@@ -134,10 +134,18 @@ main { container: main / inline-size; margin-right: var(--side); }
 .transport #drive { font-weight: 700; border-color: var(--driver); white-space: nowrap; }
 .transport #drive:hover { background: var(--wash); }
 .transport #drive svg { stroke-width: 1.75; }
-.driving :is(.now, .transport, #cases, .press, .hint) { display: none; }
-.wheel { order: 3; position: relative; height: max(250px, 32svh); margin: 0 -16px; overflow: hidden; }
-.breaks { order: 3; }
-.driving .card { order: 4; }
+.driving :is(.segments, .transport, #cases, .press, .hint) { display: none; }
+.wheel { position: relative; overflow: hidden; }
+@container main (max-width: 659px) {
+  .driving { gap: 8px; }
+  .driving .scene { height: min(66vw, 30svh); }
+  .driving .badge { position: absolute; z-index: 1; justify-self: end; margin: 8px -8px 0 0; padding: 3px 10px; font-size: .75rem; }
+  .driving .now { min-height: 0; text-align: center; }
+  .driving .what { font-size: 1rem; color: var(--ink); }
+  .wheel { order: 3; height: clamp(212px, 70svh - 252px, 330px); margin: 0 -16px; }
+  .breaks { order: 3; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .breaks button { flex-direction: column; justify-content: center; gap: 4px; min-height: 60px; padding: 4px 2px; text-align: center; font-size: .75rem; }
+}
 #leave { color: var(--light); border-color: var(--dim); font-weight: 700; }
 #leave svg { stroke: currentColor; }
 .breaks [aria-pressed="true"] { border-color: var(--unsure); }
@@ -226,6 +234,7 @@ main { container: main / inline-size; margin-right: var(--side); }
   .wheel { grid-area: 2 / 1 / auto / -1; width: min(100%, 1180px); height: clamp(240px, 34svh, 340px); margin: 0 auto; border-radius: 18px; }
   .breaks { grid-area: 3 / 1 / auto / -1; justify-content: center; padding: 0 16px; }
   .driving .meters { margin-bottom: calc(.4 * var(--u)); }
+  .driving .now { display: none; }
 
   /* With the record beside it, the drawer has the readings: on the picture only the button stays, and only when it is wanted. */
   .recording .card { bottom: 34%; padding: 0; border: 0; background: none; }
@@ -248,6 +257,20 @@ main { container: main / inline-size; margin-right: var(--side); }
   body:not(.recording) .leader { display: none; }
   body:not(.recording) .chain { bottom: 10%; right: 38.5%; }
   body:not(.recording) .break { bottom: 3.5%; right: 38.5%; }
+}
+
+/* A phone on its side: the control from thumb to thumb, and over it the car and the buttons. */
+@media (max-height: 500px) and (min-width: 660px) {
+  body:has(.driving) .top { display: none; }
+  .show.driving { grid-template: minmax(0, 37svh) minmax(0, 1fr) / 1fr 1fr; gap: 0 8px; min-height: 0; height: 100svh; padding: 0; }
+  .driving .hall { grid-area: 1 / 1; }
+  .driving .stage { width: 100%; height: 100%; aspect-ratio: auto; }
+  .driving .frame { left: -6%; right: auto; inset: auto auto 0 -6%; width: 150%; aspect-ratio: 16/9; transform: translateY(17%); }
+  .driving .badge { right: auto; left: 8px; top: 6px; padding: 2px 10px; font-size: .75rem; }
+  .driving :is(.card, .chain, .break) { display: none; }
+  .wheel { grid-area: 2 / 1 / auto / -1; width: 100%; height: 100%; }
+  .breaks { grid-area: 1 / 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; align-content: center; padding: 0 8px 0 0; }
+  .breaks button { flex-direction: column; justify-content: center; gap: 2px; min-height: 60px; padding: 2px; text-align: center; font-size: .75rem; }
 }
 
 /* Movement only when the state changes, and none for who asked for none. */

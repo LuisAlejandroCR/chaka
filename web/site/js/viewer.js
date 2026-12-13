@@ -85,10 +85,13 @@ function render(say = true) {
   if (say) $("live").textContent = `${step.what} ${s.word}: ${s.cause}.`;
 }
 
+/** The amber film comes with the case that has it, so that it is there when its step comes. */
+const announce = () => { if (run.cases[all[at].c].steps.some((s) => s.decision === "TAKEOVER")) reel.want(["takeover"]); };
+
 function go(to) {
   if (!all[to]) return;
   at = to;
-  if (run.cases[all[to].c].steps.some((s) => s.decision === "TAKEOVER")) reel.want(["takeover"]);
+  announce();
   opening = all[to].s === 0;
   try { history.replaceState(null, "", `?mode=${mode}&step=${at + 1}`); } catch {}  // Safari refuses many in a row: the replay goes on
   render();
@@ -163,6 +166,7 @@ async function startReplay(file, asked = false) {
   playing = asked || !calm.matches && !params.has("step");
   calm.addEventListener("change", () => { if (calm.matches) stop(); });
   render(false);
+  announce();
   plan();
   $("show").hidden = false;
   if (mode === "demo") $("drive").addEventListener("click", takeWheel);
@@ -200,6 +204,7 @@ async function takeWheel() {
         if (!isNew) return void (typeof pace === "number" && reel.drive(readState(line).tone, pace));
         const s = draw(line, pace);
         panel.now(line, run.source.label);
+        setText($("what"), $("wheel").querySelector(".rc-cause").textContent);  // on a phone, where that text is small
         if (word !== `${s.word}: ${s.cause}.`) $("live").textContent = word = `${s.word}: ${s.cause}.`;
       },
       recorded: (recording) => panel.record(toRun(recording), false),
@@ -207,7 +212,7 @@ async function takeWheel() {
     });
     for (const id of Object.keys(BREAKS)) mark(id);
     $("wheel").querySelector("[role=slider]")?.focus({ preventScroll: true });
-    if ($("wheel").getBoundingClientRect().bottom > innerHeight) $("show").scrollIntoView({ behavior: "instant" });
+    scrollTo({ top: 0, behavior: "instant" });  // the picture, the control and the buttons fit together
   } catch (e) {
     leaveWheel();
     $("live").textContent = "This browser cannot run the car of the demo.";

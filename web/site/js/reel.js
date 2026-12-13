@@ -77,6 +77,17 @@ export function createReel(box, { poster, below = Promise.resolve() }) {
     run();
     if (first) await load("brake", "auto");
     run();
+    if (first) bring();
+  }
+
+  // The films that were announced, one after the other, when those of the page are there.
+  const soon = new Set();
+  async function bring() {
+    for (const key of soon) {
+      soon.delete(key);
+      await load("loop", key);
+      if (BRAKES[key]) await load("brake", key);
+    }
   }
 
   const seek = (v, to) => new Promise((done) => {
@@ -101,7 +112,7 @@ export function createReel(box, { poster, below = Promise.resolve() }) {
       await seek(next, timeAt(key, Math.floor(at * FPS) / FPS + .5 / FPS));
       if (gone()) return;
       const left = () => (((on === "back" ? -1 : 1) * (Math.floor(at * FPS) - Math.floor(place(on) * FPS)) + 288) % 192) - 96;  // frames to go; below zero it is past
-      while (running && !now.paused && left() > 0) { await frame(now); if (gone()) return; }
+      while (running && !now.paused && left() > 1) { await frame(now); if (gone()) return; }
       if (!running || left() > -3) break;  // a film that came too late tries again
     }
     const before = loops[on];
@@ -169,7 +180,8 @@ export function createReel(box, { poster, below = Promise.resolve() }) {
     /** These films will be needed soon. */
     want(tones) {
       if (quiet()) return;
-      begun && tones.reduce((before, key) => before.then(() => load("loop", key)).then(() => BRAKES[key] && load("brake", key)), clips.brakeauto ?? ready);
+      for (const key of tones) soon.add(key);
+      clips.brakeauto?.then(bring);
     },
     /** The pace at which the film on screen comes to its first frame in that many seconds: the clip that brakes starts there. */
     paceToSeam(seconds) {
