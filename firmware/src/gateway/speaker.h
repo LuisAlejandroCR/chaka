@@ -14,12 +14,14 @@ namespace speaker {
 // What has to sound again and again. It is a level and not a request: loop() leaves it here, and the playback task repeats
 // the tone in its turn, with its phrase after the first one. A sound that the start or the end of the alarm made old is cut short.
 inline std::atomic<chaka::Alarm> alarm{chaka::Alarm::Quiet};
+// What the screen says now, left here the same way: a tone or a phrase that names another state is cut short.
+inline std::atomic<chaka::Announce> state{chaka::Announce::Driver};
 
 void pins_low();         // also called first thing in setup(), before the display starts
 bool begin();            // starts the playback task; false if it could not
 void tone(chaka::Announce a, bool even_muted = false);  // the state's tone, queued
 void play(chaka::Sound s, bool even_muted = false);     // any tone, queued
-void say(chaka::Announce a);   // the state's phrase, queued; ignored while a phrase is queued or playing. Another state cuts it
+void say(chaka::Announce a);   // the state's phrase, queued; ignored while a phrase is queued or playing
 void speak(chaka::Phrase p);   // any phrase, whatever the state: to hear it from the serial port
 void set_muted(bool on);       // mutes the automatic sounds and the alarm (and drops queued ones); say() always speaks
 bool muted();

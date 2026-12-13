@@ -1045,10 +1045,9 @@ using chaka::Alarm;
 using chaka::AlarmBeat;
 using chaka::AlarmRule;
 
-// The box as loop() runs it: one look every 100 ms, with the same debounce, and a speaker that plays what is due.
+// The box as loop() runs it: one look every 100 ms, and a speaker that plays what is due.
 struct AlarmBox {
   AlarmRule rule;
-  AnnounceDebounce settled{300};
   AlarmBeat beat;
   uint32_t ms = 0;
   int tones = 0;
@@ -1057,10 +1056,14 @@ struct AlarmBox {
     TakeoverDecision d;
     d.reason = why;
     d.raised = raised;
-    Announce out;
-    settled.update(a, ms, out);
-    if (beat.due(rule.update(a, settled.current(), d, ms), ms)) ++tones, last_tone_ms = ms;
+    if (beat.due(rule.update(a, d, ms), ms)) ++tones, last_tone_ms = ms;
     ms += 100;
+  }
+  void car(DriverRequest r, uint8_t flags = 0) {
+    chaka::CarStatus c;
+    c.driver = r;
+    c.flags = flags;
+    rule.car_says(c, ms);
   }
   // How many tones sound in that time.
   int run(uint32_t for_ms, Announce a, TakeoverReason why = TakeoverReason::None, bool raised = false) {
@@ -1104,7 +1107,7 @@ static void test_it_insists_until_a_person_answers() {
   b.drive();
   b.run(500, Announce::TakeOver, TakeoverReason::PilotSilent);
   b.run(4000, Announce::Driver, TakeoverReason::NobodyTook);
-  b.rule.pressed(b.ms);
+  b.rule.pressed();
   TEST_ASSERT_EQUAL(0, b.run(20000, Announce::Driver, TakeoverReason::NobodyTook));
   // A box that was reset finds that nobody answered yet.
   AlarmBox fresh;
@@ -1124,9 +1127,9 @@ static void test_a_severe_failure_insists() {
     TEST_ASSERT_EQUAL(1, b.tones);
     TEST_ASSERT_EQUAL(e.why == TakeoverReason::SensorMissing ? Alarm::Insist : Alarm::Lost, b.rule.level());
     // The failure went away. QNX says that a driver took over, because a car that lost it asks for that by itself.
-    b.rule.car_asks(DriverRequest::Take, b.ms);
+    b.car(DriverRequest::Take, chaka::kAsksByItself);
     TEST_ASSERT_EQUAL(3, b.run(9000, Announce::Driver, TakeoverReason::DriverTook));
-    b.rule.car_asks(DriverRequest::GiveBack, b.ms);  // that one is always a finger
+    b.car(DriverRequest::GiveBack);  // that one is always a finger
     TEST_ASSERT_EQUAL(Alarm::Quiet, b.rule.level());
     TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Driver, TakeoverReason::DriverTook));
   }
@@ -1138,18 +1141,105 @@ static void test_the_alarm_stays_quiet_when_a_person_drives() {
   TEST_ASSERT_EQUAL(0, b.run(300, Announce::Unsure));                                   // one late decision
   TEST_ASSERT_EQUAL(0, b.run(1000, Announce::Auto, TakeoverReason::PathClear));
   TEST_ASSERT_EQUAL(0, b.run(5000, Announce::Stop, TakeoverReason::Obstacle));
-  b.rule.car_asks(DriverRequest::Take, b.ms);                                           // a press, while the sensors disagree
+  b.car(DriverRequest::Take);                                                           // a press, while the sensors disagree
   TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Driver, TakeoverReason::SensorsDisagree));
   TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Lost));                                    // the person has the car: nothing to insist on
   b.drive();
   TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Driver, TakeoverReason::DriverTook));
 }
 
+// The car stops when it no longer hears QNX, and asks for the driver by itself: no person did, whatever QNX makes of it.
+static void test_the_car_that_asks_by_itself_is_no_person() {
+  // How long after that request QNX still says AUTO here: a car that is deaf, or a link that comes back.
+  for (const uint32_t late : {0u, 100u, 400u}) {
+    AlarmBox b;
+    b.drive();
+    b.car(DriverRequest::Take, chaka::kAsksByItself);
+    TEST_ASSERT_EQUAL(late > 0, b.run(late, Announce::Auto, TakeoverReason::PathClear));
+    b.look(Announce::Driver, TakeoverReason::DriverTook);
+    TEST_ASSERT_EQUAL(Alarm::Insist, b.rule.level());
+    b.run(9000, Announce::Driver, TakeoverReason::DriverTook);
+    TEST_ASSERT_EQUAL(Alarm::Insist, b.rule.level());
+    b.car(DriverRequest::Take);  // the button of the car, while it still hears nothing
+    TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Driver, TakeoverReason::DriverTook));
+  }
+  // It asks the same way when a person has the car: nobody is missing.
+  AlarmBox b;
+  b.run(1000, Announce::Driver, TakeoverReason::DriverTook);
+  b.car(DriverRequest::Take, chaka::kAsksByItself);
+  TEST_ASSERT_EQUAL(0, b.run(5000, Announce::Lost));
+  TEST_ASSERT_EQUAL(0, b.run(5000, Announce::Driver, TakeoverReason::DriverTook));
+  // And a box that was reset does not know who had it, not even when QNX already says that the car was silent.
+  for (const bool told : {false, true}) {
+    AlarmBox fresh;
+    if (told) fresh.run(1000, Announce::Driver, TakeoverReason::CarSilent);
+    fresh.car(DriverRequest::Take, chaka::kAsksByItself);
+    TEST_ASSERT_EQUAL(1, fresh.run(1000, Announce::Unsure));
+    TEST_ASSERT_EQUAL(Alarm::Lost, fresh.rule.level());
+    TEST_ASSERT_EQUAL(3, fresh.run(9000, Announce::Driver, TakeoverReason::DriverTook));
+    fresh.rule.pressed();
+    fresh.car(DriverRequest::Take, chaka::kAsksByItself);  // it goes on asking: somebody has already come
+    TEST_ASSERT_EQUAL(0, fresh.run(9000, Announce::Driver, TakeoverReason::DriverTook));
+  }
+}
+
+// A press answers what has happened, and not what comes after it.
+static void test_a_press_before_a_failure_is_no_answer() {
+  const struct { Announce a; TakeoverReason why; } ends[] = {{Announce::Lost, TakeoverReason::None}, {Announce::Driver, TakeoverReason::SensorMissing},
+      {Announce::Driver, TakeoverReason::CarSilent}, {Announce::Driver, TakeoverReason::NobodyTook}};
+  for (const auto& e : ends) {
+    AlarmBox b;
+    b.drive();
+    b.rule.pressed();
+    b.look(e.a, e.why);
+    TEST_ASSERT_EQUAL(3, b.run(9000, e.a, e.why));
+    b.drive();
+    b.car(DriverRequest::GiveBack);  // it gave the car away
+    b.look(Announce::Auto, TakeoverReason::PathClear);
+    TEST_ASSERT_GREATER_THAN(2, b.run(9000, e.a, e.why));
+    // Who took the car is there, also when QNX never heard of it: the car has already obeyed.
+    b.drive();
+    b.car(DriverRequest::Take);
+    b.look(Announce::Auto, TakeoverReason::PathClear);
+    if (e.why != TakeoverReason::NobodyTook) TEST_ASSERT_EQUAL(0, b.run(400, e.a, e.why));
+  }
+}
+
+// What the box shows is what QNX says, except where the car knows better.
+static void test_the_box_shows_what_the_car_knows() {
+  const auto shown = [](const AlarmBox& b, Takeover t, TakeoverReason r) {
+    TakeoverDecision d;
+    d.decision = t;
+    d.reason = r;
+    return b.rule.shows(d, b.ms) ? static_cast<int>(d.decision) * 16 + static_cast<int>(d.reason) : -1;
+  };
+  const auto is = [](Takeover t, TakeoverReason r) { return static_cast<int>(t) * 16 + static_cast<int>(r); };
+  const int stop = is(Takeover::Stop, TakeoverReason::Obstacle);
+  AlarmBox b;
+  b.run(1000, Announce::Driver, TakeoverReason::DriverTook);
+  b.car(DriverRequest::None, chaka::kBlockedByHand);
+  for (TakeoverReason r : {TakeoverReason::DriverTook, TakeoverReason::SensorsDisagree, TakeoverReason::PilotSilent})
+    TEST_ASSERT_EQUAL(stop, shown(b, Takeover::Driver, r));
+  for (TakeoverReason r : {TakeoverReason::NobodyTook, TakeoverReason::CarSilent}) TEST_ASSERT_EQUAL(is(Takeover::Driver, r), shown(b, Takeover::Driver, r));
+  TEST_ASSERT_EQUAL(is(Takeover::TakeOver, TakeoverReason::LowConfidence), shown(b, Takeover::TakeOver, TakeoverReason::LowConfidence));
+  TEST_ASSERT_EQUAL(0, b.run(3000, Announce::Driver, TakeoverReason::DriverTook));                   // that STOP calls nobody
+  TEST_ASSERT_EQUAL(is(Takeover::Driver, TakeoverReason::DriverTook), shown(b, Takeover::Driver, TakeoverReason::DriverTook));  // an old frame
+  b.drive();
+  TEST_ASSERT_EQUAL(is(Takeover::Auto, TakeoverReason::PathClear), shown(b, Takeover::Auto, TakeoverReason::PathClear));
+  b.car(DriverRequest::Take, chaka::kAsksByItself | chaka::kBlockedByHand);
+  for (Takeover t : {Takeover::Auto, Takeover::Stop, Takeover::TakeOver}) TEST_ASSERT_EQUAL(-1, shown(b, t, TakeoverReason::None));  // it has stopped
+  b.look(Announce::Driver, TakeoverReason::DriverTook);
+  TEST_ASSERT_EQUAL(is(Takeover::Driver, TakeoverReason::NobodyTook), shown(b, Takeover::Driver, TakeoverReason::DriverTook));
+  TEST_ASSERT_EQUAL(is(Takeover::Driver, TakeoverReason::SensorMissing), shown(b, Takeover::Driver, TakeoverReason::SensorMissing));
+  b.car(DriverRequest::GiveBack);
+  TEST_ASSERT_EQUAL(is(Takeover::Driver, TakeoverReason::DriverTook), shown(b, Takeover::Driver, TakeoverReason::DriverTook));
+}
+
 static void test_a_button_does_not_silence_the_warning() {
   AlarmBox b;
   b.drive();
   b.run(5000, Announce::TakeOver, TakeoverReason::LowConfidence, true);
-  b.rule.pressed(b.ms);
+  b.rule.pressed();
   TEST_ASSERT_EQUAL(Alarm::Harder, b.rule.level());  // the autopilot still drives, until QNX says otherwise
   TEST_ASSERT_EQUAL(4, b.run(4000, Announce::TakeOver, TakeoverReason::LowConfidence, true));
 }
@@ -1345,7 +1435,7 @@ static void test_a_lost_link_calls_with_its_own_sound() {
   TEST_ASSERT_TRUE(b.beat.first());
   TEST_ASSERT_EQUAL(3, b.run(9000, Announce::Lost));  // every three seconds
   TEST_ASSERT_FALSE(b.beat.first());                  // the phrases do not repeat
-  b.rule.pressed(b.ms);
+  b.rule.pressed();
   TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Lost));
   // Nobody took the car after a warning: that is not a lost link, until one is lost.
   b.drive();
@@ -1543,8 +1633,9 @@ static void test_the_words_wait_for_the_end_of_the_intro() {
   ClipPack p;
   p.open(t.bytes, t.len);
   ClipPlayer player(p);
-  ClipInput in = heard(Takeover::Driver, TakeoverReason::CarSilent);
-  in.can_up = false;  // the car is silent, and QNX says so: the intro goes on
+  ClipInput in;
+  in.can_up = in.wifi_up = in.qnx_up = true;  // every link is up, and QNX has not decided: the intro goes on
+  name_cause(in, false);
   Shot s;
   for (int i = 0; i < p.count(ClipId::Intro); ++i) {
     s = player.next(in);
@@ -1552,7 +1643,7 @@ static void test_the_words_wait_for_the_end_of_the_intro() {
   }
   s = player.next(in);
   TEST_ASSERT_TRUE(s.word);
-  TEST_ASSERT_EQUAL(Caption::CarSilent, s.caption);
+  TEST_ASSERT_EQUAL(Caption::WaitQnx, s.caption);
 }
 
 static void test_clip_routes() {
@@ -1713,17 +1804,24 @@ static void test_the_warning_never_looks_like_auto() {
   }
 }
 
-static void test_the_warning_cuts_the_intro() {
+static void test_any_decision_ends_the_intro() {
   static TestPack t;
   ClipPack p;
   p.open(t.bytes, t.len);
-  for (int at = 0; at < 100; at += 33) {  // the box was reset while QNX was asking
-    ClipPlayer player(p);
-    Shot s;
-    for (int i = 0; i < at; ++i) s = player.next(kAuto);
-    TEST_ASSERT_FALSE(may_wait(s, warned(8, false)));
-    s = player.next(warned(8, false));
-    TEST_ASSERT_TRUE(s.word && s.take_over && s.seconds == 8 && s.amber && s.clip == ClipId::AutoLoop);
+  ClipInput called;  // no decision, but an alarm sounds
+  called.ends_intro = true;
+  const struct { ClipInput in; ClipId clip; } ends[] = {{warned(8, false), ClipId::AutoLoop}, {kAuto, ClipId::AutoLoop}, {kStop, ClipId::StopLoop},
+      {kButton, ClipId::HomeLoop}, {heard(Takeover::Driver, TakeoverReason::CarSilent), ClipId::HomeLoop}, {called, ClipId::UnsureLoop}};
+  for (const auto& e : ends) {
+    for (int at = 0; at < 100; at += 33) {  // the box was reset while QNX was deciding
+      ClipPlayer player(p);
+      Shot s;
+      for (int i = 0; i < at; ++i) s = player.next(ClipInput());
+      TEST_ASSERT_TRUE(may_wait(s, ClipInput()));  // a note of the intro holds it
+      TEST_ASSERT_FALSE(may_wait(s, e.in));
+      s = player.next(e.in);
+      TEST_ASSERT_TRUE(s.word && s.caption == e.in.caption && s.seconds == e.in.seconds && s.clip == e.clip);
+    }
   }
 }
 
@@ -1925,8 +2023,8 @@ static void test_the_picture_waits_for_a_sound_but_the_words_do_not() {
   TEST_ASSERT_TRUE(chaka::may_wait(shown, kAuto));
   TEST_ASSERT_FALSE(chaka::may_wait(shown, kStop));
   TEST_ASSERT_FALSE(chaka::may_wait(shown, ClipInput()));  // the guard went silent
-  shown.word = false;                                     // the intro: no state on screen that could be old
-  TEST_ASSERT_TRUE(chaka::may_wait(shown, kStop));
+  shown.word = false;                                     // the intro says nothing that could be old, but it covers the words
+  TEST_ASSERT_FALSE(chaka::may_wait(shown, kStop));
 }
 
 // Without clips to play, the box still says who drives and why.
@@ -2027,7 +2125,9 @@ static void test_the_intro_has_no_icons() {
   static TestPack t;
   ClipPack p;
   p.open(t.bytes, t.len);
-  for (const ClipInput& in : {ClipInput(), kAuto}) {
+  ClipInput linked;
+  linked.can_up = linked.wifi_up = linked.qnx_up = true;
+  for (const ClipInput& in : {ClipInput(), linked}) {
     ClipPlayer player(p);
     const int n = p.count(ClipId::Intro);
     for (int i = 0; i < n; ++i) {
@@ -2113,6 +2213,9 @@ int main(int, char**) {
   RUN_TEST(test_it_insists_until_a_person_answers);
   RUN_TEST(test_a_severe_failure_insists);
   RUN_TEST(test_the_alarm_stays_quiet_when_a_person_drives);
+  RUN_TEST(test_the_car_that_asks_by_itself_is_no_person);
+  RUN_TEST(test_a_press_before_a_failure_is_no_answer);
+  RUN_TEST(test_the_box_shows_what_the_car_knows);
   RUN_TEST(test_a_button_does_not_silence_the_warning);
   RUN_TEST(test_two_tones_never_run_together);
   RUN_TEST(test_waiting_never_sounds_like_acting);
@@ -2141,7 +2244,7 @@ int main(int, char**) {
   RUN_TEST(test_the_warning_has_its_word_and_its_cause);
   RUN_TEST(test_the_warning_counts_down);
   RUN_TEST(test_the_warning_never_looks_like_auto);
-  RUN_TEST(test_the_warning_cuts_the_intro);
+  RUN_TEST(test_any_decision_ends_the_intro);
   RUN_TEST(test_the_pulse_of_the_warning);
   RUN_TEST(test_without_a_decision_the_box_is_unsure);
   RUN_TEST(test_strip_packs_and_clips_a_block);

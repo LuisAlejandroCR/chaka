@@ -1,5 +1,5 @@
-// announce.h: which state the gateway announces on its speaker, when a change is worth a tone, and when a tone repeats
-// until a person answers.
+// announce.h: which state the gateway shows and announces, when a change is worth a tone, and when a tone repeats until a
+// person answers.
 // Pure logic (no Arduino): AUTO / STOP / TAKE OVER / DRIVER, UNSURE without a decision and "QNX lost" once the link was up and
 // dropped. A change is announced only after it holds, so a stale frame does not beep. These names go to the serial
 // port; spoken() gives the one the speaker says.
@@ -47,28 +47,36 @@ enum class Alarm : uint8_t { Quiet = 0, Warn = 1, Harder = 2, Insist = 3, Lost =
 
 const char* alarm_name(Alarm a);
 
-// Decides the alarm from what QNX says and from the button. It only follows: TAKE OVER is the warning, and it ends when
-// the frames say who has the car. Insisting starts when the autopilot loses the car and nobody took it: the warning ran
-// out, or something failed that QNX does not warn about (no link, no car on the bus, no sensor).
+// Decides the alarm from what QNX and the car say, and from the button. It only follows: TAKE OVER is the warning, and it
+// ends when the frames say who has the car. Insisting starts when the autopilot loses the car and nobody took it: the
+// warning ran out, or something failed that QNX does not warn about (no link, no car on the bus, no sensor). A car that
+// loses QNX stops, and asks for the driver by itself: QNX then says "driver took over", but no person did.
 class AlarmRule {
  public:
-  // now: the state at this moment. settled: the one that held, from AnnounceDebounce; one late decision is not a lost link.
-  Alarm update(Announce now, Announce settled, const TakeoverDecision& d, uint32_t now_ms);
-  // A button was pressed, here or in the car: somebody is there, so it stops insisting. A warning goes on, because the
-  // autopilot still drives.
-  void pressed(uint32_t now_ms);
-  // The button of the car, as its frames tell it. A Take is a press only while the autopilot has the car: when the car does
-  // not hear QNX it asks for it by itself.
-  void car_asks(DriverRequest r, uint32_t now_ms);
+  // now: what QNX says at this moment. One late decision is not a lost link: the silence has to hold for kLateMs.
+  Alarm update(Announce now, const TakeoverDecision& d, uint32_t now_ms);
+  // The button of the box: somebody is there, so it stops insisting. A warning goes on, because the autopilot still drives.
+  void pressed();
+  void car_says(const CarStatus& car, uint32_t now_ms);  // every frame of the car: its button, and how it stands
+  // What the box shows for a decision, so that it says the same as the car. False: none, the car no longer hears QNX.
+  //   DRIVER that no person took  -> its cause is "nobody took over"
+  //   DRIVER, and the car holds the wheels of that person for an obstacle -> STOP. It hides no call and no lost link.
+  bool shows(TakeoverDecision& d, uint32_t now_ms) const;
   Alarm level() const { return level_; }
 
  private:
+  bool car_is(uint8_t flag, uint32_t now_ms) const;  // in its last frame, if that one is fresh
   Alarm level_ = Alarm::Quiet;
-  bool driving_ = false;      // the autopilot has the car, and QNX said it just now
-  bool unanswered_ = false;   // it had the car, and no person has taken it since
+  bool unanswered_ = false;   // the autopilot had the car, and no person has taken it since
   bool nobody_took_ = false;  // QNX itself said so, so it will also say who answers
-  bool press_seen_ = false;
-  uint32_t press_ms_ = 0;
+  bool by_itself_ = false;    // the car asked for the driver by itself, and no person has pressed since
+  bool known_ = false;        // who had the car is known since this box was switched on
+  bool silent_ = false;       // QNX says nothing, since:
+  uint32_t silent_since_ = 0;
+  bool took_ = false;         // a person asked for the car, last at:
+  uint32_t took_ms_ = 0;
+  uint8_t car_flags_ = 0;
+  uint32_t car_ms_ = 0;
 };
 
 // How often each alarm sounds, from the start of one tone to the next. Warn is a little over two seconds so that its third

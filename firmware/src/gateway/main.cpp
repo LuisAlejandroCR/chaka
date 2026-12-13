@@ -29,7 +29,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.12.0";
+constexpr char kFirmware[] = "chaka-gateway/0.13.0";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
@@ -56,7 +56,7 @@ uint32_t last_status_ms = 0, last_draw_ms = 0, last_wifi_try_ms = 0;
 uint32_t worst_loop_us = 0;  // the longest gap between two turns of loop() since the last "perf" line
 bool echo_frames = false;  // serial "candump" of every frame, toggled with "dump"
 chaka::AnnounceDebounce announcer(kAnnounceHoldMs);
-chaka::AlarmRule alarm_rule;
+chaka::AlarmRule alarm_rule, demo_rule;              // what really happens, and what a demo shows
 chaka::StartSounds start_sounds, demo_start_sounds;  // of this power-on, and of "demo 10"
 
 void print_frame(const char* dir, const chaka::CanFrame& f) {
@@ -72,7 +72,8 @@ void note_frame(const chaka::CanFrame& f, uint32_t now) {
   chaka::BmsStatus s;
   if (chaka::unpack(f, c)) {
     car_seen.seen(now);
-    alarm_rule.car_asks(c.driver, now);
+    alarm_rule.car_says(c, now);
+    if (c.flags & chaka::kAsksByItself) model.decided_ever = true;  // it heard QNX before: this box was reset
   } else if (chaka::unpack(f, w)) {
     model.who_drives = w;
     decision_seen.seen(now);
@@ -197,7 +198,7 @@ void service_wifi(uint32_t now) {
 
 // "demo N" freezes the screen in one state so it can be checked without the bus or QNX: 5 AUTO, 6 STOP, 7 DRIVER,
 // 8 QNX lost (after 5 it insists, because the autopilot was driving), 9 a whole TAKE OVER that nobody answers, 10 the whole
-// start, with its links arriving one by one. Any other number goes back to live data, as "demo 0".
+// start, with its links arriving one by one. Any other number goes back to live data, as "demo 0", and so does an alarm.
 int demo_state = 0;
 uint32_t demo_since_ms = 0;
 constexpr int kFirstDemo = 5, kStartDemo = 10, kLastDemo = 10;
@@ -240,8 +241,56 @@ bool demo_sound(const char* name) {
   return true;
 }
 
-// The last word the speaker was given, and what the button repeats. Power-on is silent: the person is at the wheel.
-chaka::Announce said = chaka::Announce::Driver;
+chaka::AlarmRule& rule_now() { return demo_state ? demo_rule : alarm_rule; }
+
+// The alarm as it is now, to the speaker.
+void set_alarm() {
+  static chaka::Alarm last = chaka::Alarm::Quiet;
+  const chaka::Alarm level = rule_now().level();
+  speaker::alarm = level;
+  if (level != last) Serial.printf("alarm %s\n", chaka::alarm_name(level));
+  last = level;
+}
+
+// The state behind the screen, as the speaker names it: a phrase ends with it at once. A tone once it changed and held,
+// unless the alarm already sounds.
+void announce(const ScreenModel& m, uint32_t now) {
+  static chaka::Announce said = chaka::Announce::Driver;  // power-on is silent: the person is at the wheel
+  const chaka::Announce a = chaka::announce_state(m.qnx_alive, m.qnx_ever, m.decision_fresh, m.who_drives.decision);
+  speaker::state = chaka::spoken(a, m.decided_ever);
+  chaka::Announce changed;
+  if (!announcer.update(a, now, changed)) return;
+  Serial.printf("state %s\n", chaka::announce_name(changed));
+  // One tone when the wheel changes hands. Losing the decision and then the link is one change for who listens.
+  const chaka::Announce now_says = chaka::spoken(changed, m.decided_ever);
+  if (now_says != said && !m.alarm) speaker::tone(now_says);
+  said = now_says;
+}
+
+ScreenModel shown;  // the model, or the one of a demo, with what the car says about itself
+
+// What QNX and the car say now, to the screen and to the speaker.
+void look(uint32_t now) {
+  const auto level = [now](chaka::AlarmRule& rule, const ScreenModel& m) {
+    return rule.update(chaka::announce_state(m.qnx_alive, m.qnx_ever, m.decision_fresh, m.who_drives.decision), m.who_drives, now);
+  };
+  model.car_alive = car_seen.alive(now);
+  model.qnx_alive = qnx.alive(now);
+  model.qnx_ever |= model.qnx_alive;  // the live link only: a demo state must not count as "QNX was up"
+  model.decision_fresh = decision_seen.alive(now);
+  model.decided_ever |= model.qnx_alive && model.decision_fresh;
+  if (level(alarm_rule, model) != chaka::Alarm::Quiet && demo_state != 0) {
+    demo_state = 0;
+    Serial.println("demo 0, an alarm ended it");
+  }
+  shown = demo_state ? demo_model(demo_state) : model;
+  if (demo_state) level(demo_rule, shown);
+  shown.alarm = rule_now().level() != chaka::Alarm::Quiet;
+  shown.decision_fresh = shown.decision_fresh && rule_now().shows(shown.who_drives, now);
+  screen_task::show(shown);
+  set_alarm();
+  announce(shown, now);
+}
 
 void handle_serial() {
   static char line[48];
@@ -280,18 +329,17 @@ void handle_serial() {
       const bool was_live = demo_state == 0;
       demo_state = v < kFirstDemo || v > kLastDemo ? 0 : v;
       demo_since_ms = millis();
-      last_draw_ms = demo_since_ms - 200;                                  // its model is shown in this turn of loop()
-      if (was_live != (demo_state == 0)) alarm_rule = chaka::AlarmRule();  // what happened in a demo did not happen
+      last_draw_ms = demo_since_ms - 200;  // its model is shown in this turn of loop()
+      if (was_live || demo_state == kStartDemo) demo_rule = chaka::AlarmRule();
       if (demo_state == kStartDemo) {
-        alarm_rule = chaka::AlarmRule();
         demo_start_sounds = chaka::StartSounds();
         screen_task::replay_intro();
       }
       Serial.printf("demo %d\n", demo_state);
     } else if (strncmp(line, "demo ", 5) == 0 && demo_sound(line + 5)) {
     } else if (strcmp(line, "say") == 0) {
-      speaker::say(said);
-      Serial.printf("say %s\n", chaka::announce_name(said));
+      speaker::say(speaker::state);
+      Serial.printf("say %s\n", chaka::announce_name(speaker::state));
     } else if (sscanf(line, "cue %d", &v) == 1 && v >= 0 && v < chaka::kAnnounceCount) {
       speaker::tone(static_cast<chaka::Announce>(v), true);  // a manual test plays even when muted
       Serial.printf("cue %s\n", chaka::announce_name(static_cast<chaka::Announce>(v)));
@@ -316,31 +364,6 @@ void handle_serial() {
   }
 }
 
-// The alarm as it is now, to the speaker.
-void set_alarm() {
-  static chaka::Alarm last = chaka::Alarm::Quiet;
-  const chaka::Alarm level = alarm_rule.level();
-  speaker::alarm = level;
-  if (level != last) Serial.printf("alarm %s\n", chaka::alarm_name(level));
-  last = level;
-}
-
-// The state behind the screen, as the speaker names it. A tone once it changed and held, unless the alarm already sounds.
-void announce(const ScreenModel& m, uint32_t now) {
-  const chaka::Announce a = chaka::announce_state(m.qnx_alive, m.qnx_ever, m.decision_fresh, m.who_drives.decision);
-  chaka::Announce changed;
-  const bool is_new = announcer.update(a, now, changed);
-  const chaka::Alarm alarm = alarm_rule.update(a, announcer.current(), m.who_drives, now);
-  set_alarm();
-  if (is_new) {
-    Serial.printf("state %s\n", chaka::announce_name(changed));
-    // One tone when the wheel changes hands. Losing the decision and then the link is one change for who listens.
-    const chaka::Announce now_says = chaka::spoken(changed, m.decided_ever);
-    if (now_says != said && alarm == chaka::Alarm::Quiet) speaker::tone(now_says);
-    said = now_says;
-  }
-}
-
 // What the box plays while it starts. It looks at every turn of loop(), because a note goes with a frame of the animation.
 void play_start(const ScreenModel& m, uint32_t now) {
   if (demo_state != 0 && demo_state != kStartDemo) return;
@@ -349,12 +372,13 @@ void play_start(const ScreenModel& m, uint32_t now) {
   v.can_up = m.car_alive && m.bus == chaka::BusState::Running;
   v.wifi_up = m.wifi_up;
   v.qnx_up = m.qnx_alive;
-  v.alarm = alarm_rule.level() != chaka::Alarm::Quiet;
+  v.alarm = m.alarm;
   const chaka::Sound s = (demo_state ? demo_start_sounds : start_sounds).next(v, now);
   if (s != chaka::Sound::None) speaker::play(s);
 }
 
-// Box button: press says the current state aloud, and tells the alarm that somebody is there. 40 ms debounce, acts on the press.
+// Box button: press says aloud what the screen says at that moment, and tells the alarm that somebody is there. 40 ms
+// debounce, acts on the press.
 void handle_button(uint32_t now) {
   static bool was_down = false;
   static uint32_t changed = 0;
@@ -363,10 +387,11 @@ void handle_button(uint32_t now) {
     changed = now;
     was_down = down;
     if (down) {
-      alarm_rule.pressed(now);
-      set_alarm();  // before the phrase, which would be cut by an alarm that ends
-      Serial.printf("button: say %s\n", chaka::announce_name(said));
-      speaker::say(said);
+      look(now);  // the last look may be 100 ms old, and a warning starts in between
+      rule_now().pressed();
+      look(now);  // the alarm ends before the phrase, which it would cut
+      Serial.printf("button: say %s\n", chaka::announce_name(speaker::state));
+      speaker::say(speaker::state);
     }
   }
 }
@@ -394,7 +419,6 @@ void setup() {
 }
 
 void loop() {
-  static ScreenModel shown;  // the model, or the one of a demo
   static uint32_t last_turn_us = 0;
   const uint32_t turn_us = micros();
   if (last_turn_us != 0 && turn_us - last_turn_us > worst_loop_us) worst_loop_us = turn_us - last_turn_us;
@@ -414,14 +438,7 @@ void loop() {
   }
   if (now - last_draw_ms >= 100) {
     last_draw_ms = now;
-    model.car_alive = car_seen.alive(now);
-    model.qnx_alive = qnx.alive(now);
-    model.qnx_ever |= model.qnx_alive;  // the live link only: a demo state must not count as "QNX was up"
-    model.decision_fresh = decision_seen.alive(now);
-    model.decided_ever |= model.qnx_alive && model.decision_fresh;
-    shown = demo_state ? demo_model(demo_state) : model;
-    screen_task::show(shown);
-    announce(shown, now);
+    look(now);
   }
   play_start(shown, now);
   delay(1);
