@@ -44,14 +44,14 @@
   <section class="connect" id="connect" aria-labelledby="connect-title" hidden>
     <div class="box">
       <p class="status" data-part="status" role="status"></p>
-      <h2 id="connect-title">Live from QNX</h2>
+      <h2 id="connect-title" data-part="title">Recorded from QNX</h2>
       <p class="lead">A guard on QNX 8.0 decides, and the two boards of the car obey.</p>
       <div class="tabs" role="tablist" aria-label="Where the answers come from">
         <button type="button" role="tab" id="tab-run" aria-controls="panel-run">Recorded run</button>
         <button type="button" role="tab" id="tab-own" aria-controls="panel-own">Your computer</button>
       </div>
       <div role="tabpanel" id="panel-run" aria-labelledby="tab-run">
-        <p>The real boards and the real QNX, in six cases. Only the distances were typed by hand.</p>
+        <p>The real boards and the real QNX, in six cases. The distances and the button presses were typed by hand.</p>
         <button type="button" class="pill full" data-part="play">Play the run</button>
       </div>
       <div role="tabpanel" id="panel-own" aria-labelledby="tab-own" hidden>
@@ -114,6 +114,7 @@
   </div>
   <div class="source">
     <p class="from" data-part="from" data-tone=""><b data-part="link" hidden></b> <span data-part="label">Simulated replay</span> <span class="date" data-part="date" hidden></span></p>
+    <p class="verdict" data-part="verdict" hidden><b data-part="word"></b> <span data-part="cause"></span></p>
     <dl class="readings">
       <div><dt>Laser</dt><dd data-part="laser">900 mm</dd></div>
       <div><dt>Sound</dt><dd data-part="sound">900 mm</dd></div>
