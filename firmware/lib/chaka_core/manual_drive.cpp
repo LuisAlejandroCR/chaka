@@ -21,7 +21,9 @@ Alone alone(const Distance& laser, const Distance& ultrasonic) {
   if (!laser.valid && !ultrasonic.valid) return Alone::NoneAnswers;
   if (!laser.valid) return Alone::LaserMissing;
   if (!ultrasonic.valid) return Alone::UltrasonicMissing;
-  return (laser.mm < kObstacleMm) != (ultrasonic.mm < kObstacleMm) ? Alone::OnlyOneSees : Alone::No;
+  // As the guard says: 290 and 310 mm agree on an obstacle, and so do 200 and 340. Only a gap wider than kAgreeMm is a doubt.
+  const uint16_t near = laser.mm < ultrasonic.mm ? laser.mm : ultrasonic.mm, far = laser.mm < ultrasonic.mm ? ultrasonic.mm : laser.mm;
+  return near < kObstacleMm && far >= kObstacleMm && far - near > kAgreeMm ? Alone::OnlyOneSees : Alone::No;
 }
 
 const char* alone_name(Alone a) {
@@ -185,7 +187,7 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
   const bool closed = in_d && release_first_ && !permit_;
   const bool pressed =
       c_.throttle != 0 && !giving_ && !let_go_first_ && (gear_ == Gear::D || gear_ == Gear::R) && !autopilot_has_it_ && !autopilot.silenced();
-  if (closed && pressed && alone_ == Alone::OnlyOneSees) refused_ = true;
+  if (closed && pressed && !brake && alone_ == Alone::OnlyOneSees) refused_ = true;  // a braked press is not the one that is cut
   if (pressed && single && !closed) {
     if (!one_press_) one_press_ = true, press_since_ = now_ms, ++case_.presses;
     if (now_ms - press_since_ >= kOneSensorPressMs) capped_ = case_.capped = true;

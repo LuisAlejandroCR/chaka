@@ -850,6 +850,9 @@ void test_row_11_only_one_sees_it() {
     c.throttle(100, 0, 3);
     TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));  // slowly, whatever the paddles say
     TEST_ASSERT_TRUE(c.manual.state() == MotorState::ByHand && !c.manual.blocked());
+    (by_laser ? c.laser : c.ultrasonic).mm = 900;  // it was nothing: the press goes on, and at speed 1 until it is released
+    c.run(200);
+    TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
   }
   HandCar standing;  // it appears with the throttle already released: the first press is the one that is cut
   standing.put_in(Gear::D);
@@ -899,6 +902,45 @@ void test_row_11_ends_with_both_with_the_gear_and_for_a_late_phone() {
   release_and_press();
   TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
 
+  HandCar wall;  // 290 and 310 mm agree on a wall: no doubt, and nothing lets it go
+  wall.put_in(Gear::D);
+  wall.laser.mm = 290, wall.ultrasonic.mm = 310;
+  wall.run(60);
+  wall.throttle(100);
+  wall.throttle(0);
+  wall.run(100);
+  wall.throttle(100);
+  wall.run(200);
+  TEST_ASSERT_TRUE(wall.still() && wall.manual.alone() == Alone::No && !wall.manual.lets_one_sensor());
+
+  HandCar feet;  // the brake and the throttle at once: that press is not the one that is cut
+  feet.put_in(Gear::D);
+  feet.ultrasonic.mm = 100;
+  feet.run(60);
+  feet.phone = Controls{};
+  feet.phone.throttle = 100, feet.phone.brake = true, feet.phone.touched = true;
+  feet.run(200);
+  feet.throttle(0);
+  feet.run(100);
+  TEST_ASSERT_FALSE(feet.manual.lets_one_sensor());
+  feet.throttle(100);
+  TEST_ASSERT_TRUE(feet.still());
+
+  HandCar left;  // the one that does not see it goes silent: the one that sees it is alone, and that is a new cut
+  left.put_in(Gear::D);
+  left.ultrasonic.mm = 100;
+  left.run(60);
+  left.throttle(100);
+  left.throttle(0);
+  left.run(100);
+  left.throttle(100);
+  TEST_ASSERT_TRUE(left.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+  const uint8_t before = left.manual.cuts();
+  left.laser = Distance{};
+  left.run(60);
+  TEST_ASSERT_TRUE(left.still());
+  TEST_ASSERT_EQUAL_UINT8(before + 1, left.manual.cuts());
+
   HandCar late;
   late.put_in(Gear::D);
   late.phone_is_late = true;
@@ -941,6 +983,11 @@ void test_row_12_one_press_with_one_sensor_is_short() {
     TEST_ASSERT_FALSE(c.manual.capped());
     c.throttle(100);
     TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+    (fault ? c.laser : c.ultrasonic) = Distance{900, true};
+    c.run(40);
+    AloneCase k;
+    TEST_ASSERT_TRUE(c.manual.closed_case(k));
+    TEST_ASSERT_TRUE(k.capped && k.presses == 2);  // the one that was cut first is not one that moved it
   }
 }
 
@@ -1024,6 +1071,27 @@ void test_the_autopilot_never_starts_with_one_sensor() {
   c.says(Takeover::TakeOver, TakeoverReason::SensorMissing);
   c.run(1000);
   TEST_ASSERT_EQUAL(MotorState::Running, c.manual.state());
+
+  HandCar stopped;  // after a STOP it does not set off again with one sensor, whatever QNX says
+  stopped.drive_alone();
+  stopped.says(Takeover::Stop, TakeoverReason::Obstacle);
+  stopped.run(400);
+  TEST_ASSERT_TRUE(stopped.still());
+  stopped.ultrasonic = Distance{};
+  stopped.says(Takeover::TakeOver, TakeoverReason::SensorMissing);
+  stopped.run(2000);
+  TEST_ASSERT_TRUE(stopped.still());
+
+  HandCar giving;  // a sensor that goes silent while the car is being given ends it
+  giving.put_in(Gear::D);
+  giving.phone = Controls{};
+  giving.phone.brake = true;
+  giving.run(500);
+  TEST_ASSERT_TRUE(giving.manual.start_giving(giving.autopilot, giving.now));
+  TEST_ASSERT_TRUE(giving.manual.goes_on_giving(giving.autopilot, true, giving.now));
+  giving.ultrasonic = Distance{};
+  giving.run(40);
+  TEST_ASSERT_FALSE(giving.manual.goes_on_giving(giving.autopilot, true, giving.now));
 
   HandCar phone;  // and the button of the phone does not even start giving it
   phone.put_in(Gear::D);

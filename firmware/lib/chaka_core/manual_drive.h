@@ -34,7 +34,7 @@ enum class Alone : uint8_t {
   LaserMissing,       // a fault: the other one watches alone
   UltrasonicMissing,
   NoneAnswers,        // nobody watches: only the person, as in R
-  OnlyOneSees,        // a disagreement: both answer, and only one of them sees something
+  OnlyOneSees,        // a disagreement: both answer, only one of them sees something, and they differ by more than kAgreeMm
 };
 Alone alone(const Distance& laser, const Distance& ultrasonic);
 const char* alone_name(Alone a);  // for the record: "laser missing", "only one sees it", ...
@@ -91,7 +91,8 @@ struct Turning {
 //   9  The paddles                    only in D: R always goes at speed 1, and each time that the lever gets to D it starts
 //                                     at 1 too, whatever the phone says, until the phone says 1 and then another one
 //  10  A sensor does not answer       a fault: in D, speed 1 only, and the one that answers still stops the car (row 7). With
-//                                     none, the same: more faults never give more. R as always
+//                                     none, the same: more faults never give more. R as always. If it fails while the car goes
+//                                     faster, it slows down gently to speed 1, as a released throttle does
 //  11  Only one of the two sees it    it cuts as in row 7, also a press that comes later: the first time. Once a phone that knows
 //                                     of the cut has the throttle released after that, a press moves it forward at speed 1. If both see it, or the only one that answers, it is a new cut
 //                                     and nothing moves it forward. The gear, or the autopilot, ends it

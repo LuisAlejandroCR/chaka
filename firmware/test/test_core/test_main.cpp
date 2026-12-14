@@ -690,7 +690,13 @@ static void test_an_obstacle_cuts_at_once() {
     r.decision(says(Takeover::Stop, 50), 1150);
     TEST_ASSERT_FALSE(r.tells_obstacle(51));
     r.decision(says(Takeover::Auto, 51), 1200);  // no fault: it goes on by itself
-    runs(r, 1200);
+    if (s[0] == kMissing || s[1] == kMissing) {  // but it stopped with one sensor: that forgot the hand-over, and a press is needed
+      stands(r, 1200);
+      TEST_ASSERT_FALSE(r.has_the_car());
+      r.driver(DriverRequest::GiveBack);
+      r.decision(says(Takeover::Auto, 51), 1250);
+    }
+    runs(r, 1250);
 
     r.decision(says(Takeover::TakeOver), 1300);
     runs(r, 1300);

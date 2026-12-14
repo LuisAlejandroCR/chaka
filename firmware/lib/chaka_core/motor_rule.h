@@ -18,6 +18,7 @@ constexpr uint32_t kSlowDownMs = 1500;      // from any speed to standing still,
 constexpr uint32_t kWarningMaxMs = 11000;
 constexpr uint32_t kLoopLostMs = 200;       // with no order for this long, the timer of motors.cpp stops the wheels
 constexpr uint16_t kObstacleMm = 300;       // TAKEOVER_STOP_MM of the guard in QNX; its test checks that they are equal
+constexpr uint16_t kAgreeMm = 150;          // TAKEOVER_AGREE_MM: two readings that differ by no more than this agree
 constexpr uint8_t kSpeedStartPct = 40;      // of the PWM. Bench guesses, to be adjusted with the car on the floor
 constexpr uint8_t kSpeedMaxPct = 80;
 
@@ -64,9 +65,9 @@ const char* motor_state_name(MotorState s);
 // And a warning that goes on for longer than kWarningMaxMs ends the same way, whatever QNX says: only a press starts
 // another one.
 //
-// The hand-over needs both sensors: a press with one of them silent gives nothing, and neither does one that goes silent
-// before the autopilot first turns the wheels. So AUTO never starts with one sensor. Once it drives, a sensor that fails is
-// a warning of QNX, TAKEOVER, as before: the autopilot goes on while the person is told.
+// The hand-over needs both sensors to start: with one of them silent while the wheels stand still, it is forgotten, before
+// the first AUTO and after a STOP alike. So AUTO never starts with one sensor. Once it drives, a sensor that fails is a
+// warning of QNX, TAKEOVER, as before: the autopilot goes on while the person is told, but once it stops it stays stopped.
 //
 // The one exception is the wheel test: one side at a time with the wheels in the air, for kWheelTestMs. It exists
 // only until the first decision heard from QNX; from then on, and until the next reset, only the rule above counts.
@@ -128,7 +129,6 @@ class MotorRule {
   bool near_ = false;        // the sensors of the car see an obstacle
   bool blind_ = true;        // none of them answers, or nobody asked them yet
   Distance laser_, ultrasonic_;
-  bool ran_ = false;         // the autopilot turned the wheels since the last press
   bool met_obstacle_ = false;  // since the last AUTO: no TAKEOVER moves the car after that
   bool warned_ = false;        // since the last press, for the first time at warned_since_
   uint32_t warned_since_ = 0;
