@@ -35,7 +35,7 @@
 // The photos of the pieces (assets/remote, made by tools/remote/cut_pieces.py) take the place of the drawings as they arrive.
 // A thumb on the brake is followed also while the link is not "connected", and it brakes as soon as it is: the person is already
 // pressing it. Nothing else is: the throttle, the wheel and the lever have to be touched again.
-// remote.letGo() releases everything but that thumb, and remote.destroy() takes it all away. { mirror: true } only shows: nobody can touch it.
+// remote.letGo() releases everything but that thumb and HOLD, and remote.destroy() takes it all away. { mirror: true } only shows: nobody can touch it.
 // Keys: arrows for throttle and wheel (with Shift, to the end), down or space for the brake, 1 2 3 or - + for the speed and
 // P R N D for the lever. They work while it has the focus, or wherever { keys: document } says.
 const GEARS = "PRND", LEVELS = 3;
@@ -460,7 +460,8 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     for (const end of Object.values(ends)) end();
     keysUp();
     hand.brake = onBrake && drives();
-    hand.hold = false;
+    // HOLD stays, as the auto hold of a real car when the driver lets go of everything: only the throttle, a car that this phone
+    // no longer drives, or AUTO end it (holds), so a phone that looks away does not call off the handing over.
     centre();
     tell();
   }
