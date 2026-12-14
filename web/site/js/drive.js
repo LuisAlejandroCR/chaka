@@ -34,6 +34,7 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
 
   const remote = createRemote(box, {
     keys: document,
+    wasd: true, steps: true, enter: true,  // the keys of a game: the car of the author keeps its own
     onHands: (hands) => {
       const { decision } = car.line(), { giving } = car.view().phone;
       car.hands(hands);

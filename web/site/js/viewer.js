@@ -167,6 +167,8 @@ async function startReplay(file, asked = false) {
     if (e.key === "ArrowRight") move(1);
     else if (e.key === "ArrowLeft") move(-1);
   });
+  // While somebody drives the keys are of the whole page: a button that the mouse left with the focus would take Enter from the give button.
+  $("show").addEventListener("pointerup", () => { if (hands) document.activeElement?.closest?.("#show button")?.blur(); });
   panel = createPanel($("drawer"), $("record"), (to) => { stop(); go(to); });
   panel.record(run);
   playing = asked || !calm.matches && !params.has("step");

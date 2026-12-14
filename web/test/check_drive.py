@@ -18,6 +18,7 @@ PORT = int(os.environ.get("CHAKA_PORT", 8031))
 URL = f"http://127.0.0.1:{PORT}/"
 VIEWER = URL + "viewer?mode=demo&step=1"
 SIZES = [(320, 640), (375, 667), (375, 812), (430, 932), (667, 375), (768, 1024), (812, 375), (844, 390), (1024, 768), (1366, 625), (1440, 900), (1920, 1080)]
+GEARS = "PRND"
 FILMS = ("hero-loop", "hero-brake", "driver-loop", "take-over-loop", "take-over-stop", "driver-back")
 failed = []
 
@@ -70,9 +71,13 @@ class Keys:
         self.page, self.k = page, page.keyboard
 
     def gear(self, letter):
+        """Q one place down the strip P R N D, and E one place up, with the brake held: in the Demo D steers."""
         self.k.down(" ")
         self.page.wait_for_timeout(500)
-        self.k.press(letter)
+        at, to = (GEARS.index(g) for g in (self.page.text_content(".rc-letter"), letter.upper()))
+        for _ in range(abs(to - at)):
+            self.k.press("q" if to > at else "e")
+            self.page.wait_for_timeout(60)
         self.page.wait_for_timeout(120)
         self.k.up(" ")
 
@@ -200,10 +205,19 @@ def opens(browser, name, shots):
     page.evaluate("dispatchEvent(new Event('blur'))")  # the person looks at another window, as a phone does at a notification
     page.wait_for_timeout(200)
     check(page.is_visible(".rc-hold.is-visible"), f"{name}, opens: HOLD stays when the page loses the focus, as the auto hold of a real car")
-    off = not paddles()
-    page.keyboard.press("d")
-    page.wait_for_function("document.querySelector('.rc-letter').textContent === 'D'")
-    check(off and paddles(), f"{name}, opens: the paddles work only in D")
+    legend = page.eval_on_selector_all(".keys kbd", "(ks) => ks.map((k) => k.textContent)")
+    check(all(k in legend for k in ("W", "A", "S", "D", "Q", "E", "Enter", "space")), f"{name}, opens: the keys say W A S D, Q and E for the gear, and Enter", legend)
+    letter = lambda: page.text_content(".rc-letter")  # noqa: E731
+    off, gears = not paddles(), []
+    for key in "qqqeQ":
+        page.keyboard.press(key)
+        page.wait_for_timeout(80)
+        gears.append(letter())
+    check(gears == list("RNDND") and off and paddles(), f"{name}, opens: Q moves the lever down the strip and E up, also with Shift, and the paddles work only in D", gears)
+    for key in "pPrn":
+        page.keyboard.press(key)
+    page.wait_for_timeout(500)
+    check(letter() == "D", f"{name}, opens: the letters of the strip choose no gear in the Demo", letter())
     page.keyboard.down("ArrowUp")
     page.keyboard.down("ArrowLeft")
     until(page, f"{name}, opens: the arrows drive it, and HOLD lets go", "s.word === 'DRIVER' && s.plays && !document.querySelector('.rc-hold').classList.contains('is-visible')")
@@ -213,6 +227,36 @@ def opens(browser, name, shots):
     page.keyboard.press(" ")
     until(page, f"{name}, opens: space stops it", "!s.plays", 1500)
     check(turned < -5 and page.evaluate("scrollY") == 0, f"{name}, opens: the left arrow turned the wheel, and no key moved the page", turned)
+    page.wait_for_timeout(700)
+    page.keyboard.down("w")
+    page.keyboard.down("a")
+    until(page, f"{name}, opens: W and A drive it too", "s.word === 'DRIVER' && s.plays")
+    page.wait_for_timeout(300)
+    left = float(page.get_attribute(".rc-rotor", "aria-valuenow"))
+    page.keyboard.up("a")
+    page.keyboard.down("Shift")
+    page.keyboard.down("D")
+    page.wait_for_timeout(900)
+    right = float(page.get_attribute(".rc-rotor", "aria-valuenow"))
+    page.keyboard.up("Shift")
+    page.keyboard.up("d")
+    check(left < -5 and right > 50 and letter() == "D", f"{name}, opens: A turns the wheel left, and Shift with D to the end on the right instead of choosing D", (left, right, letter()))
+    page.keyboard.up("w")
+    page.keyboard.down("s")
+    until(page, f"{name}, opens: S stops it", "!s.plays", 1500)
+    page.keyboard.up("s")
+    page.wait_for_timeout(900)
+    for _ in range(20):  # until the car could be given back, which a slow browser reaches later
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(100)
+        if page.inner_text(".rc-cause") == "Brake first" or page.inner_text("#word") != "DRIVER":
+            break
+    check(page.inner_text(".rc-cause") == "Brake first" and page.inner_text("#word") == "DRIVER", f"{name}, opens: Enter is the button, and without the brake it says Brake first", page.inner_text(".rc-cause"))
+    page.wait_for_timeout(400)
+    page.keyboard.press(" ")
+    page.wait_for_selector(".rc-hold.is-visible")
+    page.keyboard.press("Enter")
+    until(page, f"{name}, opens: with HOLD, Enter gives it to the autopilot", "s.word === 'AUTO' && s.plays")
     try:  # they go 6 s after the controls open, however fast the steps above went
         page.wait_for_selector(".keys", state="hidden", timeout=8000)
         gone = True
@@ -361,12 +405,49 @@ def fits(browser, name, shots):
         page.context.close()
 
 
+def mouse_then_enter(browser):
+    """Enter stays the button after the mouse pressed a paddle, a gear or a part that breaks: none of them keeps the key."""
+    errors = []
+    page = open_page(browser, (1440, 900), errors, url=URL + "viewer?mode=demo")
+    page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+    page.wait_for_timeout(600)
+    page.keyboard.press(" ")
+    page.wait_for_selector(".rc-hold.is-visible")
+    for key in "qqq":
+        page.keyboard.press(key)
+        page.wait_for_timeout(80)
+    page.click(".rc-plus")
+    page.click(".rc-minus")
+    page.wait_for_timeout(300)
+    page.keyboard.press("Enter")
+    until(page, "mouse, then Enter: after a paddle, Enter gives it to the autopilot", "s.word === 'AUTO'")
+    page.click("[data-id=laser]")
+    until(page, "mouse, then Enter: the laser breaks: TAKE OVER", "s.word === 'TAKE OVER'", 2000)
+    page.keyboard.down("w")
+    page.wait_for_timeout(300)
+    page.keyboard.up("w")
+    page.keyboard.down("s")
+    until(page, "mouse, then Enter: W takes it, and S stops it", "s.word === 'DRIVER' && !s.plays", 3000)
+    page.keyboard.up("s")
+    page.click("[data-id=laser]")
+    page.wait_for_timeout(1500)
+    page.keyboard.press(" ")
+    page.wait_for_selector(".rc-hold.is-visible")
+    page.wait_for_selector(".rc-give:not(.is-off)")
+    page.keyboard.press("Enter")
+    until(page, "mouse, then Enter: after the laser was mended with the mouse, Enter gives it back", "s.word === 'AUTO'", 3000)
+    check(page.get_attribute("[data-id=laser]", "aria-pressed") == "false", "mouse, then Enter: and the laser stays mended")
+    check(not errors, "mouse, then Enter: no errors", errors)
+    page.context.close()
+
+
 def finger(browser, name):
     """With a finger, on a phone: the brake and the lever need two, so here the browser gets two."""
     errors = []
     page = open_page(browser, (812, 375), errors, has_touch=True, is_mobile=True)
     page.tap("#drive")
     page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+    check(not page.is_visible(".keys"), f"{name}: a phone has no keys, and none is drawn")
     page.wait_for_timeout(1500)
     client = page.context.new_cdp_session(page)
 
@@ -431,6 +512,7 @@ def main():
             pace(chromium)
             finger(chromium, "fingers")
             fits(chromium, "chromium", shots)
+            mouse_then_enter(chromium)
             without(chromium)
             chromium.close()
             for name in ("firefox", "webkit"):
