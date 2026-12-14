@@ -1,9 +1,11 @@
 // test_takeover.cpp: host tests of the takeover guard's pure C files (no QNX needed). Two parts: the rule, one
-// case per reason for AUTO, STOP and DRIVER, and the button and the bytes with the firmware's own code in chaka_core.
+// case per reason for AUTO, STOP, TAKEOVER and DRIVER, and the button and the bytes with the firmware's own code in chaka_core.
 // Run with: make test
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <initializer_list>
+#include <utility>
 
 #include "../takeover_frames.h"
 #include "../takeover_limits.h"
@@ -27,7 +29,7 @@ constexpr uint16_t kFar = 900, kNear = TAKEOVER_STOP_MM - 100;
 struct Bench {
     takeover_policy_t t;
     uint64_t now = 100000;
-    car_status_t car{kFar, kFar, true, true, DRIVER_NONE, 0};
+    car_status_t car{kFar, kFar, true, true, DRIVER_NONE, 0, false, false};
     pilot_status_t pilot{90, 0};
     bool car_talks = true, pilot_talks = true;
 
@@ -57,7 +59,26 @@ struct Bench {
         return v.decision == d && v.reason == r;
     }
     bool drives() { return says(TAKEOVER_AUTO, REASON_PATH_CLEAR); }
-    bool waits_for_the_button() { return says(TAKEOVER_DRIVER, REASON_DRIVER_TOOK); }
+    takeover_verdict_t now_says() { return takeover_decide(&t, now); }
+    bool warns(takeover_reason_t r) { return says(TAKEOVER_WARNING, r); }
+    // Nothing is wrong, and a press gives the car back.
+    bool waits_for_the_button() {
+        return says(TAKEOVER_DRIVER, REASON_DRIVER_TOOK) && now_says().still_wrong == REASON_NONE;
+    }
+    // The driver has the car, and a press does nothing because of this fault.
+    bool refuses(takeover_reason_t why) {
+        const takeover_verdict_t v = now_says();
+        if (v.decision != TAKEOVER_DRIVER || (v.reason != why && v.still_wrong != why))
+            printf("  got %s (%s), still wrong %s\n", takeover_decision_name(v.decision), takeover_reason_name(v.reason),
+                   takeover_reason_name(v.still_wrong));
+        return v.decision == TAKEOVER_DRIVER && (v.reason == why || v.still_wrong == why);
+    }
+    // One press while the autopilot has the car, in one frame.
+    void take() {
+        car.driver = DRIVER_TAKE;
+        step();
+        car.driver = DRIVER_NONE;
+    }
     // One press on the car, as firmware/src/test_bench sends it: the request in three frames, and then nothing.
     void press() {
         car.driver = DRIVER_GIVE_BACK;
@@ -130,7 +151,7 @@ static void stop_when_both_see_an_obstacle() {
     CHECK(b.drives());                                  // exactly at the limit is not closer than the limit
 }
 
-static void driver_when_sensors_disagree() {
+static void sensors_that_disagree_are_a_fault() {
     Bench b = healthy();
     b.car.ultrasonic_mm = kNear;                        // glass: the laser goes through, the ultrasound does not
     b.step(TAKEOVER_DISAGREE_MS / 100);
@@ -143,11 +164,11 @@ static void driver_when_sensors_disagree() {
     CHECK(b.waits_for_the_button());
     b.press();
     CHECK(b.drives());
-    b.car.ultrasonic_mm++;                              // the same when none of them is inside the limit
+    b.car.ultrasonic_mm++;                              // none of them is inside the limit: it brakes the same
     b.step();
     CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
     b.step(TAKEOVER_DISAGREE_MS / 100);
-    CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE));
+    CHECK(b.warns(REASON_SENSORS_DISAGREE));            // but nothing is in the way, so the car goes on and warns
 }
 
 // A hand in front of the car, or leaving it, reaches one sensor before the other. If that were a fault, every
@@ -231,21 +252,23 @@ static void a_sensor_that_flickers_ends_in_driver() {
     }
 }
 
-static void driver_when_a_sensor_is_missing() {
+static void a_missing_sensor_warns_and_both_stop_the_car() {
     for (int which = 0; which < 3; which++) {
         Bench b = healthy();
         b.car.laser_valid = which == 1;
         b.car.ultrasonic_valid = which == 0;
         b.step();
-        CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSOR_MISSING));
+        CHECK(b.says(which == 2 ? TAKEOVER_DRIVER : TAKEOVER_WARNING, REASON_SENSOR_MISSING));
     }
 }
 
-static void driver_when_confidence_is_low() {
+static void warns_when_confidence_is_low() {
     Bench b = healthy();
     b.pilot.confidence_pct = TAKEOVER_CONFIDENCE - 1;
     b.step();
-    CHECK(b.says(TAKEOVER_DRIVER, REASON_LOW_CONFIDENCE));
+    CHECK(b.warns(REASON_LOW_CONFIDENCE));
+    b.take();
+    CHECK(b.refuses(REASON_LOW_CONFIDENCE));
     b.pilot.confidence_pct = TAKEOVER_CONFIDENCE;
     b.step(6);
     CHECK(b.waits_for_the_button());
@@ -253,13 +276,13 @@ static void driver_when_confidence_is_low() {
     CHECK(b.drives());
 }
 
-static void driver_when_someone_goes_silent() {
+static void a_silent_pilot_warns_and_a_silent_car_does_not() {
     Bench b = healthy();
     b.pilot_talks = false;
     b.step(4);
     CHECK(b.drives());
     b.step();
-    CHECK(b.says(TAKEOVER_DRIVER, REASON_PILOT_SILENT));
+    CHECK(b.warns(REASON_PILOT_SILENT));
     b = healthy();
     b.car_talks = false;
     b.step(5);
@@ -315,13 +338,14 @@ static void driver_keeps_control_until_giving_it_back() {
     CHECK(b.waits_for_the_button());
 }
 
-// The causes of DRIVER that are not the button, each one as something that breaks and gets fixed.
+// Everything that fails, each one as something that breaks and gets fixed.
 struct Fault {
     takeover_reason_t reason;
     void (*set)(Bench &b, bool broken);
 };
-// Steps with the fault until QNX says DRIVER for any of them: what disagrees takes the longest.
+// Steps with the fault until QNX answers any of them: what disagrees takes the longest.
 constexpr int kFaultSteps = 1 + TAKEOVER_DISAGREE_MS / 100;
+constexpr int kWarnSteps = (TAKEOVER_WARN_MS + TAKEOVER_TELL_MS) / 100;
 static const Fault kFaults[] = {
     {REASON_CAR_SILENT, [](Bench &b, bool broken) { b.car_talks = !broken; }},
     {REASON_SENSOR_MISSING, [](Bench &b, bool broken) { b.car.laser_valid = !broken; }},
@@ -330,15 +354,23 @@ static const Fault kFaults[] = {
     {REASON_LOW_CONFIDENCE, [](Bench &b, bool broken) { b.pilot.confidence_pct = broken ? 40 : 90; }},
 };
 
+// It breaks in AUTO, and the person answers the warning. A silent car warns nobody: there the fault is the answer.
+static void breaks(Bench &b, const Fault &f) {
+    f.set(b, true);
+    b.step(kFaultSteps);
+    if (f.reason == REASON_CAR_SILENT) CHECK(b.says(TAKEOVER_DRIVER, f.reason));
+    else CHECK(b.warns(f.reason));
+    b.take();
+    CHECK(b.refuses(f.reason));
+}
+
 static void a_fixed_fault_waits_for_the_button() {
     for (const Fault &f : kFaults) {
         Bench b = healthy();
-        f.set(b, true);
-        b.step(kFaultSteps);
-        CHECK(b.says(TAKEOVER_DRIVER, f.reason));
+        breaks(b, f);
         f.set(b, false);
         b.step(5);
-        CHECK(b.says(TAKEOVER_DRIVER, f.reason));       // the reason stays until it is gone for good
+        CHECK(b.refuses(f.reason));                     // the fault stays until it is gone for good
         b.step();
         CHECK(b.waits_for_the_button());
         b.step(100);
@@ -357,18 +389,16 @@ static void a_fixed_fault_waits_for_the_button() {
 static void a_press_during_the_fault_is_not_kept() {
     for (const Fault &f : kFaults) {
         Bench b = healthy();
-        f.set(b, true);
-        b.step(5);
+        breaks(b, f);
         b.press();
-        CHECK(b.says(TAKEOVER_DRIVER, f.reason));
+        CHECK(b.refuses(f.reason));
         f.set(b, false);
         b.step(20);
         CHECK(b.waits_for_the_button());
         b.press();                                      // the same press, once everything is fine, does count
         CHECK(b.drives());
 
-        f.set(b, true);                                 // pressed a moment too early: the fault is not gone for good yet
-        b.step(kFaultSteps);
+        breaks(b, f);                                   // pressed a moment too early: the fault is not gone for good yet
         f.set(b, false);
         b.step(2);
         b.press();
@@ -377,8 +407,7 @@ static void a_press_during_the_fault_is_not_kept() {
 
         // Pressed during the fault by a car that repeats it for ever: fixing the fault is not a press either.
         b.press();
-        f.set(b, true);
-        b.step(kFaultSteps);
+        breaks(b, f);
         b.car.driver = DRIVER_GIVE_BACK;
         b.step(10);
         f.set(b, false);
@@ -473,7 +502,9 @@ static void a_repeated_give_back_is_one_press() {
     b.step();
     b.pilot.confidence_pct = 90;
     b.step(50);
-    CHECK(b.waits_for_the_button());
+    CHECK(b.warns(REASON_LOW_CONFIDENCE));              // not an answer to the warning either
+    b.step(kWarnSteps);
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK));
 }
 
 // The button of the firmware and this rule together: what the car sends after a press, with frames lost on the way.
@@ -492,13 +523,20 @@ static void the_button_of_the_firmware_needs_one_press() {
         };
         const auto press = [&] {
             const takeover_verdict_t heard = takeover_decide(&b.t, b.now);
-            button.press(heard.decision == TAKEOVER_DRIVER, heard.reason == REASON_DRIVER_TOOK,
-                         static_cast<uint32_t>(b.now));
+            chaka::TakeoverDecision d;
+            d.decision = static_cast<chaka::Takeover>(heard.decision);
+            d.reason = static_cast<chaka::TakeoverReason>(heard.reason);
+            d.still_wrong = static_cast<chaka::TakeoverReason>(heard.still_wrong);
+            button.press(heard.decision == TAKEOVER_DRIVER, chaka::button_gives_back(d), static_cast<uint32_t>(b.now));
         };
         for (int fault = 0; fault < 3; fault++) {
             b.pilot.confidence_pct = 40;
             run(5);
-            press();
+            CHECK(b.warns(REASON_LOW_CONFIDENCE));
+            press();                                    // the answer to the warning
+            run(10);
+            CHECK(b.refuses(REASON_LOW_CONFIDENCE));
+            press();                                    // and one that gives nothing back
             run(10);
             b.pilot.confidence_pct = 90;
             run(20);
@@ -510,6 +548,8 @@ static void the_button_of_the_firmware_needs_one_press() {
         for (int soon = 6; soon < 10; soon++) {         // pressed during the fault, and again as soon as it can count
             b.pilot.confidence_pct = 40;
             run(5);
+            press();
+            run(6);
             press();
             b.pilot.confidence_pct = 90;
             run(soon);
@@ -544,8 +584,8 @@ static void decisions_that_do_not_arrive_need_the_button() {
         chaka::MotorRule wheels;
         chaka::TakeoverDecision heard;
         chaka::Freshness seen(chaka::kMotorDecisionMs);
-        chaka::Wheels turning = chaka::Wheels::None;
-        bool turned = false;
+        chaka::Speeds turning;
+        bool turned = false, rolled = false;
         const auto run = [&](int steps, bool hears) {
             for (int i = 0; i < steps; i++) {
                 b.step();
@@ -557,7 +597,8 @@ static void decisions_that_do_not_arrive_need_the_button() {
                     wheels.decision(heard, now);
                 }
                 turning = wheels.update(now);
-                turned |= turning != chaka::Wheels::None;
+                turned |= wheels.state() == chaka::MotorState::Running;
+                rolled = wheels.state() == chaka::MotorState::SlowingDown;
                 const bool driver = seen.alive(now) && heard.decision == chaka::Takeover::Driver;
                 b.car.driver = static_cast<driver_request_t>(button.now(driver, wheels.decisions_lost(), now));
             }
@@ -565,16 +606,17 @@ static void decisions_that_do_not_arrive_need_the_button() {
         const auto press = [&](bool qnx_says_driver) {
             wheels.driver(button.press(qnx_says_driver, qnx_says_driver, static_cast<uint32_t>(b.now)));
         };
+        wheels.sees({kFar, true}, {kFar, true});
         wheels.driver(chaka::DriverRequest::GiveBack);
         run(5, true);
-        CHECK(b.drives() && turning == chaka::Wheels::Both);
+        CHECK(b.drives() && turning.any());
         run(deaf, false);
         if (deaf < 5) {                                 // the next one comes in time: not a loss
             run(5, true);
-            CHECK(b.drives() && turning == chaka::Wheels::Both);
+            CHECK(b.drives() && turning.any());
             continue;
         }
-        if (deaf > 5) CHECK(turning == chaka::Wheels::None);
+        if (deaf > 5) CHECK(turning.any() == rolled);   // the gentle stop, and nothing after it
         if (deaf == 10) press(false);                   // a press in the middle of the fault does not count
         turned = false;
         run(30, true);
@@ -583,7 +625,7 @@ static void decisions_that_do_not_arrive_need_the_button() {
         CHECK(b.car.driver == DRIVER_NONE);             // the car asked, QNX heard it, and that is over
         press(true);
         run(10, true);
-        CHECK(b.drives() && turning == chaka::Wheels::Both);
+        CHECK(b.drives() && turning.any());
     }
 }
 
@@ -598,7 +640,8 @@ static void a_fault_counts_when_the_next_frame_hides_it() {
         b.send_car();
         b.car.laser_valid = true;
         b.send_car();
-        CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSOR_MISSING));
+        CHECK(b.says(distance == kFar ? TAKEOVER_WARNING : TAKEOVER_DRIVER, REASON_SENSOR_MISSING));
+        b.take();
         b.car.laser_mm = b.car.ultrasonic_mm = kFar;
         b.step(20);
         CHECK(b.waits_for_the_button());
@@ -610,9 +653,9 @@ static void a_fault_counts_when_the_next_frame_hides_it() {
     b.send_pilot();
     b.pilot.confidence_pct = 90;
     b.send_pilot();
-    CHECK(b.says(TAKEOVER_DRIVER, REASON_LOW_CONFIDENCE));
+    CHECK(b.warns(REASON_LOW_CONFIDENCE));
     b.step(20);
-    CHECK(b.waits_for_the_button());
+    CHECK(b.warns(REASON_LOW_CONFIDENCE));
 }
 
 static void an_obstacle_does_not_need_the_button() {
@@ -688,13 +731,14 @@ static void autopilot_returns_only_when_things_settle() {
     Bench b = healthy();
     b.car.ultrasonic_mm = 600;
     b.step(kFaultSteps);
+    b.take();
     for (int i = 0; i < 10; i++) {                      // a reading that flickers never gives the car back
         b.car.ultrasonic_mm = i % 2 ? kFar : 600;
         b.step();
-        CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE));
+        CHECK(b.refuses(REASON_SENSORS_DISAGREE));
     }
     b.step(4);
-    CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSORS_DISAGREE));
+    CHECK(b.refuses(REASON_SENSORS_DISAGREE));
     b.step();
     CHECK(b.waits_for_the_button());
     b.car.driver = DRIVER_GIVE_BACK;
@@ -708,13 +752,329 @@ static void autopilot_returns_only_when_things_settle() {
     CHECK(b.waits_for_the_button());
 }
 
+// ---- The warning. Row by row of the rule, with the wheels left to firmware/test/test_core and tools/host/rehearse.py ----
+
+// The faults that leave somebody watching the road.
+static bool warned_about(const Fault &f) { return f.reason != REASON_CAR_SILENT; }
+
+static void the_warning_lasts_ten_seconds() {
+    CHECK(TAKEOVER_WARN_MS >= 10000 && TAKEOVER_RAISE_MS <= 4000);
+    for (const Fault &f : kFaults) {
+        if (!warned_about(f)) continue;
+        Bench b = healthy();
+        f.set(b, true);
+        while (b.now_says().decision != TAKEOVER_WARNING) b.step();
+        const uint64_t since = b.now;
+        for (int i = 0; i < kWarnSteps; i++) {          // the car goes on driving for all of it
+            CHECK(b.warns(f.reason));
+            const takeover_verdict_t v = b.now_says();
+            const uint64_t left_ms = kWarnSteps * 100 - (b.now - since);
+            CHECK(v.seconds_left == (left_ms >= 10000 ? 10 : (left_ms + 999) / 1000));
+            CHECK(v.raised == (b.now - since >= TAKEOVER_RAISE_MS));
+            b.step();
+        }
+        CHECK(b.now - since == TAKEOVER_WARN_MS + TAKEOVER_TELL_MS);
+        CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK));
+        CHECK(b.now_says().still_wrong == f.reason);
+        b.step(200);
+        CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK));  // and it waits, however long
+        f.set(b, false);
+        b.step(20);
+        CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK) && b.now_says().still_wrong == REASON_NONE);
+        b.press();                                      // fixed, and then the button: one press
+        CHECK(b.drives());
+    }
+}
+
+static void a_press_answers_the_warning() {
+    for (const driver_request_t asked : {DRIVER_TAKE, DRIVER_GIVE_BACK}) {  // a car that believed it was still DRIVER
+        for (const Fault &f : kFaults) {
+            if (!warned_about(f)) continue;
+            Bench b = healthy();
+            f.set(b, true);
+            b.step(kFaultSteps + 20);
+            CHECK(b.warns(f.reason));
+            b.car.driver = asked;
+            b.step();
+            CHECK(b.says(TAKEOVER_DRIVER, REASON_DRIVER_TOOK) && b.now_says().still_wrong == f.reason);
+            b.step(2);
+            b.car.driver = DRIVER_NONE;
+            b.step(2 * kWarnSteps);                     // the old warning is over for good
+            CHECK(b.says(TAKEOVER_DRIVER, REASON_DRIVER_TOOK) && b.now_says().still_wrong == f.reason);
+            f.set(b, false);
+            b.step(6);
+            CHECK(b.waits_for_the_button());
+            b.press();
+            CHECK(b.drives());
+        }
+    }
+}
+
+static void a_late_press_still_answers() {
+    Bench b = healthy();
+    b.pilot.confidence_pct = 40;
+    b.step(1 + kWarnSteps);
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK));
+    b.press();                                          // the fault is still there: it answers, and gives nothing back
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_DRIVER_TOOK) && b.now_says().still_wrong == REASON_LOW_CONFIDENCE);
+    b.pilot.confidence_pct = 90;
+    b.step(50);
+    CHECK(b.waits_for_the_button());
+
+    b = healthy();                                      // the same with the TAKE of a car that still rolls
+    b.pilot.confidence_pct = 40;
+    b.step();
+    b.pilot.confidence_pct = 90;
+    b.step(kWarnSteps);
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK));
+    b.take();
+    b.step(50);
+    CHECK(b.waits_for_the_button());
+}
+
+// The car asks for the driver when it loses the decisions. It gets the car, but nobody answered: the box goes on calling.
+static void a_lost_link_is_not_an_answer() {
+    for (const bool during : {true, false}) {
+        Bench b = healthy();
+        b.pilot.confidence_pct = 40;
+        b.step(during ? 20 : 1 + kWarnSteps);
+        CHECK(during ? b.warns(REASON_LOW_CONFIDENCE) : b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK));
+        b.car.asks_by_itself = true;
+        b.take();
+        b.car.asks_by_itself = false;
+        for (int i = 0; i < 2 * kWarnSteps; i++) {
+            CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK) && b.now_says().still_wrong == REASON_LOW_CONFIDENCE);
+            b.step();
+        }
+        b.take();                                       // now somebody is there
+        CHECK(b.says(TAKEOVER_DRIVER, REASON_DRIVER_TOOK));
+        b.car.asks_by_itself = true;                    // and a link lost after that does not call again
+        b.take();
+        b.car.asks_by_itself = false;
+        CHECK(b.says(TAKEOVER_DRIVER, REASON_DRIVER_TOOK));
+        b.pilot.confidence_pct = 90;
+        b.step(6);
+        CHECK(b.waits_for_the_button());
+        b.press();
+        CHECK(b.drives());
+    }
+    Bench b = healthy();                                // with no warning it is as a press: DRIVER, and the button
+    b.car.asks_by_itself = true;
+    b.take();
+    b.step(20);
+    CHECK(b.waits_for_the_button());
+}
+
+static void a_fixed_fault_does_not_cancel_the_warning() {
+    for (const Fault &f : kFaults) {
+        if (!warned_about(f)) continue;
+        Bench b = healthy();
+        f.set(b, true);
+        while (b.now_says().decision != TAKEOVER_WARNING) b.step();
+        b.step(10);
+        f.set(b, false);
+        b.step(kWarnSteps - 11);
+        CHECK(b.warns(f.reason));
+        b.step();
+        CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK) && b.now_says().still_wrong == REASON_NONE);
+    }
+    Bench b = healthy();                                // a second fault names itself, and does not start the clock again
+    b.pilot.confidence_pct = 40;
+    b.step(50);
+    b.pilot.confidence_pct = 90;
+    b.car.laser_valid = false;
+    b.step();
+    CHECK(b.warns(REASON_SENSOR_MISSING));
+    b.step(kWarnSteps - 50);
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_NOBODY_TOOK));
+}
+
+static void an_obstacle_ends_the_warning() {
+    for (const bool fixed : {false, true}) {
+        for (const Fault &f : kFaults) {
+            if (!warned_about(f)) continue;
+            Bench b = healthy();
+            f.set(b, true);
+            b.step(kFaultSteps);
+            if (fixed) f.set(b, false);
+            b.step(10);
+            CHECK(b.warns(f.reason));
+            b.car.laser_mm = b.car.ultrasonic_mm = kNear;
+            b.step();
+            CHECK(b.says(TAKEOVER_DRIVER, f.reason));
+            b.car.laser_mm = b.car.ultrasonic_mm = kFar;
+            f.set(b, false);
+            b.step(200);                                // neither the warning nor AUTO comes back by itself
+            CHECK(b.waits_for_the_button());
+            b.press();
+            CHECK(b.drives());
+        }
+    }
+}
+
+// What is left of a sensor that failed watches the road alone. What it measured last does not.
+static void only_sensors_that_answer_see_the_obstacle() {
+    for (const bool laser : {false, true}) {            // one that sees it is enough, the only one or not
+        for (const bool missing : {false, true}) {
+            Bench b = healthy();
+            b.pilot.confidence_pct = 40;
+            if (missing) (laser ? b.car.ultrasonic_valid : b.car.laser_valid) = false;
+            b.step(10);
+            (laser ? b.car.laser_mm : b.car.ultrasonic_mm) = kNear;
+            b.step();
+            CHECK(b.now_says().decision == TAKEOVER_DRIVER);
+        }
+    }
+    Bench b = healthy();
+    b.car.laser_valid = false;
+    b.car.laser_mm = 0;
+    b.step(20);
+    CHECK(b.warns(REASON_SENSOR_MISSING));
+    b.car.ultrasonic_valid = false;                     // the last one fails too: nobody watches, no more warning
+    b.step();
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_SENSOR_MISSING));
+}
+
+static void a_silent_car_ends_the_warning() {
+    Bench b = healthy();
+    b.pilot.confidence_pct = 40;
+    b.step(10);
+    CHECK(b.warns(REASON_LOW_CONFIDENCE));
+    b.car_talks = false;
+    b.step(5);
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_CAR_SILENT));
+}
+
+// Only a car that the autopilot was driving is warned about: one that stands still has nothing to go on with.
+static void a_standing_car_is_never_warned_about() {
+    for (const Fault &f : kFaults) {
+        if (f.reason == REASON_CAR_SILENT || f.reason == REASON_PILOT_SILENT) continue;  // half a second: AUTO is first
+        Bench b;                                        // given back, and it fails before the first AUTO
+        b.step(20);
+        b.car.driver = DRIVER_GIVE_BACK;
+        b.step(2);
+        b.car.driver = DRIVER_NONE;
+        f.set(b, true);
+        for (int i = 0; i < 2 * kFaultSteps; i++) {
+            b.step();
+            CHECK(b.now_says().decision != TAKEOVER_WARNING);
+        }
+        CHECK(b.refuses(f.reason));
+    }
+    Bench b = healthy();                                // an obstacle, and the fault while it clears
+    b.car.laser_mm = b.car.ultrasonic_mm = kNear;
+    b.step();
+    b.car.laser_mm = b.car.ultrasonic_mm = kFar;
+    b.step(3);
+    CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+    b.pilot.confidence_pct = 40;
+    b.step();
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_LOW_CONFIDENCE));
+}
+
+// What the distances do not say any more, because it was there between two frames: the car repeats it.
+static void an_obstacle_that_the_car_tells_counts() {
+    Bench b = healthy();
+    b.car.obstacle_cut = true;
+    b.step(8);
+    CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+    b.car.obstacle_cut = false;
+    b.step(5);
+    CHECK(b.says(TAKEOVER_STOP, REASON_OBSTACLE));
+    b.step();
+    CHECK(b.drives());
+    b.pilot.confidence_pct = 40;
+    b.step();
+    CHECK(b.warns(REASON_LOW_CONFIDENCE));
+    b.car.obstacle_cut = true;
+    b.step();
+    CHECK(b.says(TAKEOVER_DRIVER, REASON_LOW_CONFIDENCE));
+}
+
 static can_frame_t from_firmware(const chaka::CanFrame &in) {
     can_frame_t f{in.id, in.extended, in.remote, in.dlc, {}};
     memcpy(f.data, in.data, 8);
     return f;
 }
 
+static chaka::CanFrame to_firmware(const can_frame_t &in) {
+    chaka::CanFrame f;
+    f.id = in.id;
+    f.dlc = in.dlc;
+    memcpy(f.data, in.data, 8);
+    return f;
+}
+
+// The motors of the firmware and this rule with a slow link in between. An AUTO that was on its way when an obstacle came
+// and went does not move the car again, nor does any other until QNX went back to AUTO after the obstacle; and then it
+// does move. Also when every frame the car sent while it saw the obstacle is lost.
+static void a_decision_on_its_way_does_not_know_the_obstacle() {
+    for (const int delay : {10, 60, 80, 120, 300})
+        for (int phase = 0; phase < 200; phase += 10)
+            for (const bool all_lost : {false, true}) {
+                takeover_policy_t t;
+                takeover_init(&t);
+                chaka::MotorRule wheels;
+                chaka::CarStatus car;
+                pilot_status_t pilot{90, 0};
+                std::deque<std::pair<uint64_t, chaka::CanFrame>> to_qnx, to_car;
+                takeover_verdict_t verdict = takeover_decide(&t, 0);
+                uint8_t counter = 0;
+                const uint64_t start = 100000, comes = start + 4000 + phase, goes = comes + 100, end = goes + 3000;
+                uint64_t auto_since = 0;
+                bool old_one_moved = false, moves = false, moved_before = false;
+                for (uint64_t now = start; now < end; now += 10) {
+                    const uint32_t ms = static_cast<uint32_t>(now);
+                    const bool obstacle = now >= comes && now < goes;
+                    // QNX
+                    while (!to_qnx.empty() && to_qnx.front().first <= now) {
+                        const can_frame_t f = from_firmware(to_qnx.front().second);
+                        car_status_t heard;
+                        CHECK(takeover_read_car(&f, &heard));
+                        takeover_on_car(&t, &heard, now);
+                        to_qnx.pop_front();
+                    }
+                    if (now % 100 == 0) pilot.counter++, takeover_on_pilot(&t, &pilot, now);
+                    const takeover_verdict_t v = takeover_decide(&t, now);
+                    const bool changed = v.decision != verdict.decision;
+                    if (changed && v.decision == TAKEOVER_AUTO) auto_since = now;
+                    verdict = v;
+                    if (changed || now % 200 == 50) {
+                        const can_frame_t f = takeover_decision_frame(v, ++counter);
+                        to_car.emplace_back(now + delay, to_firmware(f));
+                    }
+                    // The car
+                    while (!to_car.empty() && to_car.front().first <= now) {
+                        chaka::TakeoverDecision d;
+                        CHECK(chaka::unpack(to_car.front().second, d));
+                        wheels.decision(d, ms);
+                        to_car.pop_front();
+                    }
+                    const chaka::Distance d{obstacle ? kNear : kFar, true};
+                    const bool pressed = now >= start + 2000 && now < start + 2300;
+                    if (now == start + 2000) wheels.driver(chaka::DriverRequest::GiveBack);
+                    if ((now % 20 == 0 && wheels.sees(d, d)) || now % 100 == 70) {
+                        car.laser_mm = car.ultrasonic_mm = d.mm;
+                        car.counter++;
+                        car.flags = chaka::kLaserValid | chaka::kUltrasonicValid;
+                        if (wheels.tells_obstacle(car.counter)) car.flags |= chaka::kObstacleCut;
+                        car.driver = pressed ? chaka::DriverRequest::GiveBack : chaka::DriverRequest::None;
+                        if (!obstacle || !all_lost) to_qnx.emplace_back(now + delay, chaka::pack(car));
+                    }
+                    moves = wheels.update(ms).any();
+                    if (now < comes) moved_before = moves;
+                    else if (moves && now > comes + 20 && auto_since < comes) old_one_moved = true;
+                }
+                CHECK(moved_before);
+                CHECK(!old_one_moved);
+                CHECK(moves);
+            }
+}
+
 static void reads_the_frames_of_the_firmware() {
+    CHECK(chaka::kObstacleMm == TAKEOVER_STOP_MM);      // the car cuts by itself where this rule says STOP
+    // and ends a warning by itself only when this rule did not: its DRIVER has half a second to arrive
+    CHECK(chaka::kWarningMaxMs == TAKEOVER_WARN_MS + TAKEOVER_TELL_MS + 500);
     chaka::CarStatus in;
     in.laser_mm = 0x1234;
     in.ultrasonic_mm = 0xABCD;
@@ -726,8 +1086,13 @@ static void reads_the_frames_of_the_firmware() {
     CHECK(takeover_read_car(&f, &car));
     CHECK(car.laser_mm == 0x1234 && car.ultrasonic_mm == 0xABCD && car.laser_valid && !car.ultrasonic_valid);
     CHECK(car.driver == DRIVER_GIVE_BACK && car.counter == 77);
+    CHECK(!car.obstacle_cut && !car.asks_by_itself);
     f.data[4] = chaka::kUltrasonicValid | chaka::kFromSensors;
-    CHECK(takeover_read_car(&f, &car) && !car.laser_valid && car.ultrasonic_valid);
+    CHECK(takeover_read_car(&f, &car) && !car.laser_valid && car.ultrasonic_valid && !car.obstacle_cut);
+    f.data[4] = chaka::kObstacleCut;
+    CHECK(takeover_read_car(&f, &car) && !car.laser_valid && !car.ultrasonic_valid && car.obstacle_cut && !car.asks_by_itself);
+    f.data[4] = chaka::kAsksByItself;
+    CHECK(takeover_read_car(&f, &car) && !car.obstacle_cut && car.asks_by_itself);
     f.data[5] = 3;
     CHECK(!takeover_read_car(&f, &car));
     f.data[5] = 0;
@@ -749,16 +1114,21 @@ static void reads_the_frames_of_the_firmware() {
 }
 
 static void firmware_reads_the_decision() {
-    for (int d = TAKEOVER_DRIVER; d <= TAKEOVER_STOP; d++) {
-        for (int r = REASON_DRIVER_TOOK; r <= REASON_PATH_CLEAR; r++) {
-            const takeover_verdict_t v{static_cast<takeover_decision_t>(d), static_cast<takeover_reason_t>(r)};
-            const can_frame_t f = takeover_decision_frame(v, 9);
-            chaka::CanFrame out;
-            out.id = f.id;
-            out.dlc = f.dlc;
-            memcpy(out.data, f.data, 8);
+    for (int d = TAKEOVER_DRIVER; d <= TAKEOVER_WARNING; d++) {
+        for (int r = REASON_DRIVER_TOOK; r <= REASON_NOBODY_TOOK; r++) {
+            const bool warning = d == TAKEOVER_WARNING;
+            if (warning && (r < REASON_CAR_SILENT || r > REASON_LOW_CONFIDENCE)) continue;  // not a cause of one
+            takeover_verdict_t v{};
+            v.decision = static_cast<takeover_decision_t>(d);
+            v.reason = static_cast<takeover_reason_t>(r);
+            if (warning) v.seconds_left = 6, v.raised = r & 1;
+            if (d == TAKEOVER_DRIVER && r == REASON_NOBODY_TOOK) v.still_wrong = REASON_PILOT_SILENT;
+            v.heard = 200;
+            const chaka::CanFrame out = to_firmware(takeover_decision_frame(v, 9));
             chaka::TakeoverDecision seen;
-            CHECK(chaka::unpack(out, seen) && seen.counter == 9);
+            CHECK(chaka::unpack(out, seen) && seen.counter == 9 && seen.heard == 200);
+            CHECK(seen.seconds_left == v.seconds_left && seen.raised == v.raised);
+            CHECK(static_cast<int>(seen.still_wrong) == v.still_wrong);
             // Same words on both sides: what QNX prints is what the box says.
             CHECK(strcmp(chaka::takeover_name(seen.decision), takeover_decision_name(v.decision)) == 0);
             CHECK(strcmp(chaka::takeover_reason_name(seen.reason), takeover_reason_name(v.reason)) == 0);
@@ -770,13 +1140,13 @@ int main() {
     starts_with_the_driver();
     auto_when_everything_is_fine();
     stop_when_both_see_an_obstacle();
-    driver_when_sensors_disagree();
+    sensors_that_disagree_are_a_fault();
     one_sensor_sees_the_obstacle_first();
     a_moving_obstacle_never_needs_the_button();
     a_sensor_that_flickers_ends_in_driver();
-    driver_when_a_sensor_is_missing();
-    driver_when_confidence_is_low();
-    driver_when_someone_goes_silent();
+    a_missing_sensor_warns_and_both_stop_the_car();
+    warns_when_confidence_is_low();
+    a_silent_pilot_warns_and_a_silent_car_does_not();
     deadline_pulse_loses_to_a_newer_frame();
     driver_keeps_control_until_giving_it_back();
     a_fixed_fault_waits_for_the_button();
@@ -791,6 +1161,17 @@ int main() {
     an_obstacle_does_not_need_the_button();
     a_fault_during_a_stop_waits_for_the_button();
     autopilot_returns_only_when_things_settle();
+    the_warning_lasts_ten_seconds();
+    a_press_answers_the_warning();
+    a_late_press_still_answers();
+    a_lost_link_is_not_an_answer();
+    a_fixed_fault_does_not_cancel_the_warning();
+    an_obstacle_ends_the_warning();
+    only_sensors_that_answer_see_the_obstacle();
+    a_silent_car_ends_the_warning();
+    a_standing_car_is_never_warned_about();
+    an_obstacle_that_the_car_tells_counts();
+    a_decision_on_its_way_does_not_know_the_obstacle();
     reads_the_frames_of_the_firmware();
     firmware_reads_the_decision();
     printf("test_takeover: %d checks, %d failures\n", checks, failures);

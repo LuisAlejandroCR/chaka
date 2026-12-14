@@ -42,7 +42,7 @@ bool bridge(Scene from, const ClipInput& to, ClipId& c) {
 
 void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& d, ClipInput& out) {
   out.scene = Scene::Unsure;
-  out.warning = false;
+  out.warning = out.take_over = false;
   out.caption = Caption::GuardSilent;
   if (!qnx_alive || !decision_fresh) return;
   if (d.decision == Takeover::Auto) {
@@ -53,7 +53,8 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
     out.scene = Scene::Stop, out.caption = Caption::ObstacleAhead;
     return;
   }
-  out.scene = Scene::Home;
+  out.take_over = d.decision == Takeover::TakeOver;
+  out.scene = out.take_over ? Scene::Auto : Scene::Home;
   switch (d.reason) {
     case TakeoverReason::CarSilent: out.caption = Caption::CarSilent; break;
     case TakeoverReason::SensorMissing: out.caption = Caption::SensorMissing; break;
@@ -62,7 +63,7 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
     case TakeoverReason::LowConfidence: out.caption = Caption::LowConfidence; break;
     default: out.caption = Caption::YouAreDriving; break;
   }
-  out.warning = out.caption != Caption::YouAreDriving;
+  out.warning = !out.take_over && out.caption != Caption::YouAreDriving;
 }
 
 void name_cause(ClipInput& in, bool decided_ever) {
@@ -78,11 +79,14 @@ Shot text_shot(const ClipInput& in) {
   Shot s;
   s.light = 0;
   s.word = true;
+  s.take_over = in.take_over;
   s.caption = in.caption;
   return s;
 }
 
-bool may_wait(const Shot& shown, const ClipInput& now) { return !shown.word || shown.caption == now.caption; }
+bool may_wait(const Shot& shown, const ClipInput& now) {
+  return !shown.word || (shown.caption == now.caption && shown.take_over == now.take_over);
+}
 
 void ClipHealth::painted(const Shot& s, bool ok) {
   if (s.light == 0 || !good()) return;
@@ -164,6 +168,7 @@ Shot ClipPlayer::next(const ClipInput& in) {
   put_icons(in, s);
   if (clip_ != ClipId::Intro) {
     s.word = true;
+    s.take_over = in.take_over;
     s.caption = in.caption;
     return s;
   }

@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <esp_timer.h>
 
+#include "motor_rule.h"
 #include "pins.h"
 
 namespace motors {
@@ -12,7 +13,6 @@ namespace {
 
 constexpr uint32_t kPwmHz = 1000;  // a first guess: small motors tend to start more easily with a slow PWM
 constexpr uint8_t kPwmBits = 8;
-constexpr uint32_t kLoopLostMs = 200;
 constexpr uint64_t kCheckUs = 50000;
 
 struct Channel {
@@ -35,7 +35,7 @@ void stop_wheels() {
 
 void check_loop(void*) {
   const uint32_t last = last_call_ms;  // read before the clock: loop() runs on the other core
-  if (millis() - last > kLoopLostMs) stop_wheels();
+  if (millis() - last > chaka::kLoopLostMs) stop_wheels();
 }
 
 void set(Channel& c, uint8_t pct) {

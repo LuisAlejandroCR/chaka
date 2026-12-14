@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """rehearse.py: the whole takeover demo with both boards and QNX, before there is a car. The distances are typed on the
 serial port of the car ("source sim"), so no sensor and no knob is needed; everything else is the real thing. One PASS
-or FAIL per case: what QNX says, what the box shows, what the car hears on the CAN bus and what the motors do.
+or FAIL per case: what QNX says, what the box shows, what the car hears on the CAN bus and what the motors do. The
+warnings of ten seconds are waited for real, so it takes about six minutes after QNX has started.
 Differs from tools/qemu/run_takeover_test.sh, which uses no boards at all and plays them with fake_car.py.
 
 Usage:  python tools/host/rehearse.py [--car COM6 --box COM7] [--stay] [--wheels-ok]
@@ -31,9 +32,14 @@ NOT_AUTO = "stopped, QNX does not say AUTO"
 WAITS = "stopped, press the driver button to hand the car over"
 NO_DECISION = "stopped, no fresh decision"
 SILENT = "stopped, car silent"
+OBSTACLE = "stopped, obstacle ahead"
+SLOWING = "slowing down"
+WARN_S, RAISE_S, SLOW_S = 10.0, 4.0, 1.5  # takeover_limits.h in QNX, and kSlowDownMs in the car
 
-CAR_STAT = re.compile(r"stat (\w+) laser (\w+) ultra (\w+) conf (\d+) driver \d qnx (\w+) \((.+?)\) tx")
-BOX_STAT = re.compile(r"stat bus \d+ .* qnx (up|down) bms \w+ car (up|down) .* word (\w+) shows (.+)")
+CAR_STAT = re.compile(r"stat (\w+) laser (\w+) ultra (\w+) conf (\d+) driver \d qnx (\w+) \((.+?)\)(?: (\d+) s left)? tx")
+MOTORS = re.compile(r"^motors (.+), speed (\d+)/(\d+), now (\d+)/(\d+)(, hazard lights)?$")
+CAR_SAID = re.compile(r"^at (\d+) (motors|qnx) (.+)$")  # each change, on the clock of the car
+BOX_STAT = re.compile(r"stat bus \d+ .* qnx (up|down) bms \w+ car (up|down) .* word (.+) shows (.+)")
 
 
 class SerialLink:
@@ -193,18 +199,19 @@ class Rehearsal:
     def expect(self, name, who, reason, motors, box=None, word=None, ask_qnx=True):
         """Waits until the car, the box and QNX agree on the answer. Only lines newer than this call count.
         box is the state behind its screen; word, what the person reads there."""
-        box = box or who
+        box = box or ("TAKE OVER" if who == "TAKEOVER" else who)
         word = word or ("UNSURE" if box == "QNX LOST" else box)
         car_mark, box_mark = len(self.car.lines), len(self.box.lines)
 
         def boards():
-            c, m = self.car.last(CAR_STAT, car_mark), self.car.last(r"^motors (.+), speed", car_mark)
+            c, m = self.car.last(CAR_STAT, car_mark), self.car.last(MOTORS, car_mark)
             b = self.box.last(BOX_STAT, box_mark)
             return (c and m and b and (c[5], c[6]) == (who, reason) and m[1] == motors and (b[3], b[4]) == (word, box))
 
         def in_qnx():
-            _, text = self.qnx("cat /dev/chaka/decision")
-            return f"decision: {who}" in text.split("\n") and f"reason: {reason}" in text.split("\n")
+            lines = self.qnx("cat /dev/chaka/decision")[1].split("\n")
+            why, _, still = reason.partition(", still ")
+            return {f"decision: {who}", f"reason: {why}", f"still wrong: {still or 'none'}"} <= set(lines)
 
         ok = self.wait(boards) and (not ask_qnx or self.wait(in_qnx))
         self.result(ok, name, f"{who} ({reason}); box {word}; motors {motors}")
@@ -224,11 +231,65 @@ class Rehearsal:
         self.expect(name, "DRIVER", "driver took over", NOT_AUTO)
 
     def stays(self, name, what):
-        """Still DRIVER long after the autopilot would have come back by itself, in every line of the car."""
+        """Still DRIVER long after the autopilot would have come back by itself, in every line of the car. A line from before
+        the answer of QNX to what was typed last does not count, for one second and not more."""
+        mark = len(self.car.lines)
+        self.wait(lambda: (m := self.car.last(CAR_STAT, mark)) and m[5] == "DRIVER", 1.2)
         mark = len(self.car.lines)
         time.sleep(3)
         said = [(m[5], m[6]) for m in map(CAR_STAT.search, self.car.lines[mark:]) if m]
         self.result(len(said) > 1 and set(said) == {("DRIVER", "driver took over")}, name, what)
+
+    def changes(self, mark):
+        """What the motors did and what QNX said since then: (seconds on the clock of the car, who, what)."""
+        return [(int(m[1]) / 1000, m[2], m[3]) for m in map(CAR_SAID.search, self.car.lines[mark:]) if m]
+
+    def when(self, mark, who, what, seconds=15):
+        """When that happened for the first time, or None."""
+        def found():
+            return [t for t, w, said in self.changes(mark) if w == who and said.startswith(what)]
+        self.wait(found, seconds)
+        return (found() or [None])[0]
+
+    def stop_is(self, name, gentle, mark, what):
+        """How the wheels went from turning to standing still since then: in a straight line, or at once."""
+        self.wait(lambda: any(w == "motors" and s.startswith("stopped") for _, w, s in self.changes(mark)), 5)
+        moves = [(t, s) for t, w, s in self.changes(mark) if w == "motors"]
+        stop = next((i for i, (_, s) in enumerate(moves) if s.startswith("stopped")), None)
+        slow = stop is not None and stop > 0 and moves[stop - 1][1] == SLOWING
+        took = moves[stop][0] - moves[stop - 1][0] if slow else 0
+        ok = stop is not None and (abs(took - SLOW_S) < 0.1 if gentle else not slow)
+        self.result(ok, name, f"{what}: " + (f"{took:.2f} s of slowing down" if slow else "the wheels were cut at once"
+                                             if stop is not None else "the wheels did not stop"))
+
+    def warned(self, name, fault, reason):
+        """Something fails in AUTO. The car goes on driving, and the box asks the person to take over."""
+        mark = len(self.car.lines)
+        self.type(*fault)
+        self.expect(name, "TAKEOVER", reason, RUNNING)
+        return mark
+
+    def nobody_answers(self, name, mark, reason, still):
+        """The whole ten seconds, with the wheels turning until the last one, and the gentle stop after them."""
+        since = self.when(mark, "qnx", f"TAKEOVER ({reason})")
+        raised = self.when(mark, "qnx", f"TAKEOVER ({reason}) raised")
+        over = self.when(mark, "qnx", "DRIVER (nobody took over")
+        slowing = self.when(mark, "motors", SLOWING)
+        ok = None not in (since, raised, over, slowing)
+        self.result(ok and abs(raised - since - RAISE_S) < 0.5, "row 3",
+                    f"no answer: the warning is raised after {raised - since:.1f} s" if ok else "it was never raised")
+        self.result(ok and WARN_S <= over - since < WARN_S + 1 and 0 <= slowing - over < 0.1, name,
+                    f"no answer for {over - since:.1f} s, and the wheels turned all of it" if ok else "it never ended")
+        self.expect(name, "DRIVER", "nobody took over" + still, NOT_AUTO)
+        self.stop_is(name, True, mark, "then")
+        self.result(bool(self.car.last(MOTORS) and self.car.last(MOTORS)[6]), name, "the hazard lights go on")
+
+    def answers(self, name, still):
+        """The person presses the button during the warning: the car slows down and is theirs."""
+        mark = len(self.car.lines)
+        self.type("driver")
+        self.expect(name, "DRIVER", "driver took over, still " + still, NOT_AUTO)
+        self.stop_is(name, True, mark, "the button answers the warning")
 
     def press(self, name):
         """One press of the driver's button is enough."""
@@ -301,30 +362,53 @@ class Rehearsal:
         self.type("driver")
         self.stays("undone", "given back, and taken again by a second press within a second")
         self.press("given back")
+        mark = len(self.car.lines)
+        self.type("driver")
+        self.when(mark, "motors", SLOWING)
+        time.sleep(0.7)
+        self.type("driver")
+        self.waits("it rolls")
+        self.stays("it rolls", "a press while the car still rolls takes it, it never gives it back")
+        self.press("given back")
+        mark = len(self.car.lines)
         self.type("laser 200", "ultra 210")
-        self.expect("obstacle", "STOP", "obstacle ahead", NOT_AUTO)
+        self.expect("row 1", "STOP", "obstacle ahead", NOT_AUTO)
+        self.stop_is("row 1", False, mark, "an obstacle")
         self.type("laser 900", "ultra 900")
-        self.clear("gone")
+        self.clear("row 1")
+
+        print("== something fails: the car goes on and asks the person to take over")
         for name, fault, fixed, reason in (
-                ("disagree", "ultra 200", "ultra 900", "sensors disagree"),
                 ("no laser", "laser off", "laser 900", "sensor missing"),
                 ("no ultrasonic", "ultra off", "ultra 900", "sensor missing"),
+                ("disagree", "ultra 600", "ultra 900", "sensors disagree"),
                 ("unsure pilot", "conf 40", "conf 90", "low confidence"),
-                ("pilot silent", "pilot off", "pilot on", "pilot silent"),
-                ("car silent", "car off", "car on", "car silent")):
-            self.type(fault)
-            self.expect(name, "DRIVER", reason, SILENT if fault == "car off" else NOT_AUTO)
+                ("pilot silent", "pilot off", "pilot on", "pilot silent")):
+            self.warned("row 2: " + name, [fault], reason)
+            self.answers("row 4", reason)
             if name == "disagree":
                 self.type("driver")
                 time.sleep(1)
-                self.expect("pressed early", "DRIVER", reason, NOT_AUTO)
+                self.expect("pressed early", "DRIVER", "driver took over, still " + reason, NOT_AUTO)
             self.type(fixed)
             self.waits("fixed")
             if name == "disagree":
                 self.stays("fixed", "a press during the fault is not kept for later")
             self.press("and back")
+        mark = self.warned("row 5", ["laser off"], "sensor missing")
+        self.nobody_answers("row 5", mark, "sensor missing", ", still sensor missing")
+        self.type("laser 900")
+        self.expect("fixed", "DRIVER", "nobody took over", NOT_AUTO)
+        self.press("and back")
+        mark = self.warned("row 6", ["conf 40"], "low confidence")
+        self.type("conf 90")
+        time.sleep(2)
+        self.expect("row 6", "TAKEOVER", "low confidence", RUNNING)
+        self.nobody_answers("row 6", mark, "low confidence", "")
+        self.press("and back")
         self.type("laser off")
-        self.expect("no laser", "DRIVER", "sensor missing", NOT_AUTO)
+        self.expect("no laser", "TAKEOVER", "sensor missing", RUNNING)
+        self.answers("row 4", "sensor missing")
         self.type("driver", "laser 900")
         time.sleep(0.8)  # QNX needs half a second with all fine; a second press within one second could mean "undo"
         self.press("pressed early and again")
@@ -338,6 +422,19 @@ class Rehearsal:
         time.sleep(0.2)
         self.type("ultra 900")
         self.clear("it goes")
+        mark = self.warned("row 8", ["conf 40"], "low confidence")
+        self.type("laser 200", "ultra 210")
+        self.expect("row 8", "DRIVER", "low confidence", NOT_AUTO)
+        self.stop_is("row 8", False, mark, "an obstacle during the warning")
+        self.type("conf 90", "laser 900", "ultra 900")
+        self.waits("gone")
+        self.stays("gone", "the obstacle left and the fault is fixed, and the car still needs a person")
+        self.press("and back")
+        self.type("ultra 200")
+        self.expect("row 8", "DRIVER", "sensors disagree", NOT_AUTO)
+        self.type("ultra 900")
+        self.waits("fixed")
+        self.press("and back")
         for name, fault, fixed, reason in (
                 ("unsure pilot", "conf 40", "conf 90", "low confidence"),
                 ("pilot silent", "pilot off", "pilot on", "pilot silent")):
@@ -351,9 +448,40 @@ class Rehearsal:
             self.stays("gone", "the obstacle left, and the fault still needs a person")
             self.press("and back")
 
+        print("== nobody is left to watch: the car stops by itself, with no warning")
+        mark = len(self.car.lines)
+        self.type("laser off", "ultra off")
+        self.expect("row 7: blind", "DRIVER", "sensor missing", NOT_AUTO)
+        self.stop_is("row 7", True, mark, "no sensor left")
+        self.type("laser 900", "ultra 900")
+        self.waits("fixed")
+        self.press("and back")
+        mark = len(self.car.lines)
+        self.type("car off")
+        self.expect("car silent", "DRIVER", "car silent", SILENT)
+        self.stop_is("row 7", True, mark, "the car is silent")
+        self.type("car on")
+        self.waits("fixed")
+        self.press("and back")
+        mark = len(self.car.lines)
+        self.type("qnx off")
+        self.when(mark, "motors", SLOWING)
+        self.type("laser 200", "ultra 210")
+        self.when(mark, "motors", "stopped")
+        moves = [(t, s) for t, w, s in self.changes(mark) if w == "motors"]
+        self.result(len(moves) == 2 and moves[1][0] - moves[0][0] < SLOW_S - 0.2, "row 7",
+                    "an obstacle while it slows down alone: the wheels were cut" if len(moves) == 2 else str(moves))
+        self.type("laser 900", "ultra 900")
+        self.expect("it stays", "UNSURE", "no fresh decision", NO_DECISION, box="DRIVER", ask_qnx=False)
+        self.type("qnx on")
+        self.waits("heard again")
+        self.press("and back")
+
         print("== the car hears nothing, and QNX still hears the car")
+        mark = len(self.car.lines)
         self.type("qnx off")
         self.expect("one way", "UNSURE", "no fresh decision", NO_DECISION, box="DRIVER", ask_qnx=False)
+        self.stop_is("row 7", True, mark, "no decision arrives")
         text = self.qnx("cat /dev/chaka/decision")[1].split("\n")
         self.result("decision: DRIVER" in text and "car: fresh, laser 900 mm, ultrasonic 900 mm" in text, "one way",
                     "/dev/chaka/decision: DRIVER, because the car asked for it")
@@ -383,14 +511,20 @@ class Rehearsal:
         self.press("given back")
 
         print("== one dies, the others live")
+        mark = len(self.car.lines)
         self.qnx("slay -f takeover_guard")
         self.expect("guard killed", "UNSURE", "no fresh decision", NO_DECISION, ask_qnx=False)
+        self.stop_is("row 7", True, mark, "no guard")
         self.result(self.status("link: up"), "bridge alive", "/dev/chaka/status: link up")
         self.qnx.start("takeover_guard")
         self.waits("guard back")
         self.press("given back")
+        mark = len(self.car.lines)
+        self.warned("in a warning", ["conf 40"], "low confidence")
         self.qnx("slay -f chaka_bridge")
+        self.type("conf 90")
         self.expect("bridge killed", "UNSURE", "no fresh decision", NO_DECISION, box="QNX LOST", ask_qnx=False)
+        self.stop_is("row 7", True, mark, "no bridge")
         text = self.qnx("cat /dev/chaka/decision")[1].split("\n")
         self.result("bridge: missing" in text and "decision: DRIVER" in text, "guard alive",
                     "/dev/chaka/decision: DRIVER, bridge missing")
@@ -399,10 +533,10 @@ class Rehearsal:
         self.press("given back")
         mark = len(self.car.lines)
         self.box.link.power(False)
-        ok = self.wait(lambda: self.status("link: down") and (m := self.car.last(r"^motors (.+), speed", mark)) and
-                       m[1] == NO_DECISION)
+        ok = self.wait(lambda: self.status("link: down") and (m := self.car.last(MOTORS, mark)) and m[1] == NO_DECISION)
         self.result(ok and "decision: DRIVER" in self.qnx("cat /dev/chaka/decision")[1], "box off",
                     f"/dev/chaka/status: link down; QNX says DRIVER; motors {NO_DECISION}")
+        self.stop_is("row 7", True, mark, "no box")
         self.box.link.power(True)
         self.wait(lambda: self.status("link: up"), 60)
         self.waits("box back")
@@ -410,11 +544,22 @@ class Rehearsal:
         self.press("given back")
 
         print("== the rule of the motors, in every second of the rehearsal")
-        pairs = [(CAR_STAT.search(a), b) for a, b in zip(self.car.lines, self.car.lines[1:]) if b.startswith("motors ")]
-        ran = [c for c, m in pairs if c and m.startswith("motors running")]
-        wrong = [c[0] for c in ran if c[5] != "AUTO"]
-        self.result(ran and not wrong, "motors", f"{len(pairs)} lines, {len(ran)} of them running, all in AUTO"
-                    if not wrong else f"they ran without AUTO: {wrong[0]}")
+        pairs = [(c, m) for a, b in zip(self.car.lines, self.car.lines[1:])
+                 if (c := CAR_STAT.search(a)) and (m := MOTORS.search(b))]
+        wrong, slow, ran = None, 0, 0
+        for c, m in pairs:
+            turning = m[4] != "0" or m[5] != "0"
+            slow = slow + 1 if m[1] == SLOWING else 0
+            ran += m[1] == RUNNING
+            fine = c[5] in ("AUTO", "TAKEOVER") if m[1] == RUNNING else slow <= 2 if slow else not turning
+            wrong = wrong or (None if fine else f"{c[0]} / {m[0]}")
+        seconds = sum(line.startswith("stat ") for line in self.car.lines)  # a line nobody could read proves nothing
+        wrong = wrong or (None if len(pairs) > 0.95 * seconds else f"only {len(pairs)} of {seconds} lines were readable")
+        self.result(ran and not wrong, "motors", f"{len(pairs)} seconds: {ran} driving, all in AUTO or TAKEOVER, and none "
+                    f"turning after a gentle stop" if not wrong else f"not proved that they only turn when they may: {wrong}")
+        moves = [(int(m[1]), m[3]) for m in map(CAR_SAID.search, self.car.lines) if m and m[2] == "motors"]
+        late = [b[0] - a[0] for a, b in zip(moves, moves[1:]) if a[1] == SLOWING and b[0] - a[0] > 1000 * SLOW_S + 100]
+        self.result(not late, "motors", f"{sum(s == SLOWING for _, s in moves)} gentle stops, none longer than {SLOW_S} s")
 
 
 def find_ports():

@@ -13,6 +13,10 @@ CanFrame make(uint32_t id, uint8_t dlc) {
 
 bool is(const CanFrame& f, uint32_t id, uint8_t dlc) { return !f.extended && !f.remote && f.id == id && f.dlc == dlc; }
 
+bool is_fault(uint8_t reason) {
+  return reason >= static_cast<uint8_t>(TakeoverReason::CarSilent) && reason <= static_cast<uint8_t>(TakeoverReason::LowConfidence);
+}
+
 }  // namespace
 
 CanFrame pack(const CarStatus& s) {
@@ -35,10 +39,13 @@ CanFrame pack(const PilotStatus& s) {
 }
 
 CanFrame pack(const TakeoverDecision& s) {
-  CanFrame f = make(kIdTakeoverDecision, 3);
+  CanFrame f = make(kIdTakeoverDecision, 5);
   f.data[0] = static_cast<uint8_t>(s.decision);
   f.data[1] = static_cast<uint8_t>(s.reason);
   f.data[2] = s.counter;
+  if (s.decision == Takeover::TakeOver) f.data[3] = static_cast<uint8_t>((s.seconds_left & 0x7F) | (s.raised ? kRaised : 0));
+  else if (s.decision == Takeover::Driver) f.data[3] = static_cast<uint8_t>(s.still_wrong);
+  f.data[4] = s.heard;
   return f;
 }
 
@@ -60,11 +67,27 @@ bool unpack(const CanFrame& f, PilotStatus& out) {
 }
 
 bool unpack(const CanFrame& f, TakeoverDecision& out) {
-  if (!is(f, kIdTakeoverDecision, 3) || f.data[0] > 2 || f.data[1] > 8) return false;
-  out.decision = static_cast<Takeover>(f.data[0]);
-  out.reason = static_cast<TakeoverReason>(f.data[1]);
-  out.counter = f.data[2];
+  if (!is(f, kIdTakeoverDecision, 5) || f.data[0] > 3 || f.data[1] > 9) return false;
+  TakeoverDecision d;
+  d.decision = static_cast<Takeover>(f.data[0]);
+  d.reason = static_cast<TakeoverReason>(f.data[1]);
+  d.counter = f.data[2];
+  d.heard = f.data[4];
+  if (d.decision == Takeover::TakeOver) {
+    d.seconds_left = f.data[3] & 0x7F;
+    d.raised = (f.data[3] & kRaised) != 0;
+    if (d.seconds_left == 0 || !is_fault(f.data[1])) return false;  // a warning with no end, or about nothing
+  } else if (f.data[3] != 0) {
+    if (d.decision != Takeover::Driver || !is_fault(f.data[3])) return false;
+    d.still_wrong = static_cast<TakeoverReason>(f.data[3]);
+  }
+  out = d;
   return true;
+}
+
+bool button_gives_back(const TakeoverDecision& d) {
+  return d.decision == Takeover::Driver && d.still_wrong == TakeoverReason::None &&
+         (d.reason == TakeoverReason::DriverTook || d.reason == TakeoverReason::NobodyTook);
 }
 
 bool shows_undelivered(const TakeoverDecision& d) {
@@ -76,6 +99,7 @@ const char* takeover_name(Takeover d) {
     case Takeover::Driver: return "DRIVER";
     case Takeover::Auto: return "AUTO";
     case Takeover::Stop: return "STOP";
+    case Takeover::TakeOver: return "TAKEOVER";
   }
   return "?";
 }
@@ -91,6 +115,7 @@ const char* takeover_reason_name(TakeoverReason r) {
     case TakeoverReason::LowConfidence: return "low confidence";
     case TakeoverReason::Obstacle: return "obstacle ahead";
     case TakeoverReason::PathClear: return "path clear";
+    case TakeoverReason::NobodyTook: return "nobody took over";
   }
   return "?";
 }
