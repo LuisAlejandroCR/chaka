@@ -10,7 +10,8 @@ Usage:  python web/live_server.py [--port 8013]             the pages
   --command       prints once what /dev/chaka/decision and /dev/chaka/status say
   --can-command   prints what /dev/chaka/can says and goes on
 Only what comes from --qnx, with the real sensors of the car, is ever called recorded.
-Only this computer can open it (127.0.0.1). Stop it with Ctrl+C.
+Only this computer can open it (127.0.0.1), and of the pages of other sites only the public one of chaka can read /live.json.
+Stop it with Ctrl+C.
 """
 import argparse
 import collections
@@ -21,13 +22,16 @@ import itertools
 import json
 import os
 import re
+import secrets
 import shlex
 import signal
+import socket
 import subprocess
 import sys
 import threading
 import time
 
+PUBLIC = "https://chaka-bridge.pages.dev"  # its tab Live asks this server, from the browser of this computer
 SITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
 OLD = 5      # after this without an answer, the last one is not shown any more
 PAUSE = 2    # between two lines of the made-up QNX
@@ -96,6 +100,7 @@ class Live:
 
     def __init__(self, made_up):
         self.lock, self.made_up = threading.Lock(), made_up
+        self.id = secrets.randbits(24)  # the count starts again with the server: with this the page knows. Too short to be a time
         self.events, self.last = collections.deque(maxlen=KEEP), 0
         self.state, self.step = read_answer("")
         self.at, self.known = None, None
@@ -156,7 +161,7 @@ class Live:
                          "Live from QNX, simulated distances" if source is TYPED else "Live from QNX")
             since = self.last if after is None else after if after <= self.last else 0  # 0: this server started again
             date = "Simulated" if self.made_up else time.strftime("%Y-%m-%d")  # of the record, and never a time
-            return {"state": self.state, "label": label, "date": date, "note": note, "source": source, "step": self.step,
+            return {"server": self.id, "state": self.state, "label": label, "date": date, "note": note, "source": source, "step": self.step,
                     "last": self.last, "events": [e for e in self.events if e["n"] > since]}
 
 
@@ -266,6 +271,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         found = super().translate_path(path)
         return found if os.path.exists(found) or not os.path.isfile(found + ".html") else found + ".html"
 
+    def send_head(self):
+        try:
+            return super().send_head()
+        except ValueError:  # a name that no file can have, as /a%00b
+            self.send_error(404)
+
     def do_GET(self):
         if not self.send_live():
             super().do_GET()
@@ -274,17 +285,42 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not self.send_live():
             super().do_HEAD()
 
+    def do_OPTIONS(self):
+        """The question before the question: a browser asks if a public page may read from this computer."""
+        ok = self.asks_live() and self.from_us() and self.headers.get("Origin") == PUBLIC and self.headers.get("Access-Control-Request-Method") == "GET"
+        self.send_response_only(204 if ok else 403)
+        if ok:
+            self.allow_public()
+            self.send_header("Access-Control-Allow-Methods", "GET")
+            if self.headers.get("Access-Control-Request-Private-Network") == "true":
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def asks_live(self):
+        return self.path.partition("?")[0] == "/live.json" and self.live
+
+    def from_us(self):
+        """Another site can point its own name at 127.0.0.1 and read this with the browser of the user: its name gives it away."""
+        host, origin = self.headers.get("Host", ""), self.headers.get("Origin")
+        return re.fullmatch(r"(localhost|127\.0\.0\.1)(:\d+)?", host, re.I) and origin in (None, PUBLIC, f"http://{host}")
+
+    def allow_public(self):
+        self.send_header("Vary", "Origin")
+        if self.headers.get("Origin") == PUBLIC:
+            self.send_header("Access-Control-Allow-Origin", PUBLIC)
+
     def send_live(self):
-        path, _, query = self.path.partition("?")
-        if path != "/live.json" or not self.live:
+        query = self.path.partition("?")[2]
+        if not self.asks_live():
             return False
-        # Another site can point its own name at 127.0.0.1 and read this with the browser of the user: its name gives it away.
-        if not re.fullmatch(r"(localhost|127\.0\.0\.1)(:\d+)?", self.headers.get("Host", ""), re.I):
+        if not self.from_us():
             self.send_error(403)
             return True
         after = re.search(r"(?:^|&)after=(\d{1,9})(?:&|$)", query)
         body = json.dumps(self.live.answer(int(after[1]) if after else None)).encode()
         self.send_response_only(200)  # without the date
+        self.allow_public()
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -303,6 +339,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 class Server(http.server.ThreadingHTTPServer):
+    """Alone on its port. Windows takes "reuse" as "share it": a forgotten --simulate would go on answering in place of --qnx."""
+    allow_reuse_address, allow_reuse_port = os.name != "nt", False
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
     def handle_error(self, request, client_address):
         """A browser that leaves halfway is not news."""
         if not isinstance(sys.exception(), ConnectionError):
@@ -334,7 +378,11 @@ def main():
     for name in ("SIGTERM", "SIGBREAK"):  # they stop it as Ctrl+C does, so that the children end too
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), signal.default_int_handler)
-    with Server(("127.0.0.1", a.port), functools.partial(Handler, directory=SITE)) as server:
+    try:
+        server = Server(("127.0.0.1", a.port), functools.partial(Handler, directory=SITE))
+    except OSError as e:
+        sys.exit(f"live_server: port {a.port} is not free ({e.strerror}). Stop the other live_server.py, or choose another --port.")
+    with server:
         for job, *what in work:
             threading.Thread(target=job, args=what, daemon=True).start()
         print(f"live_server: http://127.0.0.1:{a.port}/{'viewer?mode=live' if work else ''}", flush=True)

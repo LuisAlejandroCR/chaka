@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- viewer.html: the viewer, at /viewer: the replay (?mode=demo, and &step=N opens on that step) or the real thing
-     (?mode=live): what QNX says now on the computer that runs it, and for everybody else the run recorded there. Its first state
+     (?mode=live): what QNX says now on the computer that runs it, and for everybody else a card with two ways in, the run
+     recorded there (&step=N, or #run to play it at once) and the QNX of their own computer. Its first state
      is step 1 of data/run.json, so it is right before the script runs, or without it. Differs from index.html, the landing,
      which has the rule and what is real. -->
 <html lang="en">
@@ -30,22 +31,48 @@
 </svg>
 <header class="top">
   <a class="home" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>chaka</a>
-  <nav class="modes" aria-label="Mode">
-    <a id="demo-link" href="/viewer?mode=demo" aria-current="page">Demo</a>
-    <a id="live-link" href="/viewer?mode=live">Live</a>
-  </nav>
+  <div class="tools">
+    <button type="button" class="pill" id="record" aria-expanded="false" aria-controls="drawer" hidden>Record</button>
+    <nav class="modes" aria-label="Mode">
+      <a id="demo-link" href="/viewer?mode=demo" aria-current="page">Demo</a>
+      <a id="live-link" href="/viewer?mode=live">Live</a>
+    </nav>
+  </div>
 </header>
 <main>
   <h1 class="sr">Who drives the car, and why</h1>
+  <section class="connect" id="connect" aria-labelledby="connect-title" hidden>
+    <div class="box">
+      <p class="status" data-part="status" role="status"></p>
+      <h2 id="connect-title" data-part="title">Recorded from QNX</h2>
+      <p class="lead">A guard on QNX 8.0 decides, and the two boards of the car obey.</p>
+      <div class="tabs" role="tablist" aria-label="Where the answers come from">
+        <button type="button" role="tab" id="tab-run" aria-controls="panel-run">Recorded run</button>
+        <button type="button" role="tab" id="tab-own" aria-controls="panel-own">Your computer</button>
+      </div>
+      <div role="tabpanel" id="panel-run" aria-labelledby="tab-run">
+        <p>The real boards and the real QNX, in six cases. What happened to the car was typed by hand. Every answer is from QNX.</p>
+        <button type="button" class="pill full" data-part="play">Play the run</button>
+      </div>
+      <div role="tabpanel" id="panel-own" aria-labelledby="tab-own" hidden>
+        <p>On the computer that runs QNX, start this page&#8217;s server and connect.</p>
+        <button type="button" class="pill full" data-part="connect">Connect live</button>
+        <p class="command" data-part="help" hidden><code data-part="command">python web/live_server.py --qnx</code><button type="button" data-part="copy">Copy</button></p>
+        <p class="note">Some browsers ask first, or block it: <a href="http://127.0.0.1:8013/viewer?mode=live">open the local page</a>.</p>
+        <ol class="chain" aria-label="What has to be on"><li><span>ESP32 car</span></li><li><span>QNX 8.0 PC</span></li><li class="ready"><span>Viewer ready</span></li></ol>
+      </div>
+    </div>
+    <p class="other">No QNX nearby? <a href="/viewer?mode=demo">Switch to Demo</a></p>
+  </section>
   <section class="show" id="show" aria-label="Who drives the car" data-tone="auto">
-    <div class="stage">
+    <div class="hall"><div class="stage">
       <div class="scene" aria-hidden="true">
         <div class="frame" id="frame">
           <img class="table" id="table" src="assets/table.webp" alt="" width="2000" height="1125">
           <div class="light"></div>
         </div>
       </div>
-      <p class="badge" id="source">Simulated replay</p>
+      <p class="badge">Illustration · <span id="source">Simulated replay</span></p>
       <ol class="chain" id="chain" aria-label="The path of every answer">
         <li data-node="car"><span>Car</span></li>
         <li data-node="can"><span>CAN bus</span></li>
@@ -63,7 +90,7 @@
         <button type="button" class="press" id="press" aria-describedby="hint">Take control</button>
         <p class="hint" id="hint"></p>
       </section>
-    </div>
+    </div></div>
 
     <div class="now">
       <p class="sr" id="count">Obstacle, step 1 of 3</p>
@@ -77,30 +104,32 @@
     </div>
     <div class="cases" id="cases" role="group" aria-label="What goes wrong"></div>
     <p class="sr" id="live" role="status"></p>
-    <details class="data" id="data">
-      <summary>Data <span data-part="date">Simulated</span></summary>
-      <div class="inside">
-        <p class="from"><b data-part="link" data-tone="">Not connected</b><span data-part="label">Simulated replay</span></p>
-        <dl class="readings">
-          <div><dt>Laser</dt><dd data-part="laser">900 mm</dd></div>
-          <div><dt>Sound</dt><dd data-part="sound">900 mm</dd></div>
-          <div><dt>Pilot confidence</dt><dd data-part="pilot">no reading</dd></div>
-        </dl>
-        <div class="files" role="group" aria-label="Download every step">
-          <button type="button" data-part="csv" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>CSV</button>
-          <button type="button" data-part="json" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>JSON</button>
-        </div>
-        <p class="empty" data-part="empty">Nothing is recorded yet.</p>
-        <div class="steps" data-part="steps" tabindex="0" role="region" aria-label="Every step" hidden>
-          <table>
-            <thead><tr><th scope="col">Step</th><th scope="col">State</th><th scope="col">Why</th><th scope="col">Laser <span>mm</span></th><th scope="col">Sound <span>mm</span></th><th scope="col">Pilot <span>%</span></th></tr></thead>
-          </table>
-        </div>
-      </div>
-    </details>
     <noscript><p class="nojs">The replay needs JavaScript. <a href="/#rules">The rule it shows</a> can be read without it.</p></noscript>
-    <p class="last"><span id="elsewhere" hidden>On the computer that runs QNX, this tab reads it live.</span> The picture is an illustration. <a href="/#honesty">What is real, and what is not</a></p>
   </section>
 </main>
+<aside class="drawer" id="drawer" aria-labelledby="drawer-title" hidden>
+  <div class="head">
+    <h2 id="drawer-title" data-part="title" tabindex="-1">Record</h2>
+    <button type="button" data-part="close" aria-label="Close the record"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="source">
+    <p class="from" data-part="from" data-tone=""><b data-part="link" hidden></b> <span data-part="label">Simulated replay</span> <span class="date" data-part="date" hidden></span></p>
+    <p class="verdict" data-part="verdict" hidden><b data-part="word"></b> <span data-part="cause"></span></p>
+    <dl class="readings">
+      <div><dt>Laser</dt><dd data-part="laser">900 mm</dd></div>
+      <div><dt>Sound</dt><dd data-part="sound">900 mm</dd></div>
+      <div hidden><dt>Pilot</dt><dd data-part="pilot">no reading</dd></div>
+    </dl>
+  </div>
+  <div class="list" data-part="list">
+  <p class="empty" data-part="empty">Nothing is recorded yet.</p>
+  <ol class="steps" data-part="steps" hidden></ol>
+  <p class="real"><a href="/#honesty">What is real, and what is not</a></p>
+  </div>
+  <div class="files" role="group" aria-label="Download every case">
+    <button type="button" data-part="csv" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6"/></svg>Export CSV</button>
+    <button type="button" data-part="json" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7zM14 3v4h4M10.5 11.5L8.5 14l2 2.5M13.5 11.5l2 2.5-2 2.5"/></svg>Export JSON</button>
+  </div>
+</aside>
 </body>
 </html>

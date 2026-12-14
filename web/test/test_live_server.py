@@ -126,6 +126,14 @@ class Events(unittest.TestCase):
         self.assertEqual({answer["label"], answer["source"]["label"], answer["events"][0]["source"]["label"]}, {"Simulated source"})
         self.assertEqual(seen(fake)[0][2], "simulated")
 
+    def test_after_a_restart_the_page_can_tell(self):
+        first, second = Live(made_up=True), Live(made_up=True)
+        for live in (first, second):
+            live.said(AUTO)
+        self.assertEqual(first.answer(0)["last"], second.answer(0)["last"])
+        self.assertEqual(first.answer()["server"], first.answer(0)["server"])
+        self.assertNotEqual(first.answer()["server"], second.answer()["server"], "the count alone does not tell")
+
     def test_bounded(self):
         live = Live(made_up=True)
         for i in range(live_server.KEEP):
@@ -157,6 +165,20 @@ class Events(unittest.TestCase):
                 if key != "reason" or got["id"] != "wifi":  # the demo tells it as the car sees it: no answer at all
                     self.assertEqual([s.get(key) for s in got["steps"]], [s.get(key) for s in want["steps"]], (got["id"], key))
 
+    def test_the_public_page_knows_every_answer_of_this_server(self):
+        live, pause, live_server.PAUSE = Live(made_up=True), live_server.PAUSE, 0
+        self.addCleanup(setattr, live_server, "PAUSE", pause)
+        answers = [Live(made_up=False).answer(0)]
+        live_server.simulate(live, times=1)
+        answers.append(live.answer(0))
+        for text in ("", "qnx\n", AUTO, STOP, SILENT, SILENT.replace("link: up", "link: down")):
+            live.said(text)
+            answers.append(live.answer())
+        code = ("import { readFileSync } from 'node:fs'; import { isLive } from './site/js/connect.js';"
+                "process.stdout.write(JSON.stringify(JSON.parse(readFileSync(0, 'utf8')).map(isLive)));")
+        done = subprocess.run(["node", "--input-type=module", "-e", code], input=json.dumps(answers), cwd=WEB, capture_output=True, encoding="utf-8", check=True)
+        self.assertEqual(json.loads(done.stdout), [True] * len(answers))
+
     def test_made_up_says_what_the_record_says(self):
         for step in (s for c in RUN["cases"] for s in c["steps"] if s["decision"]):
             got = read_answer(made_up(step)[1])[1]
@@ -180,11 +202,11 @@ class Server(unittest.TestCase):
         self.write(name, code)
         return f'"{sys.executable.replace(os.sep, "/")}" "{self.path(name)}"'
 
-    def serve(self, *more):
+    def serve(self, *more, **pipes):
         # Its own group: the signal of stop() must not reach this test. The children of the test ignore it.
         group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
         p = subprocess.Popen([sys.executable, os.path.join(WEB, "live_server.py"), "--port", str(PORT), *more],
-                             stdout=subprocess.PIPE, **group)
+                             stdout=subprocess.PIPE, **group, **pipes)
         self.addCleanup(p.stdout.close)
         self.addCleanup(p.wait)
         self.addCleanup(p.kill)
@@ -195,10 +217,10 @@ class Server(unittest.TestCase):
         p.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
         self.assertEqual(p.wait(10), 0)
 
-    def ask(self, path="/live.json", method="GET", host=f"127.0.0.1:{PORT}"):
+    def ask(self, path="/live.json", method="GET", host=f"127.0.0.1:{PORT}", **more):
         c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
         try:
-            c.request(method, path, headers={"Host": host})
+            c.request(method, path, headers={"Host": host, **{k.replace("_", "-"): v for k, v in more.items()}})
             r = c.getresponse()
             return r.status, r.headers, r.read()
         finally:
@@ -243,7 +265,7 @@ except OSError: time.sleep(60)
         time.sleep(2)
         self.assertEqual(self.ask("/live.json?after=0")[2], first[2], "many questions and frames later")
         answer = json.loads(first[2])
-        self.assertEqual(set(answer), {"state", "label", "date", "note", "source", "step", "last", "events"})
+        self.assertEqual(set(answer), {"server", "state", "label", "date", "note", "source", "step", "last", "events"})
         self.assertEqual(answer["date"], "Simulated")
         self.assertEqual(set(answer["events"][0]), {"n", "source", "step"})
         self.assertEqual(set(answer["step"]), {"scene", "decision", "reason", "laser", "sound", "confidence", "lost"})
@@ -264,7 +286,7 @@ except OSError: time.sleep(60)
             for method in ("GET", "HEAD"):
                 status, _, body = self.ask(host=host, method=method)
                 self.assertEqual((status, b"decision" in body), (403, False), host)
-        for method in ("POST", "PUT", "DELETE", "OPTIONS"):
+        for method in ("POST", "PUT", "DELETE"):
             self.assertEqual(self.ask(method=method)[0], 501, method)
         status, headers, body = self.ask(method="HEAD")
         self.assertEqual((status, body, headers["Cache-Control"]), (200, b"", "no-store"))
@@ -272,6 +294,56 @@ except OSError: time.sleep(60)
         with socket.socket() as s:
             s.settimeout(1)
             self.assertNotEqual(s.connect_ex((socket.gethostbyname(socket.gethostname()), PORT)), 0, "only this computer")
+
+    def test_of_other_sites_only_the_public_page_may_read(self):
+        self.write("said", AUTO)
+        self.serve_file()
+        public, allow = "https://chaka-bridge.pages.dev", "Access-Control-Allow-Origin"
+        status, headers, body = self.ask(Origin=public)
+        self.assertEqual((status, headers[allow], headers["Vary"], b"decision" in body), (200, public, "Origin", True))
+        self.assertIsNone(headers["Access-Control-Allow-Credentials"])
+        status, headers, _ = self.ask(Origin=f"http://127.0.0.1:{PORT}")
+        self.assertEqual((status, headers[allow]), (200, None), "the local page needs no permission")
+        for origin in ("https://evil.example", "http://chaka-bridge.pages.dev", "https://chaka-bridge.pages.dev.evil.example",
+                       "https://x.chaka-bridge.pages.dev", "http://127.0.0.1:9", "null", ""):
+            for method in ("GET", "HEAD", "OPTIONS"):
+                status, headers, body = self.ask(method=method, Origin=origin, Access_Control_Request_Method="GET")
+                self.assertEqual((status, headers[allow], b"decision" in body), (403, None, False), (origin, method))
+        self.assertEqual(self.ask(host="evil.example", Origin=public)[0], 403)
+        self.assertIsNone(self.ask("/data/run.json", Origin=public)[1][allow], "only what QNX says, and no file")
+
+    def test_the_question_of_chrome_before_it_reads_from_this_computer(self):
+        self.write("said", AUTO)
+        self.serve_file()
+        public, private = "https://chaka-bridge.pages.dev", "Access-Control-Allow-Private-Network"
+        status, headers, body = self.ask(method="OPTIONS", Origin=public, Access_Control_Request_Method="GET", Access_Control_Request_Private_Network="true")
+        self.assertEqual((status, body, headers["Access-Control-Allow-Origin"], headers["Access-Control-Allow-Methods"], headers[private]), (204, b"", public, "GET", "true"))
+        self.assertIsNone(self.ask(method="OPTIONS", Origin=public, Access_Control_Request_Method="GET")[1][private], "only when it asks")
+        for more in ({"Access_Control_Request_Method": "POST"}, {"Access_Control_Request_Method": "DELETE"}, {}):
+            status, headers, _ = self.ask(method="OPTIONS", Origin=public, **more)
+            self.assertEqual((status, headers["Access-Control-Allow-Origin"]), (403, None), more)
+        self.assertEqual(self.ask("/data/run.json", method="OPTIONS", Origin=public, Access_Control_Request_Method="GET")[0], 403)
+
+    def test_a_second_one_does_not_share_the_port(self):
+        first = self.serve("--simulate")
+        done = subprocess.run([sys.executable, os.path.join(WEB, "live_server.py"), "--port", str(PORT), "--command", "x"], capture_output=True, encoding="utf-8", timeout=20)
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertRegex(done.stderr, rf"^live_server: port {PORT} is not free .*Stop the other live_server.py, or choose another --port\.\n$")
+        with socket.create_connection(("127.0.0.1", PORT)) as c:  # a page that stays open does not stop it from starting again
+            c.sendall(f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\n\r\n".encode())
+            c.recv(100)
+            self.stop(first)
+            self.serve("--simulate")
+
+    def test_a_name_that_no_file_can_have(self):
+        p = self.serve(stderr=subprocess.PIPE)
+        self.addCleanup(p.stderr.close)
+        for path in ("/a%00b", "/%00", "/js/%00.js"):
+            for method in ("GET", "HEAD"):
+                self.assertEqual(self.ask(path, method)[0], 404, (path, method))
+        self.assertEqual(self.ask("/")[0], 200)
+        p.kill()
+        self.assertEqual(p.stderr.read(), b"")
 
     def test_nothing_is_left_after_it_stops(self):
         alive = f"""
@@ -291,8 +363,7 @@ while True:
         before = beats()
         time.sleep(0.5)
         self.assertEqual(beats(), before)
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", PORT))
+        socket.create_server(("127.0.0.1", PORT)).close()  # it fails if anybody listens, and not for a connection that just ended
 
     def test_simulate(self):
         p = self.serve("--simulate")

@@ -118,7 +118,9 @@ test("nothing published carries a time", () => {
 });
 
 test("the real run says what was real and what was typed, has its date once, and only words that the guard of QNX can say", () => {
-  assert.deepEqual([real.source, real.date], [{ kind: "recorded", label: "Recorded on the real boards and QNX, distances typed by hand" }, "2026-12-13"]);
+  assert.deepEqual([real.source, real.date], [{ kind: "recorded", label: "Recorded on the real boards and QNX, events typed by hand" }, "2026-12-13"]);
+  assert.ok(real.cases.some((c) => c.steps.some((s) => s.press)) && real.about.includes("the distances, the presses of the button and the faults were typed"));
+  assert.match(viewer, /What happened to the car was typed by hand\. Every answer is from QNX\./);
   assert.equal(realText.split(real.date).length, 2);
   assert.deepEqual([real.stop_mm, real.range_mm, real.cases.map((c) => c.id)], [run.stop_mm, run.range_mm, run.cases.map((c) => c.id)]);
   const policy = readFileSync(new URL("../../qnx/takeover_guard/takeover_policy.c", import.meta.url), "utf8");
@@ -135,19 +137,26 @@ test("a simulated run says so, and the viewer is right before the script runs", 
   const s = readState(run.cases[0].steps[0]);
   for (const part of [run.source.label, run.cases[0].steps[0].what, `id="word">${s.word}<`, `id="cause">${s.cause}<`, `${s.laser} mm`])
     assert.ok(viewer.includes(part), part);
-  for (const page of [landing, viewer]) assert.ok(page.includes(JSON.parse(read("data/scene.json")).credit));
+  assert.ok(landing.includes(JSON.parse(read("data/scene.json")).credit));
+  assert.match(viewer, /class="badge">Illustration \u00b7 </, "the label stays on the picture");
 });
 
 test("the landing is right before the script runs, and says what the player shows", () => {
-  const { video, label, states } = JSON.parse(read("data/hardware.json"));
+  const { video, states } = JSON.parse(read("data/hardware.json"));
   const event = ({ case: id, step }) => run.cases.find((c) => c.id === id).steps[step - 1];
   assert.deepEqual(Object.values(states).map((s) => readState(event(s)).tone), ["stop", FAULT.tone, NO_ANSWER.tone]);
   assert.ok(landing.includes(`<code id="said">${recordLine(event(states.driver))}<`));
   assert.ok(landing.includes(`id="cause">${readState(event(states.driver)).cause}<`));
   assert.match(landing, /id="tag">Simulated preview</, "until the film is there, whatever the label says");
-  if (!video) return assert.equal(label, "Simulated preview");
-  assert.ok(existsSync(new URL(`../site/${video}`, import.meta.url)), video);
-  for (const [name, { start, end }] of Object.entries(states)) assert.ok(start >= 0 && end > start, name);
+  if (video) assert.ok(existsSync(new URL(`../site/${video}`, import.meta.url)), video);
+});
+
+test("the notes say the six things, and a line and the bar lead to them", () => {
+  const notes = landing.match(/<dialog[^>]*id="honesty"[^]*<\/dialog>/)[0];
+  assert.deepEqual([...notes.matchAll(/<dt>([^<]*)</g)].map((m) => m[1]), ["Autopilot", "QNX", "Words", "Laser", "Picture", "Demo"]);
+  assert.ok(notes.includes(JSON.parse(read("data/scene.json")).credit));
+  assert.deepEqual([...landing.matchAll(/href="#honesty">([^<]*)/g)].map((m) => m[1].trim()), ["What is real", "Simulated autopilot \u00b7 Real QNX 8.0 VM \u00b7 Single-point laser"]);
+  for (const page of [landing, viewer]) assert.doesNotMatch(page.replace("It is not a LiDAR and it makes no map.", ""), /lidar|self-driving|autonomous/i);
 });
 
 test("the steps count in a row over the whole file", () => {
