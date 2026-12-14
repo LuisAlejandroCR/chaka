@@ -61,7 +61,8 @@ function drop() {
   if (s) s.close();
   draw();  // it also lets go of everything
 }
-// Hidden, locked or turned: the car hears goodbye and stops. If even that does not arrive, the silence stops it.
+// Hidden, locked or turned: the car hears goodbye and stops, as a driver who leaves the car: that ends HOLD and a handing over
+// too, which only losing the focus does not (remote.letGo). If even the goodbye does not arrive, the silence stops it.
 function leave() { remote.letGo(); say("x"); drop(); }
 function look() { if (active()) connect(); else leave(); draw(); }
 

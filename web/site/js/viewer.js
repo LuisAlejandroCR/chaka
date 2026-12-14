@@ -174,7 +174,7 @@ async function startReplay(file, asked = false) {
   $("leave").addEventListener("click", leaveWheel);
   if (mode !== "demo") return void ($("drive").hidden = true);  // nobody drives a run that already happened
   $("drive").addEventListener("click", () => takeWheel());
-  if (!params.has("step") && location.hash !== "#story") takeWheel(false);  // the Demo opens with the controls: it is for driving
+  if (!params.has("step") && !location.hash.startsWith("#story")) takeWheel(false);  // the Demo opens with the controls: it is for driving
 }
 
 // ---- somebody drives: the control takes the place of the steps, and the buttons break things while the car goes on ----
