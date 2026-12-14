@@ -13,7 +13,8 @@
 namespace chaka {
 
 // Phone to car, 20 times per second the first one. k and n are the last ones it heard from the car:
-//   c <throttle 0-100> <steering -100 to 100> <brake 0|1> <touched 0|1> <level 1-3> <k> <n>
+//   c <throttle 0-100> <steering -100 to 100> <brake 0|1> <touched 0|1|2> <level 1-3> <k> <n>
+//                   touched 2: the only finger down is on the brake (so brake 1 and throttle 0): Controls::foot
 //   g P|R|N|D <n>   the lever was moved there
 //   b <n>           the button was pressed
 //   x               goodbye: the page is hidden, the phone is locked or turned

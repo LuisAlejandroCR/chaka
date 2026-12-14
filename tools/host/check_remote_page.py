@@ -664,7 +664,7 @@ def pressed_before(browser, name, shots):
         sent = len(p.sent)
         p.js("linkBack()")
         return auto and off and ran, sent
-    brakes = lambda sent: any(re.match(r"c 0 -?\d+ 1 1 ", m) for m in p.sent[sent:])
+    brakes = lambda sent: any(re.match(r"c 0 -?\d+ 1 2 ", m) for m in p.sent[sent:])  # 2: a finger, alone on the brake
     back = lambda: c.wait(lambda: p.text(".rc-link-text") == "Connected")
 
     ok, sent = away(lambda: p.down(1, ".rc-brake", 0.5, 0.7))
@@ -794,7 +794,7 @@ def gives(browser, name, shots):
           f"{(ran or 0) - (went or 0)} ms after it got there")
         mark = len(p.sent)
         p.down(1, ".rc-brake", 0.5, 0.7)
-        c(c.wait(lambda: title() == "DRIVER") and any(re.match(r"c 0 -?\d+ 1 1 ", m) for m in p.sent[mark:]),
+        c(c.wait(lambda: title() == "DRIVER") and any(re.match(r"c 0 -?\d+ 1 2 ", m) for m in p.sent[mark:]),
           "row 5: in AUTO, the finger on the brake says that it is a finger, and takes the car")
         p.up(1)
         time.sleep(1.2)
@@ -866,6 +866,31 @@ def gives(browser, name, shots):
         c.do("qnx driver")
         c.motors(still)
         time.sleep(1.2)
+    put_in("R")
+    p.down(1, ".rc-brake", 0.5, 0.7)
+    time.sleep(0.5)
+    mark = c.mark()
+    p.tap(2, ".rc-give")
+    waits = c.wait(giving, 1)
+    p.down(3, ".rc-wheel", 0.1, 0.5)
+    kept = c.wait(lambda: any("keeps the car" in line for line in c.said(mark)), 1)
+    p.up(1)
+    time.sleep(1.1)
+    p.up(3)
+    c(waits and kept and not c.wait(lambda: title() == "AUTO", 1.5) and c.motors(still) and not any("asks QNX" in line for line in c.said(mark)),
+      "F1: from R with a finger on the brake, a thumb on the wheel keeps the car, also once both have left")
+    put_in("D")
+    p.down(1, ".rc-wheel", 0.1, 0.5)
+    mark, sent = c.mark(), len(p.sent)
+    off = c.wait(lambda: p.has(".rc-give", "is-off"), 1)
+    p.tap(2, ".rc-give")
+    said = c.wait(lambda: p.text(".rc-cause") == "Let go of the wheel first", 1)
+    time.sleep(0.8)
+    c(off and said and title() == "DRIVER" and not giving() and not any(m.startswith("b ") for m in p.sent[sent:])
+      and not any(line.startswith("driver:") for line in c.said(mark)),
+      "F1: in D with HOLD and a thumb on the wheel, the button is off and says so, and nothing waits for that thumb")
+    p.up(1)
+    c(c.wait(lambda: not p.has(".rc-give", "is-off"), 1), "F1: and without that thumb it is lit again")
     put_in("P")
     c.do("driver")
     c(c.wait(giving, 1) and c.wait(lambda: title() == "AUTO"), "give: and the button of the car does the same with one press")

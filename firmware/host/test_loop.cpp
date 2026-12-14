@@ -203,22 +203,23 @@ static void phone_talks(const char* text, int ms) {
     turn();
   }
 }
+// The finger on the brake says touched 2 when it is the only one down (remote_link.h).
 static void in_gear(char gear) {
   typed = "source sim\n";
   says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
   turn(2000);
-  phone_talks("c 0 0 1 1 1", 500);
+  phone_talks("c 0 0 1 2 1", 500);
   phone((std::string("g ") + gear).c_str(), heard());
-  phone_talks("c 0 0 1 1 1", 100);
+  phone_talks("c 0 0 1 2 1", 100);
   CHECK(chaka::gear_letter(manual.gear()) == gear);
 }
 static void in_d_by_hand() {
   typed = "source sim\n";
   says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
   turn(2000);
-  phone_talks("c 0 0 1 1 1", 500);
+  phone_talks("c 0 0 1 2 1", 500);
   phone("g D", heard());
-  phone_talks("c 0 0 1 1 1", 100);
+  phone_talks("c 0 0 1 2 1", 100);
   CHECK(manual.gear() == chaka::Gear::D);
 }
 
@@ -234,9 +235,9 @@ static void a_gear_with_the_throttle_pressed_is_refused() {
       phone_talks("c 60 0 0 1 1", 50);
       CHECK(!turning);
     }
-    phone_talks("c 0 0 1 1 1", 500);
+    phone_talks("c 0 0 1 2 1", 500);
     phone(to, heard());
-    phone_talks("c 0 0 1 1 1", 100);
+    phone_talks("c 0 0 1 2 1", 100);
     CHECK(manual.gear() != chaka::Gear::P);
     phone_leaves();
   }
@@ -275,7 +276,7 @@ static void the_autopilot_gets_only_a_braked_car() {
     for (const bool car_button : {false, true}) {
       for (int what = 0; what < kAll; ++what) {
         in_gear(gear);
-        const char* talks = what == NoBrake ? "c 0 0 0 0 1" : what == Finger ? "c 0 0 1 1 1" : "c 0 0 1 0 1";
+        const char* talks = what == NoBrake ? "c 0 0 0 0 1" : what == Finger ? "c 0 0 1 2 1" : "c 0 0 1 0 1";
         if (what == Obstacle) typed = "laser 100\nultra 100\n";
         phone_talks(talks, 700);
         if (what == Obstacle) CHECK(in_view("\"b\":") == 3);  // HOLD does not hide it
@@ -337,7 +338,7 @@ static void the_lever_goes_to_d_before_the_car_is_given() {
           const bool fault = what == Fault && ms >= at;
           if (what == Again && ms == at) phone("b", heard());
           if (what == Thumb && ms >= at) talks = "c 100 0 0 1 1";
-          if (what == Finger && ms >= at) talks = ms < at + 60 ? "c 0 0 1 1 1" : "c 0 0 1 0 1";
+          if (what == Finger && ms >= at) talks = ms < at + 60 ? "c 0 0 1 2 1" : "c 0 0 1 0 1";
           if (what == Obstacle && ms == at) typed = "laser 100\nultra 100\n";
           if (what == Obstacle && ms == at + 300) typed = "laser 900\nultra 900\n";
           if (ms % 200 == 0 || (fault && ms == at)) {
@@ -421,15 +422,15 @@ static bool gave_since(size_t before) {
 static void a_finger_that_lifts_in_a_burst_still_gives() {
   for (const bool burst : {false, true}) {
     in_gear('D');
-    phone_talks("c 0 0 1 1 1", 700);  // HOLD and a finger
+    phone_talks("c 0 0 1 2 1", 700);  // HOLD, and a finger alone on the brake
     says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
     turn();
     const size_t before = sent.size();
     phone("b", heard());
-    phone_talks("c 0 0 1 1 1", 300);
+    phone_talks("c 0 0 1 2 1", 300);
     CHECK(manual.giving());
     if (burst) {
-      phone("c 0 0 1 1 1", heard());
+      phone("c 0 0 1 2 1", heard());
       phone("c 0 0 1 0 1", heard());
       turn();
     }
@@ -442,6 +443,65 @@ static void a_finger_that_lifts_in_a_burst_still_gives() {
       set_off = set_off || turning;
     }
     CHECK(gave_since(before) && set_off);
+    typed = "laser 900\nultra 900\ndriver\n";
+    turn(1600);
+    phone_leaves();
+  }
+}
+
+// QNX says DRIVER until auto_at and AUTO after it, for 4 s; the phone says what talks() gives at each moment. Whether the car was
+// asked for, whether its wheels turned, and whether it was still being given after waits_until.
+template <class Talks>
+static void after_a_press(Talks talks, int auto_at, int waits_until, bool& given, bool& set_off, bool& waits) {
+  const size_t before = sent.size();
+  set_off = waits = false;
+  for (int ms = 0; ms < 4000; ++ms) {
+    if (ms % 200 == 0 && ms < auto_at) says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+    if (ms % 200 == 0 && ms >= auto_at) says(chaka::Takeover::Auto, chaka::TakeoverReason::PathClear);
+    if (clock_ms % 50 == 0) phone(talks(ms), heard());
+    turn();
+    set_off = set_off || turning;
+    waits = waits || (ms >= waits_until && manual.giving());
+  }
+  given = gave_since(before);
+}
+
+// From R, the finger on the brake at the press is waited for. A thumb grabs the wheel 200 ms later, the brake finger leaves at
+// 400 with HOLD kept, and the wheel is let go at 1500: that thumb was a hand, and it ended the giving at once. Whatever the page
+// says of the finger at the press: 1, a finger somewhere, or 2, only the one on the brake.
+static void a_hand_while_the_brake_finger_is_waited_for_keeps_the_car() {
+  for (const char* finger : {"c 0 0 1 1 1", "c 0 0 1 2 1"}) {
+    in_gear('R');
+    phone_talks(finger, 700);
+    says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+    turn();
+    phone("b", heard());
+    bool given, set_off, waits;
+    after_a_press([&](int ms) { return ms < 200 ? finger : ms < 1500 ? "c 0 40 1 1 1" : ms < 2700 ? "c 0 0 1 0 1" : "c 0 0 0 0 1"; },
+                  2600, 300, given, set_off, waits);
+    CHECK(!given && !set_off);
+    CHECK(!waits);
+    typed = "laser 900\nultra 900\ndriver\n";
+    turn(1600);
+    phone_leaves();
+  }
+}
+
+// In D with HOLD, the left thumb rests on the wheel and a button is pressed, of the phone or of the car. That thumb is not the
+// finger on the brake: nothing waits for it in silence, and the car is not given when it leaves.
+static void a_thumb_on_the_wheel_with_hold_is_not_waited_for() {
+  for (const bool car_button : {false, true}) {
+    in_gear('D');
+    phone_talks("c 0 0 1 1 1", 700);  // HOLD, and a thumb on the wheel
+    says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+    turn();
+    if (car_button) typed = "driver\n";
+    else phone("b", heard());
+    bool given, set_off, waits;
+    after_a_press([](int ms) { return ms < 1500 ? "c 0 0 1 1 1" : ms < 2700 ? "c 0 0 1 0 1" : "c 0 0 0 0 1"; }, 2600, 100, given, set_off,
+                  waits);
+    CHECK(!waits);
+    CHECK(!given && !set_off);
     typed = "laser 900\nultra 900\ndriver\n";
     turn(1600);
     phone_leaves();
@@ -507,6 +567,8 @@ int main() {
   a_phone_that_left_gives_nothing();
   the_autopilot_gets_only_a_braked_car();
   a_finger_that_lifts_in_a_burst_still_gives();
+  a_hand_while_the_brake_finger_is_waited_for_keeps_the_car();
+  a_thumb_on_the_wheel_with_hold_is_not_waited_for();
   a_stop_before_auto_still_needs_the_brake();
   the_answer_to_nobody_took_is_not_withdrawn();
   the_lever_goes_to_d_before_the_car_is_given();

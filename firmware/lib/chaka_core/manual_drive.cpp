@@ -27,8 +27,9 @@ void ManualDrive::controls(const Controls& c, uint32_t heard_ms) {
 }
 
 void ManualDrive::late(const Controls& c) {
-  // While the finger that was on the brake at the press is waited for, a finger is that one: only the throttle is a hand.
-  hand_ = hand_ || (giving_ && foot_ ? c.throttle != 0 : hand_on(c));
+  // While the finger that was alone on the brake at the press is waited for, a message with only that finger is no hand.
+  const bool that_finger = giving_ && foot_ && c.foot && c.throttle == 0;
+  hand_ = hand_ || (hand_on(c) && !that_finger);
   braked_ = braked_ || c.brake;
 }
 
@@ -49,17 +50,19 @@ bool ManualDrive::shift(Gear wanted, uint32_t now_ms) {
 bool ManualDrive::hand() const { return hand_on(c_); }
 
 bool ManualDrive::start_giving(const MotorRule& autopilot, uint32_t now_ms) {
-  if (!braked(now_ms) || c_.throttle != 0 || !still() || autopilot_has_it_ || autopilot.sees_obstacle() || autopilot.silenced()) return false;
+  if (!braked(now_ms) || c_.throttle != 0 || (c_.touched && !c_.foot) || !still() || autopilot_has_it_ || autopilot.sees_obstacle() ||
+      autopilot.silenced())
+    return false;
   gear_ = Gear::D;
   giving_ = true;
   giving_since_ = now_ms;
-  foot_ = c_.touched;
+  foot_ = c_.foot;
   hand_ = false;  // what came before the press is not a hand that regrets it
   return true;
 }
 
 bool ManualDrive::goes_on_giving(const MotorRule& autopilot, bool fine, uint32_t now_ms) {
-  if (foot_ && c_.touched) giving_since_ = now_ms;  // the finger is still there: the half second starts again when it leaves
+  if (foot_ && c_.foot) giving_since_ = now_ms;  // the finger is still there, alone: the half second starts again when it leaves
   else foot_ = false;
   if (fine && braked(now_ms) && c_.throttle == 0 && gear_ == Gear::D && !hand_ && (foot_ || !c_.touched) && !autopilot.sees_obstacle() &&
       !autopilot.silenced())

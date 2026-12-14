@@ -602,7 +602,7 @@ void test_whatever_happens_in_the_middle_leaves_the_car_with_the_person() {
       TEST_ASSERT_FALSE(kept);
       if (what == Wrong) fine = false;
       if (what == Throttle) c.phone.throttle = 100;
-      if (what == Brake) c.phone.brake = c.phone.touched = true;
+      if (what == Brake) c.phone.brake = c.phone.touched = c.phone.foot = true;  // a finger alone on the brake, after the press
       if (what == NoBrake) c.phone.brake = false;
       if (what == Wheel) c.phone.touched = true;
       if (what == LateHand) { Controls late; late.touched = true; c.manual.late(late); kept = !c.manual.goes_on_giving(c.autopilot, true, c.now); }
@@ -624,6 +624,32 @@ void test_whatever_happens_in_the_middle_leaves_the_car_with_the_person() {
       TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
     }
   }
+}
+
+// The finger on the brake at the press is waited for only while it is the only one down. A thumb on the wheel is a hand: at the
+// press nothing starts, and later it keeps the car.
+void test_row_8_only_the_finger_alone_on_the_brake_is_waited_for() {
+  HandCar c;
+  c.put_in(Gear::R);
+  c.phone.brake = c.phone.touched = true;  // HOLD, and a thumb on the wheel
+  c.run(400);
+  TEST_ASSERT_TRUE(!c.manual.start_giving(c.autopilot, c.now) && !c.manual.giving() && c.manual.gear() == Gear::R);
+  c.phone.foot = true;  // now the only finger is the one on the brake
+  c.run(50);
+  TEST_ASSERT_TRUE(c.manual.start_giving(c.autopilot, c.now) && c.manual.gear() == Gear::D);
+  for (uint32_t ms = 0; ms < 2 * kShowDriveMs; ++ms) {  // as long as it stays
+    c.step();
+    TEST_ASSERT_TRUE(c.manual.goes_on_giving(c.autopilot, true, c.now) && !c.manual.shown(c.now));
+  }
+  c.manual.late(c.phone);  // that finger alone, in a message that came late, is no hand
+  TEST_ASSERT_TRUE(c.manual.goes_on_giving(c.autopilot, true, c.now));
+  c.phone.foot = false;  // a thumb grabs the wheel too
+  bool kept = false;
+  for (uint32_t ms = 0; ms < 51 && !kept; ++ms) {
+    c.step();
+    kept = !c.manual.goes_on_giving(c.autopilot, true, c.now);
+  }
+  TEST_ASSERT_TRUE(kept && !c.manual.giving() && c.still());
 }
 
 void test_a_silenced_car_does_not_move_by_hand() {
@@ -653,12 +679,15 @@ void test_phone_messages() {
   TEST_ASSERT_EQUAL(PhoneMessage::Kind::Controls, m.kind);
   TEST_ASSERT_TRUE(m.controls.throttle == 60 && m.controls.steering == -35 && !m.controls.brake && m.controls.touched &&
                    m.controls.level == 2 && m.controls.cuts_seen == 255);
-  TEST_ASSERT_TRUE(parse_phone("c 0 0 1 0 3 0 4294967295", m) && m.controls.brake && !m.controls.touched);
+  TEST_ASSERT_TRUE(parse_phone("c 0 0 1 0 3 0 4294967295", m) && m.controls.brake && !m.controls.touched && !m.controls.foot);
+  TEST_ASSERT_TRUE(parse_phone("c 0 -35 1 1 1 0 7", m) && m.controls.touched && !m.controls.foot);
+  TEST_ASSERT_TRUE(parse_phone("c 0 -35 1 2 1 0 7", m) && m.controls.brake && m.controls.touched && m.controls.foot);  // alone on the brake
   TEST_ASSERT_TRUE(parse_phone("g R 4294967295", m) && m.kind == PhoneMessage::Kind::Shift && m.gear == Gear::R);
   TEST_ASSERT_TRUE(parse_phone("b 4294967295", m) && m.kind == PhoneMessage::Kind::Button);
   TEST_ASSERT_TRUE(parse_phone("x", m) && m.kind == PhoneMessage::Kind::Goodbye);
   for (const char* bad : {"", "c", "c 60 7", "c 60 0 0 1 7", "c 101 0 0 0 1 0 7", "c -1 0 0 0 1 0 7", "c 0 101 0 0 1 0 7",
-                          "c 0 -101 0 0 1 0 7", "c 0 0 2 0 1 0 7", "c 0 0 0 2 1 0 7", "c 0 0 0 0 0 0 7", "c 0 0 0 0 4 0 7",
+                          "c 0 -101 0 0 1 0 7", "c 0 0 2 0 1 0 7", "c 0 0 0 2 1 0 7", "c 1 0 1 2 1 0 7", "c 0 0 1 3 1 0 7",
+                          "c 0 0 0 0 0 0 7", "c 0 0 0 0 4 0 7",
                           "c 0 0 0 0 1 256 7", "c 0 0 0 0 1 -1 7", "c 0 0 0 0 1 0 9 7", "c 99999999999 0 0 0 1 0 7", "C 0 0 0 0 1 0 7",
                           "c a 0 0 0 1 0 7", "g", "g X 7", "g RR 7", "g  R 7", "bb", "x ", "x 7",
                           // and with no moment of the car, or with one that is none, nothing is an order
@@ -931,6 +960,7 @@ void run_manual_tests() {
   RUN_TEST(test_row_8_the_phone_never_grants_auto);
   RUN_TEST(test_row_8_the_lever_goes_to_d_before_the_car_is_given);
   RUN_TEST(test_whatever_happens_in_the_middle_leaves_the_car_with_the_person);
+  RUN_TEST(test_row_8_only_the_finger_alone_on_the_brake_is_waited_for);
   RUN_TEST(test_row_9_the_paddles_count_only_in_d);
   RUN_TEST(test_a_silenced_car_does_not_move_by_hand);
   RUN_TEST(test_phone_messages);

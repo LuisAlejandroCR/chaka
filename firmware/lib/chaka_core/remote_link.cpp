@@ -61,14 +61,15 @@ bool parse_phone(const char* text, PhoneMessage& out) {
   int throttle, steering, brake, touched, level, cuts;
   const char* p = text + 1;
   if (*text != 'c' || !number(p, 0, 100, throttle) || !number(p, -100, 100, steering) || !number(p, 0, 1, brake) ||
-      !number(p, 0, 1, touched) || !number(p, 1, kLevels, level) || !number(p, 0, 255, cuts) ||
-      !moment(p, heard_ms))
+      !number(p, 0, 2, touched) || !number(p, 1, kLevels, level) || !number(p, 0, 255, cuts) ||
+      !moment(p, heard_ms) || (touched == 2 && (brake == 0 || throttle != 0)))
     return false;
   out.kind = PhoneMessage::Kind::Controls;
   out.controls.throttle = static_cast<uint8_t>(throttle);
   out.controls.steering = static_cast<int8_t>(steering);
   out.controls.brake = brake != 0;
   out.controls.touched = touched != 0;
+  out.controls.foot = touched == 2;
   out.controls.level = static_cast<uint8_t>(level);
   out.controls.cuts_seen = static_cast<uint8_t>(cuts);
   out.heard_ms = heard_ms;

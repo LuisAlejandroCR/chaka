@@ -31,6 +31,7 @@ struct Controls {
   int8_t steering = 0;    // -100, all to the left, to 100
   bool brake = false;
   bool touched = false;   // a finger rests on the wheel, the throttle or the brake, even if it asks for nothing yet
+  bool foot = false;      // and the only finger down is the one on the brake: that one is waited for while the car is given
   uint8_t level = 1;      // 1 to kLevels. The one that counts is ManualDrive::level()
   uint8_t cuts_seen = 0;  // the last ManualDrive::cuts() this phone heard of
 };
@@ -55,7 +56,9 @@ struct Turning {
 //                                     a finger, until QNX says AUTO: releasing the throttle does not stop a car, and nothing on
 //                                     board measures that its wheels stopped. And with the lever in P, R or N, or a finger
 //                                     still on the brake, it is given in two steps: the lever goes to D, and kShowDriveMs
-//                                     after that, or after the finger left, QNX is asked (start_giving, goes_on_giving)
+//                                     after that, or after the finger left, QNX is asked (start_giving, goes_on_giving).
+//                                     Only that finger, alone on the brake, is waited for: any other one is a hand that
+//                                     keeps the car, also at the press
 //   9  The paddles                    only in D: R always goes at speed 1, and each time that the lever gets to D it starts
 //                                     at 1 too, whatever the phone says, until the phone says 1 and then another one
 // The gear changes only with the car standing still, the brake held and the throttle released: HOLD keeps the brake by itself,
@@ -85,11 +88,13 @@ class ManualDrive {
   bool braked(uint32_t now_ms) const { return here(now_ms) && c_.brake; }  // by the phone that drives: HOLD or a finger
   bool hand() const;                                                       // a finger is on a control, in its last message
 
-  // Row 8. False, and nothing changes, if the car does not stand still with the brake on, or sees something in the way.
+  // Row 8. False, and nothing changes, if the car does not stand still with the brake on, a finger is on anything but the
+  // brake, or it sees something in the way.
   bool start_giving(const MotorRule& autopilot, uint32_t now_ms);
   // Ask it in each loop after the messages of the phone, while giving(). False: the car stays with the person, in D, because of
-  // an obstacle, a brake let go, a hand (but the finger that was on the brake at the press is waited for, until it leaves), a phone that is gone or something wrong (fine is what QNX and the caller know). And the throttle that
-  // ended it moves nothing until it is released by a phone that knows.
+  // an obstacle, a brake let go, a hand (but the finger that was alone on the brake at the press is waited for, until it leaves),
+  // a phone that is gone or something wrong (fine is what QNX and the caller know). And the throttle that ended it moves
+  // nothing until it is released by a phone that knows.
   bool goes_on_giving(const MotorRule& autopilot, bool fine, uint32_t now_ms);
   bool shown(uint32_t now_ms) const { return giving_ && now_ms - giving_since_ >= kShowDriveMs; }  // now QNX may be asked
   void stop_giving(uint32_t now_ms);
@@ -127,7 +132,7 @@ class ManualDrive {
   bool release_first_ = false;  // since an obstacle, until a phone that knows of it has the throttle released
   bool giving_ = false;
   uint32_t giving_since_ = 0;
-  bool foot_ = false;           // and the finger that was on the brake when it began has not left
+  bool foot_ = false;           // and the finger that was alone on the brake when it began is still there, alone
   bool let_go_first_ = false;   // since it ended, at kept_ms_, until a phone that knows has the throttle released
   uint32_t kept_ms_ = 0;
   bool near_ = false;
