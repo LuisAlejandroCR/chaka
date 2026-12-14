@@ -441,6 +441,49 @@ def mouse_then_enter(browser):
     page.context.close()
 
 
+def rows_of(page):
+    """The record of the drive, as its CSV file says it."""
+    with page.expect_download() as d:
+        page.click("[data-part=csv]")
+    return list(csv.DictReader(io.StringIO(open(d.value.path(), encoding="utf-8", newline="").read())))
+
+
+def abandoned(browser):
+    """A give that starts and is then let go is no press: the record has what the car asked for, as live_server.py writes it."""
+    errors = []
+    page = open_page(browser, (1440, 900), errors, url=URL + "viewer?mode=demo")
+    page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+    page.wait_for_timeout(800)
+    page.keyboard.down(" ")
+    page.wait_for_timeout(500)
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(100)
+    check("is-giving" in page.get_attribute(".rc-give", "class"), "abandoned: with the brake, the press puts the lever in D first")
+    page.keyboard.up(" ")
+    page.keyboard.down("w")
+    page.wait_for_timeout(100)
+    page.keyboard.up("w")
+    page.wait_for_timeout(1500)
+    check(page.inner_text("#word") == "DRIVER" and "is-giving" not in page.get_attribute(".rc-give", "class"), "abandoned: the throttle keeps the car with the person")
+    page.click("#record")
+    rows = rows_of(page)
+    check(not [r for r in rows if r["button"]], "abandoned: and the record has no press", [(r["decision"], r["button"]) for r in rows])
+    page.click("#record")
+    page.keyboard.down("s")
+    page.wait_for_timeout(600)
+    page.keyboard.up("s")
+    hold(page)
+    page.wait_for_selector(".rc-give:not(.is-off)")
+    page.click(".rc-give")
+    until(page, "abandoned: a give that goes on, with HOLD, gives it to the autopilot", "s.word === 'AUTO'", 3000)
+    page.click("#record")
+    rows = rows_of(page)
+    check([(r["decision"], r["button"]) for r in rows if r["button"]] == [("AUTO", "give back")], "abandoned: and the record has that one press, on its AUTO",
+          [(r["decision"], r["button"]) for r in rows])
+    check(not errors, "abandoned: no errors", errors)
+    page.context.close()
+
+
 def finger(browser, name):
     """With a finger, on a phone: the brake and the lever need two, so here the browser gets two."""
     errors = []
@@ -696,6 +739,7 @@ def main():
             finger(chromium, "fingers")
             fits(chromium, "chromium", shots)
             mouse_then_enter(chromium)
+            abandoned(chromium)
             turned(chromium, shots)
             without(chromium)
             chromium.close()

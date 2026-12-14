@@ -24,7 +24,7 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
   const [bytes] = await Promise.all([fetch("assets/car.wasm").then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }), styles()]);
   const car = await createCar(bytes);
   let recording = newRecording(), was = null, said = "", drawn = "";  // the last line, what it said without its readings, and all that is on screen
-  let last = 0, owed = 0, warned = 0, clock = 0, away = 0, ending = false, request = 0, press = "";
+  let last = 0, owed = 0, warned = 0, clock = 0, away = 0, ending = false, request = 0, press = "", asked;  // asked: what the last frame of the car asked for
 
   function record(step) {
     const n = recording.last + 1;
@@ -47,7 +47,8 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
       car.hands(remote.hands);  // first what the hands do now: it is given only with the brake on
       const pressed = pressOf(car.view().phone, car.line().decision);
       car.button();
-      if (pressed) press = pressed;
+      // A give back is written when the car asks for it, as live_server.py does: a give that starts and is let go asks nothing.
+      if (pressed && pressed !== "give back") press = pressed;
       draw();
     },
   });
@@ -69,6 +70,8 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
   function draw() {
     const v = car.view(), line = car.line(v), pace = paceOf(v, line);
     remote.show({ ...v.phone, link: "connected", label: "Simulated" });
+    if (asked !== undefined && v.phone.request !== asked && v.phone.request === "give back") press ||= "give back";
+    asked = v.phone.request;
     if (press) { record({ ...was, press }); press = ""; }  // it goes with the answer from before it, as live_server.py writes it
     const what = JSON.stringify({ ...line, left: 0 }), now = `${JSON.stringify(line)} ${typeof pace === "number" ? Math.sign(pace) : pace}`;
     if (said !== what) record(line);
