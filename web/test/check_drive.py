@@ -46,7 +46,7 @@ def check(ok, name, why=""):
         failed.append(name)
 
 
-def open_page(browser, size, errors, **context):
+def open_page(browser, size, errors, url=VIEWER, **context):
     page = browser.new_context(viewport=dict(zip(("width", "height"), size)), **context).new_page()
     # WebKit reports a size that changes again in the next frame, as any layout may do, as an error. It is not one.
     note = lambda text: None if "ResizeObserver loop" in text else errors.append(text)  # noqa: E731
@@ -54,8 +54,8 @@ def open_page(browser, size, errors, **context):
     page.on("pageerror", lambda e: note(str(e)))
     page.on("request", lambda r: None if r.url.startswith((URL, "blob:")) and r.method == "GET" else errors.append(f"the page sent {r.method} {r.url}"))
     page.on("websocket", lambda w: errors.append("the page opened " + w.url))
-    page.goto(VIEWER)
-    page.wait_for_selector("#cases button")
+    page.goto(url)
+    page.wait_for_selector("#cases button", state="attached")
     return page
 
 
@@ -131,6 +131,13 @@ def same_word(page, name):
     check(s["word"] == s["control"] and s["small"] in (s["word"], None), f"{name}: the card, the control and the small screen say {s['word']}", s)
 
 
+def hold(page):
+    """One tap on the brake, with the car standing still."""
+    page.wait_for_timeout(400)
+    page.keyboard.press(" ")
+    page.wait_for_selector(".rc-hold.is-visible")
+
+
 def to_auto(page, hand, name):
     hand.gear("d")
     hand.gas(True)
@@ -138,6 +145,13 @@ def to_auto(page, hand, name):
     check("is-off" in page.get_attribute(".rc-give", "class"), f"{name}: it is not given back while it rolls")
     hand.gas(False)
     until(page, f"{name}: the throttle up, and it stands still where it was", "(!s.plays || !s.has) && s.film === 'drive' && s.loop === 'driver'")
+    for _ in range(20):  # until the car could be given back, which a slow browser reaches later: without the brake it never is
+        page.click(".rc-give", force=True)
+        page.wait_for_timeout(100)
+        if page.inner_text(".rc-cause") == "Brake first" or page.inner_text("#word") != "DRIVER":
+            break
+    check(page.inner_text(".rc-cause") == "Brake first" and page.inner_text("#word") == "DRIVER", f"{name}: without the brake it is not given: Brake first", page.inner_text(".rc-cause"))
+    hold(page)
     page.wait_for_selector(".rc-give:not(.is-off)")
     page.click(".rc-give")
     until(page, f"{name}: given to the autopilot, standing still: AUTO, in green", "s.word === 'AUTO' && s.loop === 'auto' && s.plays")
@@ -170,6 +184,47 @@ def thirty_seconds(browser, name, shots, with_hand=Keys, size=(1440, 900)):
     page.context.close()
 
 
+def opens(browser, name, shots):
+    """The Demo is for driving: it opens with the controls and the keys, and the replay is one press away."""
+    errors = []
+    page = open_page(browser, (1440, 900), errors, url=URL + "viewer?mode=demo")
+    page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+    page.wait_for_timeout(600)
+    check(page.is_visible(".keys") and not page.is_visible(".transport"), f"{name}, opens: with the controls and the keys, and nobody pressed Drive it")
+    check(page.inner_text(".rc-cause") == "Tap the brake to hold the car", f"{name}, opens: it says what to do first", page.inner_text(".rc-cause"))
+    if shots:
+        page.screenshot(path=os.path.join(shots, "drive-opens.png"))
+    paddles = lambda: "is-off" not in page.get_attribute(".rc-plus", "class")  # noqa: E731
+    page.click(".rc-brake")
+    check(page.is_visible(".rc-hold.is-visible") and page.inner_text(".rc-cause") == "Choose a gear", f"{name}, opens: one tap on the brake leaves HOLD", page.inner_text(".rc-cause"))
+    page.evaluate("dispatchEvent(new Event('blur'))")  # the person looks at another window, as a phone does at a notification
+    page.wait_for_timeout(200)
+    check(page.is_visible(".rc-hold.is-visible"), f"{name}, opens: HOLD stays when the page loses the focus, as the auto hold of a real car")
+    off = not paddles()
+    page.keyboard.press("d")
+    page.wait_for_function("document.querySelector('.rc-letter').textContent === 'D'")
+    check(off and paddles(), f"{name}, opens: the paddles work only in D")
+    page.keyboard.down("ArrowUp")
+    page.keyboard.down("ArrowLeft")
+    until(page, f"{name}, opens: the arrows drive it, and HOLD lets go", "s.word === 'DRIVER' && s.plays && !document.querySelector('.rc-hold').classList.contains('is-visible')")
+    turned = float(page.get_attribute(".rc-rotor", "aria-valuenow"))
+    page.keyboard.up("ArrowLeft")
+    page.keyboard.up("ArrowUp")
+    page.keyboard.press(" ")
+    until(page, f"{name}, opens: space stops it", "!s.plays", 1500)
+    check(turned < -5 and page.evaluate("scrollY") == 0, f"{name}, opens: the left arrow turned the wheel, and no key moved the page", turned)
+    try:  # they go 6 s after the controls open, however fast the steps above went
+        page.wait_for_selector(".keys", state="hidden", timeout=8000)
+        gone = True
+    except Exception:
+        gone = False
+    check(gone, f"{name}, opens: the keys are gone after a few seconds")
+    page.click("#leave")
+    check(page.is_visible(".transport") and page.is_visible("#cases"), f"{name}, opens: and the replay is one press away")
+    check(not errors, f"{name}, opens: no errors", errors)
+    page.context.close()
+
+
 def nobody(browser, name):
     errors = []
     page = open_page(browser, (1440, 900), errors)
@@ -196,6 +251,8 @@ def nobody(browser, name):
     page.click("[data-id=laser]")
     page.wait_for_timeout(900)
     page.click(".rc-give", force=True)  # it looks off: that press gives nothing back
+    page.wait_for_timeout(1000)
+    hold(page)
     page.wait_for_selector(".rc-give:not(.is-off)")
     check(page.inner_text("#word") == "DRIVER", f"{name}, nobody: the first press only answers")
     page.wait_for_timeout(1100)
@@ -215,6 +272,7 @@ def breaks(browser):
         sit(page)
         hand = Keys(page)
         hand.gear("d")
+        hold(page)
         page.wait_for_selector(".rc-give:not(.is-off)")
         page.click(".rc-give")
         page.wait_for_function("() => document.querySelector('#word').textContent === 'AUTO'")
@@ -286,6 +344,7 @@ def fits(browser, name, shots):
         page.wait_for_timeout(400)
         bad = page.evaluate(FITS)
         Keys(page).gear("d")
+        hold(page)
         page.wait_for_selector(".rc-give:not(.is-off)")
         page.click(".rc-give")
         page.wait_for_function("() => document.querySelector('#word').textContent === 'AUTO'")
@@ -363,6 +422,7 @@ def main():
             sys.exit(f"check_drive: port {PORT} is taken, so nothing here would count")
         with sync_playwright() as p:
             chromium = p.chromium.launch()
+            opens(chromium, "chromium", shots)
             thirty_seconds(chromium, "keys", shots)
             thirty_seconds(chromium, "mouse", None, Mouse)
             thirty_seconds(chromium, "phone upright", shots, Mouse, (375, 812))

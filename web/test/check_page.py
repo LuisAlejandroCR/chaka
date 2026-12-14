@@ -23,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("CHAKA_PORT", 8021))
 SERVER, URL = os.path.join(HERE, "..", "live_server.py"), f"http://127.0.0.1:{PORT}/"
 VIEWER, LIVE = URL + "viewer?mode=demo", URL + "viewer?mode=live"
+STORY = VIEWER + "#story"  # the Demo opens with the controls (check_drive.py); this is the replay, as it was when it opened
 RUN, REAL = (json.load(open(os.path.join(HERE, "..", "site", "data", name), encoding="utf-8")) for name in ("run.json", "real-run.json"))
 STEPS = [s for c in RUN["cases"] for s in c["steps"]]
 TOTAL = len(STEPS)
@@ -93,13 +94,13 @@ def serve(*more, port=PORT):
     return p
 
 
-def open_page(browser, size, errors, url=VIEWER, **context):
+def open_page(browser, size, errors, url=STORY, **context):
     page = browser.new_context(viewport=dict(zip(("width", "height"), size)), **context).new_page()
     page.on("console", lambda m: errors.append(m.text) if m.type in ("error", "warning") else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("request", lambda r: None if r.url.startswith((URL, "blob:")) else errors.append("outside request " + r.url))
     page.goto(url)
-    page.wait_for_selector({VIEWER: "#cases button", LIVE: "#show:not([hidden])"}.get(url, "body"), state="attached")
+    page.wait_for_selector({STORY: "#cases button", LIVE: "#show:not([hidden])"}.get(url, "body"), state="attached")
     return page
 
 
@@ -598,14 +599,14 @@ def behavior(browser):
     page = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce").new_page()
     page.route("**/data/run.json", lambda r: r.fulfill(json={**RUN, "cases": [{**RUN["cases"][0], "steps": [
         {**RUN["cases"][0]["steps"][0], "decision": "DRIVER", "reason": "low confidence", "laser": None}]}]}))
-    page.goto(VIEWER)
+    page.goto(STORY)
     page.wait_for_selector("#cases button")
     check((word(), page.inner_text("#cause"), page.inner_text("#laser .value")) == ("DRIVER", "The pilot is not sure", "no reading"),
           "another line in the record, another card")
     page.context.close()
 
     page = browser.new_context(java_script_enabled=False).new_page()
-    page.goto(VIEWER)
+    page.goto(STORY)
     check(page.is_visible(".nojs") and not page.is_visible(".transport") and page.inner_text("#source") == "Simulated replay", "without JavaScript: the first step, and where the rule is")
     page.click(".nojs a")
     check(page.url == URL + "#rules" and page.is_visible("#rules"), "without JavaScript the rule can be read")
@@ -639,6 +640,7 @@ def cards(browser):
         page.context.close()
 
     parts = {"CAN bus": "can", "Bridge": "wifi", "QNX guard": "qnx"}
+    # ?step= is the replay too, and it has to go before the hash: after #story it would be read as part of it, and the step lost
     for size, where, run in (((1440, 900), VIEWER, RUN), ((375, 812), VIEWER, RUN), ((1440, 900), LIVE.replace("127.0.0.1", "chaka.test"), REAL)):
         page = browser.new_context(viewport=dict(zip(("width", "height"), size))).new_page()
         page.goto(where + "&step=1")
@@ -892,10 +894,10 @@ def address(browser):
     page.wait_for_selector("#cases button")
     check(count() == "Sensors disagree, step 3 of 4", "and opens it again", count())
     page.click("#demo-link")
-    page.wait_for_selector("#cases button")
-    check(page.url == VIEWER and "step 1 of 3" in count(), "the Demo link starts it again", page.url)
+    page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+    check(page.url == VIEWER and "step 1 of 3" in count(), "the Demo link starts it again, with the controls", page.url)
     page.goto(URL + "viewer")
-    page.wait_for_selector("#cases button")
+    page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
     check(page.get_attribute("#demo-link", "aria-current") == "page", "without a mode it is the demo")
     page.context.close()
 

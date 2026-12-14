@@ -18,6 +18,14 @@ export const BREAKS = {
 const FAR = 900, SURE = 90;
 const AUTOPILOT_PCT = 40;  // kSpeedStartPct of motor_rule.h
 
+/** What a press of the button of the car is, for the record: "give back", "take", or "" when it changes nothing. While the car is
+ *  being given, givesBack is true too: a press then calls the giving off, and that is a take. */
+export function pressOf({ givesBack, giving }, decision) {
+  if (giving) return "take";
+  if (givesBack) return "give back";
+  return decision === "AUTO" || decision === "TAKEOVER" ? "take" : "";
+}
+
 /** @param bytes of assets/car.wasm. */
 export async function createCar(bytes, breaks = BREAKS) {
   const { exports: c } = (await WebAssembly.instantiate(bytes)).instance;
@@ -46,11 +54,12 @@ export async function createCar(bytes, breaks = BREAKS) {
 
   /** What QNX says, what the phone would show, and the wheels: speed 1 is the pace of the autopilot, and below zero is reverse. */
   function view() {
-    const [left, raised, phoneLeft, phoneRaised, fresh, gear, moving, givesBack, k, blocked, a, b, byHand] = new Int32Array(c.memory.buffer, c.view(), 13);
+    const [left, raised, phoneLeft, phoneRaised, fresh, gear, moving, givesBack, k, blocked, a, b, byHand, giving, near] = new Int32Array(c.memory.buffer, c.view(), 15);
     cuts = k;
     return {
       qnx: { decision: word(0), reason: word(1), still: word(2), left, raised: raised === 1 },
-      phone: { state: word(3), why: word(4), stillWrong: word(5), secondsLeft: phoneLeft, raised: phoneRaised === 1, gear: GEARS[gear], moving: moving === 1, givesBack: givesBack === 1 },
+      phone: { state: word(3), why: word(4), stillWrong: word(5), secondsLeft: phoneLeft, raised: phoneRaised === 1, gear: GEARS[gear], moving: moving === 1, givesBack: givesBack === 1,
+        giving: giving === 1, near: near === 1 },
       fresh: fresh === 1, blocked: blocked === 1, byHand: byHand === 1, speed: (Math.abs(a) > Math.abs(b) ? a : b) / AUTOPILOT_PCT,
     };
   }
@@ -71,7 +80,7 @@ export async function createCar(bytes, breaks = BREAKS) {
     view, line, world,
     run: (ms) => c.run(ms),
     /** One message of the phone: what remote.hands says. */
-    hands: ({ throttle, steering, brake, touched, level }) => c.hands(throttle, steering, +brake, +touched, level, cuts),
+    hands: ({ throttle, steering, brake, touched, foot, level }) => c.hands(throttle, steering, +brake, foot ? 2 : +touched, level, cuts),
     gear: (letter) => c.gear(GEARS.indexOf(letter)) === 1,
     button: () => c.button(),
     goodbye: () => c.goodbye(),

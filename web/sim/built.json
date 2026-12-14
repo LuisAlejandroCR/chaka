@@ -1,25 +1,25 @@
 {
   "about": "built.json: what web/sim/build.py compiled, and what came out. Written by it.",
   "sources": {
-    "firmware/lib/chaka_core/car_inputs.cpp": "472fd259e71fcfd5da59bfdf4100e7c8c199484643f2f6deadeb661d51866b76",
-    "firmware/lib/chaka_core/car_inputs.h": "3e576818627b6adce299c6150cf32500719a7b236420082177755fb32b2aea9a",
+    "firmware/lib/chaka_core/car_inputs.cpp": "df7436292f9e6d9d62e8a5c7e4dc829cf10c2492ca840e731fc66ca397e52372",
+    "firmware/lib/chaka_core/car_inputs.h": "df08f88c89f63b79027960db26b7e2377f9cfe6475291d3cc19fafded44fb5c2",
     "firmware/lib/chaka_core/chaka_wire.h": "fc15c00cb6a2d53699a8f3f11247ad8c4851168a3b5dab1064a6528c81eecd44",
     "firmware/lib/chaka_core/demo_frames.h": "aabfd13a8ad6404a363ea36d8e67063bb330ee436e99eb7f562004cf03bfe093",
-    "firmware/lib/chaka_core/manual_drive.cpp": "29fc2c238684b834500f1045606c62353ca41ebae3c9f1fd23f6e696ad73edfb",
-    "firmware/lib/chaka_core/manual_drive.h": "ad021b2f198025e3770adbce75759d6168a4e562e2349e5cf2da061d006cb2b4",
+    "firmware/lib/chaka_core/manual_drive.cpp": "984c0ffc79f5457b77ab9cebe45e2e92e3fd326a0d2bb8b064f4f52118d86792",
+    "firmware/lib/chaka_core/manual_drive.h": "74834f3731986ef8b7cd544ec8cf2fe019727c46ea8d7720a99c5aaf2a0231e1",
     "firmware/lib/chaka_core/motor_rule.cpp": "91c33d5f9cd2a0db3de9c3ed18b36699fd58ae1f7879dee4e68c3e77bb455bec",
     "firmware/lib/chaka_core/motor_rule.h": "a5717d90a380bf704299a66486c8ff3072ceca48dc4496f522fb9f6ee59f77c9",
-    "firmware/lib/chaka_core/remote_link.cpp": "b052339d8f2729d0923a29cf32ec80fa11a960889ab9deb524f137de39704456",
-    "firmware/lib/chaka_core/remote_link.h": "ed6480774cbe9e9f17682b4548a369760b12a0aa608f73c4a78dca1984417ef7",
+    "firmware/lib/chaka_core/remote_link.cpp": "deff21754cdb4ddc096716e612ecbf0442d03e2a788aa56350947fedc40a65c1",
+    "firmware/lib/chaka_core/remote_link.h": "e5487429d16d62ba7e6c00f28e59d9166269539b65f25dff8f877687b1e4cc92",
     "firmware/lib/chaka_core/takeover_frames.cpp": "10eaf9b554c329181c2894348f1925e6b7150aa9e4172f4f9b3fa333abdb0307",
-    "firmware/lib/chaka_core/takeover_frames.h": "a5d31f407b854eb5de9905a9d5ee9dc0010f8b79a4242893556c59bda68f9c1a",
+    "firmware/lib/chaka_core/takeover_frames.h": "3992dd1de128a2ea61d424d036141deb74fec1ed64b0785350910668bfaa0cc4",
     "qnx/bridge/can_text.h": "ca5093985ec75cfdf48c255dd70ac959de9672cbcf97bfa7b1eb16c1f63d112a",
     "qnx/takeover_guard/takeover_frames.c": "573fa43f2eff06744ff8ce8ec52091d652f3a7c1cc4d858575153c4a85789db8",
     "qnx/takeover_guard/takeover_frames.h": "130c487e7bce7cbdc40a5e4c98534a0398a6db47f10a57bb8e6ccd81b99198bf",
     "qnx/takeover_guard/takeover_limits.h": "fb98a5969495285fc544db5ffdb306378ed319ec675d0b16c2c2cb4f671ff21e",
-    "qnx/takeover_guard/takeover_policy.c": "812cf592a3de8a5117e17012dc0175a3e6f0be37595e48b2730c51523c2b243e",
-    "qnx/takeover_guard/takeover_policy.h": "b93727182033d20e402e6ac33043c51188a5ff704c79d9a4113fb4389cba67f8",
-    "web/sim/car.cpp": "ae3aaaee3886bab8fe3465c038fb908dc07feb09d3010438b6386d619b324b07"
+    "qnx/takeover_guard/takeover_policy.c": "fc971d8b452dfe79236178092bbee4898592910f14ff9a9636ceb9e16dc113ac",
+    "qnx/takeover_guard/takeover_policy.h": "0f589edd0d56fe1d8e4c25b9807677d8c75d4fc74f9412db4f5c0385ac591c45",
+    "web/sim/car.cpp": "4d0c1a49996baac78606e4a0a9ec4a3de1c81697567e0852195fcff65d7d5091"
   },
-  "wasm": "573eaaf9de48970c66cacbf14febcebe549c6b098e0834c232a54e07cf49b244"
+  "wasm": "7cd180d8d6e360e93b99b4fa4484808c93d6070e23d71c38661654ae22d689b8"
 }

@@ -39,6 +39,7 @@ struct Car {
   chaka::ManualDrive manual;
   chaka::DriverRequests requests;
   chaka::Turning turning;
+  bool given = false;  // the person gave it, and QNX has not said AUTO yet
 };
 
 World world;
@@ -106,6 +107,7 @@ void send_car() {
   if (car.rule.tells_obstacle(s.counter)) s.flags |= chaka::kObstacleCut;
   s.driver = car.requests.now(qnx_says_driver(), car.rule.decisions_lost(), now);
   if (car.requests.by_itself()) s.flags |= chaka::kAsksByItself;
+  if (car.manual.blocked()) s.flags |= chaka::kBlockedByHand;
   guard_hears(chaka::pack(s));
 }
 
@@ -115,16 +117,40 @@ void send_pilot() {
   if (world.confidence >= 0) guard_hears(chaka::pack(car.pilot));
 }
 
+bool wheels_wait() { return car.rule.state() == chaka::MotorState::WaitsForDriver && car.decision.decision == chaka::Takeover::Auto; }
+bool qnx_can_obey() { return wheels_wait() || chaka::button_gives_back(car.decision); }
+
+// The button here is always the one of the phone: row 8 of manual_drive.h.
 void press_driver_button() {
-  const bool wheels_wait =
-      car.rule.state() == chaka::MotorState::WaitsForDriver && car.decision.decision == chaka::Takeover::Auto;
-  const bool qnx_can_obey = wheels_wait || chaka::button_gives_back(car.decision);
-  car.rule.driver(car.requests.press((qnx_says_driver() && !car.manual.moving()) || wheels_wait, qnx_can_obey, now));
+  if (car.manual.giving()) return car.manual.stop_giving(now);
+  const bool gives = (qnx_says_driver() || wheels_wait()) && car.manual.still();
+  if (gives && car.decision.reason != chaka::TakeoverReason::NobodyTook) {
+    const bool braked = car.manual.braked(now), in_steps = car.manual.gear() != chaka::Gear::D || car.manual.hand();
+    const bool starts = braked && in_steps && qnx_can_obey() && car.manual.start_giving(car.rule, now);
+    if (starts || !braked || in_steps || car.rule.sees_obstacle()) return;
+  }
+  const chaka::DriverRequest asked = car.requests.press(gives, qnx_can_obey(), now);
+  car.rule.driver(asked);
+  // As given_braked of main.cpp: a press that answers "nobody took over" gives nothing, and QNX must be able to obey it.
+  car.given = asked == chaka::DriverRequest::GiveBack && car.decision.reason != chaka::TakeoverReason::NobodyTook && qnx_can_obey();
   send_car();
 }
 
-void hand_takes_the_car() {
+void follow_the_phone() {
+  if (car.manual.giving() && !car.manual.goes_on_giving(car.rule, decision_fresh() && qnx_can_obey(), now)) {
+  } else if (car.manual.shown(now)) {
+    car.manual.stop_giving(now);
+    press_driver_button();
+  }
+  if (decision_fresh() && car.decision.decision == chaka::Takeover::Auto) car.given = false;  // a STOP on the way is not AUTO (main.cpp)
+  if (car.given && !car.manual.braked(now)) {
+    car.given = false;
+    car.rule.driver(chaka::DriverRequest::Take);
+    car.requests.withdraw(now);
+    send_car();
+  }
   if (!car.manual.takes_the_car(car.rule, car.decision, now)) return;
+  car.given = false;
   car.rule.driver(chaka::DriverRequest::Take);
   if (car.requests.take(now)) send_car();
 }
@@ -136,7 +162,7 @@ void one_ms() {
     if (now % kDecisionMs == 0) send_decision();
   }
   if (now % kWatchMs == 0 && car.rule.sees(world.laser, world.ultrasonic)) send_car();
-  hand_takes_the_car();
+  follow_the_phone();
   car.turning = car.manual.update(car.rule, now);
   if (now % kFrameMs == 0) send_car(), send_pilot();
 }
@@ -160,11 +186,13 @@ EXPORT(run) void run(int ms) {
   for (int i = 0; i < ms; ++i) one_ms();
 }
 
-// One message of the phone (remote_link.h). cuts: the count of obstacles that it has seen, of the last view.
+// One message of the phone (remote_link.h). touched is 2 when the only finger is the one on the brake, as remote_link.cpp reads it.
+// cuts: the count of obstacles that it has seen, of the last view.
 EXPORT(hands) void hands(int throttle, int steering, int brake, int touched, int level, int cuts) {
+  if (touched == 2 && (brake == 0 || throttle != 0)) return;  // remote_link.cpp drops it whole
   chaka::Controls c;
   c.throttle = static_cast<uint8_t>(throttle), c.steering = static_cast<int8_t>(steering);
-  c.brake = brake != 0, c.touched = touched != 0;
+  c.brake = brake != 0, c.touched = touched != 0, c.foot = touched == 2;
   c.level = static_cast<uint8_t>(level), c.cuts_seen = static_cast<uint8_t>(cuts);
   car.manual.controls(c, now);
 }
@@ -186,13 +214,14 @@ EXPORT(links) void links(int can, int wifi, int qnx) {
 }
 
 // Numbers, in this order: seconds left and raised, of the guard; the same two on the phone, fresh, gear, moving, gives back,
-// cuts, blocked; then the two sides of the wheels, in % of the PWM, and whether a person turns them.
+// cuts, blocked; then the two sides of the wheels, in % of the PWM, and whether a person turns them; giving, and something near.
 EXPORT(view) const int* view() {
-  static int out[13];
-  const chaka::CarView v = chaka::car_view(car.decision, decision_fresh(), car.rule.heard_qnx(), car.manual);
+  static int out[15];
+  const chaka::CarView v = chaka::car_view(car.decision, decision_fresh(), car.rule.heard_qnx(), car.manual, now);
   const takeover_verdict_t& q = guard.verdict;
-  const int all[13] = {q.seconds_left, q.raised, v.seconds_left, v.raised, decision_fresh(), static_cast<int>(v.gear), v.moving,
-                       v.gives_back, v.cuts, car.manual.blocked(), car.turning.left, car.turning.right, car.manual.by_hand()};
+  const int all[15] = {q.seconds_left, q.raised, v.seconds_left, v.raised, decision_fresh(), static_cast<int>(v.gear), v.moving,
+                       v.gives_back, v.cuts, car.manual.blocked(), car.turning.left, car.turning.right, car.manual.by_hand(),
+                       v.giving, v.near};
   memcpy(out, all, sizeof out);
   return out;
 }
@@ -200,7 +229,7 @@ EXPORT(view) const int* view() {
 // The words of both sides: 0 the decision of the guard, 1 its reason, 2 the fault that is still there (or none); 3 the state on the
 // phone, 4 its cause, 5 the fault it still names.
 EXPORT(words) const char* words(int which) {
-  const chaka::CarView v = chaka::car_view(car.decision, decision_fresh(), car.rule.heard_qnx(), car.manual);
+  const chaka::CarView v = chaka::car_view(car.decision, decision_fresh(), car.rule.heard_qnx(), car.manual, now);
   switch (which) {
     case 0: return takeover_decision_name(guard.verdict.decision);
     case 1: return takeover_reason_name(guard.verdict.reason);
