@@ -54,6 +54,7 @@ class SerialLink:
         self.s.port, self.s.baudrate, self.s.timeout = port, 115200, 0.2
         self.s.dtr = self.s.rts = False  # before open(): otherwise opening the port could reset the board
         self.s.open()
+        self.one = threading.Lock()  # the cases and the typed phone write from two threads: at once, Windows says "Write timeout"
 
     def power(self, on):
         self.s.rts = not on
@@ -63,7 +64,8 @@ class SerialLink:
         return self.s.read(self.s.in_waiting or 1)
 
     def write(self, data):
-        self.s.write(data)
+        with self.one:
+            self.s.write(data)
 
     def close(self):
         self.power(True)
@@ -375,11 +377,77 @@ class Rehearsal:
         self.phone.say("g " + letter)
         self.result(self.wait(lambda: any(w == "gear" and s == f"{where} stays" for _, w, s in self.changes(mark)), 2), name, what)
 
-    def give_back_by_phone(self, name):
-        self.phone.hand()
+    def paddles(self):
+        """Row 9: in R the paddles do nothing, and each D starts at speed 1. The typed phone says 3 all the time."""
+        phone = self.phone
+        self.gear("row 9", "R")
+        for level in (2, 3):
+            phone.hand(throttle=100, level=level)
+            time.sleep(0.3)
+            self.turns("row 9", f"in R the phone says speed {level}, and the car goes at 1", lambda l, r: l == r == -40)
+        phone.hand(brake=1, level=3)
+        time.sleep(0.6)
+        phone.say("g D")
+        time.sleep(0.2)
+        phone.hand(throttle=100, level=3)
+        time.sleep(0.3)
+        self.turns("row 9", "in D it starts at 1, also while the phone still says 3", lambda l, r: l == r == 40)
+        phone.hand(throttle=100)
+        time.sleep(0.3)
+        phone.hand(throttle=100, level=3)
+        self.turns("row 9", "and once it says 1, the paddles count", lambda l, r: l == r == 80)
+        phone.hand()
+
+    def hold(self):
+        """HOLD, as the page makes it: the brake touched on a car that stands still, and no finger left on it."""
+        time.sleep(0.4)  # HOLD_MS of the page: a brake on a car that has just stopped holds nothing
+        self.phone.hand(brake=1)
+        time.sleep(0.2)  # a few messages with it, before anything is pressed
+
+    def give_back_by_phone(self, name, finger=False):
+        """Row 8 as a person does it: with the brake on, by HOLD or by a finger that leaves after the press, until QNX says
+        AUTO. Then the page lets HOLD go by itself."""
+        phone = self.phone
+        phone.hand()
         self.waits(name)
-        self.phone.say("b")
+        self.hold()
+        if finger:
+            phone.hand(brake=1, touched=2)  # 2: the only finger is the one on the brake, and that one is waited for
+            time.sleep(0.2)
+        mark = len(self.car.lines)
+        phone.say("b")
+        if finger:
+            time.sleep(0.3)
+            phone.hand(brake=1)  # the finger leaves and HOLD stays: kShowDriveMs later QNX is asked
+        self.when(mark, "qnx", "AUTO", 10)
+        phone.hand()  # the page lets HOLD go when it hears AUTO
         self.clear(name)
+
+    def brake_first(self):
+        """T18: with a phone at the controls, either button gives the car only with the brake on, until QNX says AUTO."""
+        phone = self.phone
+        phone.hand()
+        self.waits("T18")
+        time.sleep(0.4)  # the car stands still for kStandStillMs: before that, a press takes it instead
+        mark = len(self.car.lines)
+        phone.say("b")
+        self.result(bool(self.wait(lambda: self.car.last(r"^driver: refused, the brake first", mark), 2)), "T18",
+                    "the button of the phone without the brake: refused, the brake first")
+        self.stays("T18", "and the car stays with the person")
+        mark = len(self.car.lines)
+        self.type("driver")
+        self.result(bool(self.wait(lambda: self.car.last(r"^driver: refused, the brake first", mark), 2)), "T18",
+                    "the button of the car, with a phone at the controls and no brake: the same")
+        self.stays("T18", "and the car stays with the person, too")
+        phone.hand(brake=1)
+        time.sleep(0.2)
+        mark = len(self.car.lines)
+        phone.say("b")
+        time.sleep(0.1)
+        phone.hand()  # the brake let go before QNX could say AUTO
+        self.result(bool(self.wait(lambda: self.car.last(r"^driver: the brake was let go before QNX said AUTO", mark), 3)), "T18",
+                    "HOLD let go before AUTO: the car is taken back")
+        self.stays("T18", "and it does not set off")
 
     def by_hand(self):
         """The rows of the table in firmware/lib/chaka_core/manual_drive.h."""
@@ -391,14 +459,21 @@ class Rehearsal:
         self.result(not self.changes(mark) or all(w == "phone" for _, w, _ in self.changes(mark)), "row 5",
                     "a phone that nobody touches takes nothing from the autopilot")
         mark = len(self.car.lines)
-        phone.hand(brake=1)
+        phone.hand(brake=1, touched=2)  # the page says so for every finger, 2 when it is alone on the brake; a brake alone is HOLD, and takes nothing
         self.expect("row 5: brake", "DRIVER", "driver took over", NOT_AUTO)
         self.stop_is("row 4", False, mark, "the brake, in AUTO")
         self.give_back_by_phone("row 8")
         phone.hand(throttle=50)
         self.expect("row 5: throttle", "DRIVER", "driver took over", BY_HAND)
         self.turns("row 5: throttle", "it goes on, with the power of the pedal", lambda l, r: l == r == 20)
+        self.brake_first()
         self.give_back_by_phone("row 8")
+        held = len(self.car.lines)
+        phone.hand(brake=1)
+        time.sleep(2)
+        self.result(not self.changes(held), "row 5", "a brake that stays pressed with no finger on it takes nothing: still AUTO")
+        phone.hand()
+        self.turns("row 5", "and without it the autopilot goes on", lambda l, r: l > 0 and r > 0)
         mark = len(self.car.lines)
         phone.hand(touched=1)
         self.expect("row 5: wheel", "DRIVER", "driver took over", NOT_AUTO)
@@ -409,12 +484,14 @@ class Rehearsal:
         self.expect("row 5: warning", "DRIVER", "driver took over, still sensor missing", NOT_AUTO)
         phone.hand()
         time.sleep(SLOW_S)
+        self.hold()  # so that it is the fault that says no, and not the brake
         phone.say("b")
         time.sleep(1.5)
         self.expect("row 8", "DRIVER", "driver took over, still sensor missing", NOT_AUTO)
         self.type("laser 900")
         self.waits("row 8")
-        self.stays("row 8", "the button of the phone during a fault is not kept for later")
+        self.stays("row 8", "the button of the phone during a fault is not kept for later, even with HOLD on")
+        phone.hand()
 
         phone.vanish()
         self.reset_car("row 1")
@@ -446,6 +523,7 @@ class Rehearsal:
         mark, since = len(self.car.lines), time.monotonic()
         phone.hand(throttle=100, level=3, brake=1)
         self.after("row 4", "the brake, with the throttle still pressed", since, mark, 0, 0.4)
+        self.paddles()
         phone.hand(throttle=100, level=3)
         self.turns("row 7", "in speed 3", lambda l, r: l == r == 80)
         mark, since = len(self.car.lines), time.monotonic()
@@ -485,7 +563,29 @@ class Rehearsal:
         self.waits("row 6")
         phone.on = True
         time.sleep(0.5)
-        self.give_back_by_phone("row 8")
+        self.gear("row 8", "R")
+        self.waits("row 8")
+        mark = len(self.car.lines)
+        phone.say("b")
+        refused = self.wait(lambda: any("refused, the brake first" in line for line in self.car.lines[mark:]), 2)
+        time.sleep(0.8)
+        self.result(refused and not any(w == "gear" for _, w, _ in self.changes(mark)), "row 8",
+                    "without the brake the button of the phone gives nothing, and the lever stays in R")
+        self.hold()
+        phone.say("b")
+        time.sleep(0.25)
+        phone.hand(brake=1, touched=1)  # a finger on the wheel; HOLD stays
+        time.sleep(0.3)
+        phone.hand(brake=1)
+        self.stays("row 8", "from R, a finger while the lever waits in D: the car is not given")
+        phone.hand()
+        self.gear("row 8", "R")
+        self.waits("row 8")
+        given = len(self.car.lines)
+        self.give_back_by_phone("row 8", finger=True)
+        in_d, runs = self.when(given, "gear", "D"), self.when(given, "motors", RUNNING)
+        self.result(in_d is not None and runs is not None and runs - in_d >= 0.5, "row 8",
+                    f"from R: the lever in D first, and it sets off {(runs or 0) - (in_d or 0):.1f} s later")
         self.result(any(w == "gear" and s == "D" for _, w, s in self.changes(mark)), "row 8", "with AUTO the lever goes to D")
         phone.vanish()
         self.stays_auto("row 6", "with the autopilot driving, a phone that goes away changes nothing")
@@ -708,6 +808,7 @@ class Rehearsal:
         self.press("given back")
         self.type("source sim")
         self.expect("new source", "AUTO", "path clear", WAITS)
+        time.sleep(0.4)  # the wheels ran until the new source: a press before kStandStillMs takes the car instead
         self.press("given back")
 
         print("== one dies, the others live")

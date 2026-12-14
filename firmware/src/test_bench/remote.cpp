@@ -9,10 +9,19 @@
 #include <WiFi.h>
 #include <esp_http_server.h>
 #include <esp_random.h>
+#include <esp_rom_crc.h>
 #include <lwip/sockets.h>
 
 extern const uint8_t kPageStart[] asm("_binary__pio_remote_html_gz_start");
 extern const uint8_t kPageEnd[] asm("_binary__pio_remote_html_gz_end");
+#define PHOTO(name)                                                           \
+  extern const uint8_t name##_start[] asm("_binary__pio_" #name "_webp_start"); \
+  extern const uint8_t name##_end[] asm("_binary__pio_" #name "_webp_end")
+PHOTO(wheel);
+PHOTO(brake);
+PHOTO(accelerator);
+PHOTO(lever);
+#undef PHOTO
 
 namespace remote {
 namespace {
@@ -23,6 +32,17 @@ constexpr int kJoinedMax = 4;        // on the Wi-Fi: one that left without a wo
 constexpr int kPhonesMax = 2;        // with a socket: the one that drives and one that watches
 constexpr suseconds_t kTurnUs = 30000;  // what a phone that stops halfway can make the others wait, at each read
 constexpr int kCore = 0;
+
+// A photo of the control. The phone keeps it, and asks if it changed each time it loads the page: a new firmware may have others.
+struct Photo {
+  const char* path;
+  const uint8_t* start;
+  const uint8_t* end;
+};
+const Photo kPhotos[] = {{"/assets/remote/wheel.webp", wheel_start, wheel_end},
+                         {"/assets/remote/brake.webp", brake_start, brake_end},
+                         {"/assets/remote/accelerator.webp", accelerator_start, accelerator_end},
+                         {"/assets/remote/lever.webp", lever_start, lever_end}};
 
 struct View {
   int driver;
@@ -58,6 +78,22 @@ esp_err_t on_page(httpd_req_t* req) {
   httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");  // after loading a new firmware the old page must not stay
   return httpd_resp_send(req, reinterpret_cast<const char*>(kPageStart), kPageEnd - kPageStart);
+}
+
+esp_err_t on_photo(httpd_req_t* req) {
+  const Photo& photo = *static_cast<const Photo*>(req->user_ctx);
+  const size_t size = photo.end - photo.start;
+  if (size == 0) return httpd_resp_send_404(req);
+  char tag[16], known[32];
+  snprintf(tag, sizeof(tag), "\"%08lx\"", static_cast<unsigned long>(esp_rom_crc32_le(0, photo.start, size)));
+  httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+  httpd_resp_set_hdr(req, "ETag", tag);
+  if (httpd_req_get_hdr_value_str(req, "If-None-Match", known, sizeof(known)) == ESP_OK && strstr(known, tag)) {
+    httpd_resp_set_status(req, "304 Not Modified");
+    return httpd_resp_send(req, nullptr, 0);
+  }
+  httpd_resp_set_type(req, "image/webp");
+  return httpd_resp_send(req, reinterpret_cast<const char*>(photo.start), size);
 }
 
 // Any page in that phone can try to open a socket here, and its browser says which one it is.
@@ -178,6 +214,12 @@ bool start_servers() {
   page.method = HTTP_GET;
   page.handler = on_page;
   if (httpd_register_uri_handler(page_server, &page) != ESP_OK) return false;
+  for (const Photo& photo : kPhotos) {
+    page.uri = photo.path;
+    page.handler = on_photo;
+    page.user_ctx = const_cast<Photo*>(&photo);
+    if (httpd_register_uri_handler(page_server, &page) != ESP_OK) return false;
+  }
 
   httpd_config_t sockets = server_config(81, 32769);
   sockets.max_open_sockets = kPhonesMax;
