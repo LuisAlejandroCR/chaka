@@ -19,6 +19,14 @@ const FAR = 900, SURE = 90;
 const AUTOPILOT_PCT = 40;  // kSpeedStartPct of motor_rule.h
 
 /** @param bytes of assets/car.wasm. */
+/** What a press of the button of the car is, for the record: "give back", "take", or "" when it changes nothing. While the car is
+ *  being given, givesBack is true too: a press then calls the giving off, and that is a take. */
+export function pressOf({ givesBack, giving }, decision) {
+  if (giving) return "take";
+  if (givesBack) return "give back";
+  return decision === "AUTO" || decision === "TAKEOVER" ? "take" : "";
+}
+
 export async function createCar(bytes, breaks = BREAKS) {
   const { exports: c } = (await WebAssembly.instantiate(bytes)).instance;
   c._initialize();

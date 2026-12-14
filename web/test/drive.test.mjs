@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { BREAKS, createCar } from "../site/js/car.js";
+import { BREAKS, createCar, pressOf } from "../site/js/car.js";
 import { readState } from "../site/js/state.js";
 
 const at = (path) => new URL(`../../${path}`, import.meta.url);
@@ -118,6 +118,36 @@ test("from R the lever is seen in D first, a finger on the brake is waited for, 
   car.toggle("obstacle");
   assert.deepEqual([go(3000, HOLD).qnx.decision, car.view().phone.near, car.view().phone.givesBack], ["DRIVER", false, true], "and it does not set off when the obstacle goes");
   assert.equal(give().qnx.decision, "AUTO");
+});
+
+test("a STOP on the way to AUTO does not end the brake: let go there, the car is taken back, as the board does", async () => {
+  const { car, go } = await drive();
+  go(400, BRAKE);
+  assert.ok(car.gear("D"));
+  go(1000);
+  go(400, HOLD);
+  car.button();  // in D, no hand, HOLD: it is given
+  go(100, HOLD);
+  car.toggle("obstacle");  // QNX says STOP before AUTO
+  go(300, HOLD);
+  go(300, FREE);  // and the brake is let go there
+  car.toggle("obstacle");
+  for (let t = 0; t < 4000 && car.view().qnx.decision !== "AUTO"; t += 50) go(50, FREE);
+  assert.deepEqual([go(1000, FREE).speed, car.view().qnx.decision], [0, "DRIVER"], "it never sets off without the brake");
+});
+
+test("a press while the car is being given calls it off: the record says take, not give back", async () => {
+  const { car, go, toD } = await drive();
+  toD();
+  go(400, BRAKE);
+  assert.ok(car.gear("R"));
+  const before = go(400, HOLD).phone;
+  assert.equal(pressOf(before, car.line().decision), "give back");
+  car.button();
+  const during = go(100, HOLD).phone;
+  assert.deepEqual([during.giving, during.givesBack, pressOf(during, car.line().decision)], [true, true, "take"]);
+  car.button();
+  assert.equal(go(100, HOLD).phone.giving, false);
 });
 
 test("the Demo refuses what the board refuses", async () => {

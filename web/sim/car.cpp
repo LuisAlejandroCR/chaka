@@ -141,7 +141,7 @@ void follow_the_phone() {
     car.manual.stop_giving(now);
     press_driver_button();
   }
-  if (!qnx_says_driver()) car.given = false;
+  if (decision_fresh() && car.decision.decision == chaka::Takeover::Auto) car.given = false;  // a STOP on the way is not AUTO (main.cpp)
   if (car.given && !car.manual.braked(now)) {
     car.given = false;
     car.rule.driver(chaka::DriverRequest::Take);
@@ -188,9 +188,10 @@ EXPORT(run) void run(int ms) {
 // One message of the phone (remote_link.h). touched is 2 when the only finger is the one on the brake, as remote_link.cpp reads it.
 // cuts: the count of obstacles that it has seen, of the last view.
 EXPORT(hands) void hands(int throttle, int steering, int brake, int touched, int level, int cuts) {
+  if (touched == 2 && (brake == 0 || throttle != 0)) return;  // remote_link.cpp drops it whole
   chaka::Controls c;
   c.throttle = static_cast<uint8_t>(throttle), c.steering = static_cast<int8_t>(steering);
-  c.brake = brake != 0, c.touched = touched != 0, c.foot = touched == 2 && brake != 0 && throttle == 0;
+  c.brake = brake != 0, c.touched = touched != 0, c.foot = touched == 2;
   c.level = static_cast<uint8_t>(level), c.cuts_seen = static_cast<uint8_t>(cuts);
   car.manual.controls(c, now);
 }

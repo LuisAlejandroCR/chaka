@@ -1,7 +1,7 @@
 // drive.js: somebody drives the car of the Demo, with the control that its author has on a phone (remote.js). It moves the clock of
 // car.js, which has the rules, sends it what the hands do 20 times per second, as a phone does, and tells the page each state.
 // It decides nothing, and nothing leaves this page. viewer.js draws the card and the picture, and puts it on the screen.
-import { BREAKS, createCar } from "./car.js";
+import { BREAKS, createCar, pressOf } from "./car.js";
 import { addEvents, newRecording } from "./data.js";
 import { createRemote } from "./remote.js";
 
@@ -44,9 +44,9 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
     onGear: (letter) => { car.hands(remote.hands); car.gear(letter); draw(); },
     onButton: () => {
       car.hands(remote.hands);  // first what the hands do now: it is given only with the brake on
-      const line = car.line(), { givesBack: gives, giving } = car.view().phone;
+      const pressed = pressOf(car.view().phone, car.line().decision);
       car.button();
-      if (gives || giving || line.decision === "AUTO" || line.decision === "TAKEOVER") press = gives ? "give back" : "take";
+      if (pressed) press = pressed;
       draw();
     },
   });
