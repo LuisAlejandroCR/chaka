@@ -227,7 +227,10 @@ main { container: main / inline-size; margin-right: var(--side); }
 .files { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--edge); }
 .files button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; color: var(--bright); white-space: nowrap; }
 .files button:disabled { opacity: .4; cursor: default; }
-@media (max-width: 360px) { .verdict { margin-top: 4px; } .verdict:not([hidden]) + .readings { display: none; } }  /* the word first, and room for the steps */
+@media (max-width: 360px) {  /* the word first, and room for the steps, also when the cause takes two lines */
+  .verdict { margin-top: 4px; } .verdict:not([hidden]) + .readings { display: none; }
+  .drawer { height: clamp(354px, 58svh, 520px); } .recording main { padding-bottom: clamp(354px, 58svh, 520px); }
+}
 @media (min-width: 760px) {
   .recording { --side: 360px; }
   .drawer { inset: var(--bar) 0 0 auto; width: 360px; height: auto; border: 0; border-left: 1px solid var(--edge); border-radius: 0; }

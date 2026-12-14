@@ -28,6 +28,8 @@ test("without a fresh answer it says so, whatever the line says", () => {
   const said = (line) => [readState(line).word, readState(line).tone, readState(line).cause];
   assert.deepEqual(said({ ...ok, lost: ["wifi"] }), [NO_ANSWER.word, NO_ANSWER.tone, "No Wi-Fi"]);
   assert.deepEqual(said({ ...ok, lost: ["qnx"] }), [NO_ANSWER.word, NO_ANSWER.tone, "QNX lost"]);
+  assert.deepEqual(said({ decision: null, lost: ["qnx"], gone: true }), [NO_ANSWER.word, NO_ANSWER.tone, "The page lost its source"], "nothing reaches the page: it does not know that QNX stopped");
+  assert.equal(readState({ decision: null, lost: ["qnx"], gone: true, waiting: true }).cause, "Waiting for QNX", "and before the first answer it waits");
   assert.deepEqual(said({ ...ok, decision: "PROCEED" }), [NO_ANSWER.word, NO_ANSWER.tone, "The guard is not answering"]);
   assert.deepEqual(said({}), [NO_ANSWER.word, NO_ANSWER.tone, "The guard is not answering"]);
 });

@@ -290,7 +290,7 @@ async function watch(ask, silent = "The page gets no answer from the server on t
   panel = createPanel($("drawer"), $("record"));
   panel.record(toRun(recording));
   for (;;) {
-    let step = { decision: null, lost: ["qnx"] };
+    let step = { decision: null, lost: ["qnx"], gone: true };  // nothing reached the page: state.js says so, and not that QNX stopped
     let note = silent, label = "Live: no connection", state = "gone";
     if (said === "live") said = "";  // no answer is never red; a made-up source keeps its name
     try {

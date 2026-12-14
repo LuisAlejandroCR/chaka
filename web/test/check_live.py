@@ -245,7 +245,7 @@ def on(browser, name, shot):
         out = stop(p)
     check(KEY not in out, f"{name}: the key is not printed")
     for v in readers:
-        expect(v.page.locator("#cause")).to_have_text("QNX lost", timeout=8000)
+        expect(v.page.locator("#cause")).to_have_text("The page lost its source", timeout=8000)
         check((v.page.inner_text("#word"), v.page.text_content("#count")) == ("UNSURE", "Live: no connection"), f"{name} L3: it stops, and the page says UNSURE and why", v.page.inner_text("#word"))
         v.page.wait_for_selector("#offer:not([hidden])", timeout=6000)
         check(v.page.evaluate(FITS) == [], f"{name} L3: then it offers the recorded run, and it fits", v.page.evaluate(FITS))
@@ -282,6 +282,8 @@ def real(browser, name, shot):
             if size == SIZES[0]:  # QNX stops, and the sender does not
                 now["said"] = {**now["said"], "state": "off", "step": {**STEP, "decision": None, "reason": None, "laser": None, "sound": None, "confidence": None, "lost": ["qnx"]}}
                 expect(page.locator("#word")).to_have_text("UNSURE", timeout=3000)
+                got = (page.inner_text("#cause"), page.evaluate(BOX)["fresh"])
+                check(got == ("QNX lost", False), f"{name} L3: the desk says that QNX stopped: the page says so, and LIVE is grey", got)
                 page.wait_for_selector("#offer:not([hidden])", timeout=6000)
                 now["said"] = {**REAL, "last": 3}
                 expect(page.locator("#word")).to_have_text("AUTO", timeout=3000)

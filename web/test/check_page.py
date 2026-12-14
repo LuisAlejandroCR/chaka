@@ -990,7 +990,7 @@ def live(browser):
             check(page.inner_text("#word") == before and "sends nothing" in page.inner_text("#hint"), "live: the button does nothing")
             p.kill()
             page.wait_for_timeout(2500)
-            gone = ("UNSURE", "QNX lost") if want[0] == "STOP" else ("DRIVER", "Waiting for QNX")  # lost, or never there
+            gone = ("UNSURE", "The page lost its source") if want[0] == "STOP" else ("DRIVER", "Waiting for QNX")  # lost, or never there
             check((page.inner_text("#word"), page.inner_text("#cause")) == gone and page.inner_text("#source") == "Live: no connection", "live: without the server it says so")
             page.context.close()
         finally:
