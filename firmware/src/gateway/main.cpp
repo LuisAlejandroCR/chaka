@@ -3,7 +3,8 @@
 //   UDP -> CAN: QNX sends CAN_TX messages (the decisions of its guard, or any frame); they go on the bus.
 // QNX is the client and sends HELLO every 500 ms: replies travel back through the QEMU and WSL2 NATs on the
 // path QNX opened, so nothing has to be forwarded into the guest. The gateway decides nothing.
-// The speaker beeps when the shown state changes; the box button says the state aloud.
+// The speaker beeps when the shown state changes, and repeats a tone while QNX asks for the driver and until a person
+// answers; the box button says the state aloud, and it is an answer too.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
@@ -27,7 +28,7 @@
 
 namespace {
 
-constexpr char kFirmware[] = "chaka-gateway/0.10.0";
+constexpr char kFirmware[] = "chaka-gateway/0.11.0";
 constexpr uint16_t kUdpPort = 7100;
 constexpr uint32_t kQnxWindowMs = 1500;       // HELLO every 500 ms: three missed = link lost
 constexpr uint32_t kDecisionWindowMs = 1000;  // decision every 200 ms
@@ -54,6 +55,7 @@ uint32_t last_status_ms = 0, last_draw_ms = 0, last_wifi_try_ms = 0;
 uint32_t worst_loop_us = 0;  // the longest gap between two turns of loop() since the last "perf" line
 bool echo_frames = false;  // serial "candump" of every frame, toggled with "dump"
 chaka::AnnounceDebounce announcer(kAnnounceHoldMs);
+chaka::AlarmRule alarm_rule;
 
 void print_frame(const char* dir, const chaka::CanFrame& f) {
   Serial.printf("%s %03lX [%u]", dir, (unsigned long)f.id, f.dlc);
@@ -68,6 +70,7 @@ void note_frame(const chaka::CanFrame& f, uint32_t now) {
   chaka::BmsStatus s;
   if (chaka::unpack(f, c)) {
     car_seen.seen(now);
+    alarm_rule.car_asks(c.driver, now);
   } else if (chaka::unpack(f, w)) {
     model.who_drives = w;
     decision_seen.seen(now);
@@ -191,9 +194,10 @@ void service_wifi(uint32_t now) {
 }
 
 // "demo N" freezes the screen in one state so it can be checked without the bus or QNX: 5 AUTO, 6 STOP, 7 DRIVER,
-// 8 QNX lost. Any other number goes back to live data, as "demo 0".
+// 8 QNX lost, 9 a whole TAKE OVER that nobody answers. Any other number goes back to live data, as "demo 0".
 int demo_state = 0;
-constexpr int kFirstDemo = 5, kLastDemo = 8;
+uint32_t demo_since_ms = 0;
+constexpr int kFirstDemo = 5, kLastDemo = 9;
 
 ScreenModel demo_model(int v) {
   using chaka::Takeover;
@@ -206,6 +210,12 @@ ScreenModel demo_model(int v) {
   d.who_drives.reason = v == 5   ? TakeoverReason::PathClear
                         : v == 6 ? TakeoverReason::Obstacle
                                  : TakeoverReason::SensorsDisagree;
+  if (v == 9) {  // it only plays the warning: its real times are in qnx/takeover_guard/takeover_limits.h
+    const uint32_t s = (millis() - demo_since_ms) / 1000;
+    d.who_drives.decision = s < 10 ? Takeover::TakeOver : Takeover::Driver;
+    if (s >= 10) d.who_drives.reason = TakeoverReason::NobodyTook;
+    else d.who_drives.seconds_left = static_cast<uint8_t>(10 - s), d.who_drives.raised = s >= 4;
+  }
   return d;
 }
 
@@ -246,7 +256,10 @@ void handle_serial() {
     } else if (strcmp(line, "intro") == 0) {
       screen_task::replay_intro();
     } else if (sscanf(line, "demo %d", &v) == 1) {
+      const bool was_live = demo_state == 0;
       demo_state = v < kFirstDemo || v > kLastDemo ? 0 : v;
+      demo_since_ms = millis();
+      if (was_live != (demo_state == 0)) alarm_rule = chaka::AlarmRule();  // what happened in a demo did not happen
       Serial.printf("demo %d\n", demo_state);
     } else if (strcmp(line, "say") == 0) {
       speaker::say(said);
@@ -267,25 +280,37 @@ void handle_serial() {
     } else if (strcmp(line, "ip") == 0) {
       Serial.printf("ip %s port %u wifi %s\n", own_ip, kUdpPort, model.wifi_up ? "up" : "down");
     } else {
-      Serial.println("commands: dump | ip | wifi <on|off> | demo <0|5-8> | say | cue <0-4> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1> | spi <5-80> | drive <0-3> | hold <0|1> | tail <96-3000> | intro");
+      Serial.println("commands: dump | ip | wifi <on|off> | demo <0|5-9> | say | cue <0-5> | mute <0|1> | rot <0-7> | inv <0|1> | bgr <0|1> | spi <5-80> | drive <0-3> | hold <0|1> | tail <96-3000> | intro");
     }
   }
 }
 
-// The state behind the screen, as the speaker names it. A tone once it changed and held.
+// The alarm as it is now, to the speaker.
+void set_alarm() {
+  static chaka::Alarm last = chaka::Alarm::Quiet;
+  const chaka::Alarm level = alarm_rule.level();
+  speaker::alarm = level;
+  if (level != last) Serial.printf("alarm %s\n", chaka::alarm_name(level));
+  last = level;
+}
+
+// The state behind the screen, as the speaker names it. A tone once it changed and held, unless the alarm already sounds.
 void announce(const ScreenModel& m, uint32_t now) {
   const chaka::Announce a = chaka::announce_state(m.qnx_alive, m.qnx_ever, m.decision_fresh, m.who_drives.decision);
   chaka::Announce changed;
-  if (announcer.update(a, now, changed)) {
+  const bool is_new = announcer.update(a, now, changed);
+  const chaka::Alarm alarm = alarm_rule.update(a, announcer.current(), m.who_drives, now);
+  set_alarm();
+  if (is_new) {
     Serial.printf("state %s\n", chaka::announce_name(changed));
     // One tone when the wheel changes hands. Losing the decision and then the link is one change for who listens.
     const chaka::Announce now_says = chaka::spoken(changed, m.decided_ever);
-    if (now_says != said) speaker::tone(now_says);
+    if (now_says != said && alarm == chaka::Alarm::Quiet) speaker::tone(now_says);
     said = now_says;
   }
 }
 
-// Box button: press says the current state aloud. 40 ms debounce, acts on the press.
+// Box button: press says the current state aloud, and tells the alarm that somebody is there. 40 ms debounce, acts on the press.
 void handle_button(uint32_t now) {
   static bool was_down = false;
   static uint32_t changed = 0;
@@ -294,6 +319,8 @@ void handle_button(uint32_t now) {
     changed = now;
     was_down = down;
     if (down) {
+      alarm_rule.pressed(now);
+      set_alarm();  // before the phrase, which would be cut by an alarm that ends
       Serial.printf("button: say %s\n", chaka::announce_name(said));
       speaker::say(said);
     }

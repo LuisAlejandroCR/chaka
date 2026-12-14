@@ -1,4 +1,5 @@
-// clip_frame.h: paints one shot of the car screen: the JPEG of the clip, the word of the scene and its cause.
+// clip_frame.h: paints one shot of the car screen: the JPEG of the clip, the word of the scene and its cause, and the
+// countdown of TAKE OVER.
 // It works strip by strip, so a whole frame is never in memory. No Arduino here: the same code runs on a computer.
 #pragma once
 
