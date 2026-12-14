@@ -140,6 +140,14 @@ main { container: main / inline-size; margin-right: var(--side); }
 .transport #drive svg { stroke-width: 1.75; }
 .driving :is(.segments, .transport, #cases, .press, .hint) { display: none; }
 .wheel { position: relative; overflow: hidden; }
+/* The keys, for a few seconds each time that the controls open, and only where there is a keyboard. */
+.keys { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .driving .keys { position: absolute; z-index: 2; left: 50%; bottom: 14px; translate: -50% 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px;
+    width: max-content; max-width: 94%; padding: 10px 18px; border-radius: 14px; background: rgb(9 9 11 / .86); color: #fff; font-size: .875rem; pointer-events: none; animation: keys 6s forwards; }
+  .keys kbd { display: inline-block; min-width: 26px; margin-right: 4px; padding: 3px 7px; border: 1px solid #71717a; border-radius: 6px; font: 700 .8125rem/1.2 inherit; font-family: inherit; text-align: center; }
+}
+@keyframes keys { 0%, 92% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 @container main (max-width: 659px) {
   .driving { gap: 8px; }
   .driving .scene { height: min(66vw, 30svh, 100svh - 475px); }

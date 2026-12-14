@@ -171,16 +171,18 @@ async function startReplay(file, asked = false) {
   announce();
   plan();
   $("show").hidden = false;
-  if (mode === "demo") $("drive").addEventListener("click", takeWheel);
-  else $("drive").hidden = true;  // nobody drives a run that already happened
   $("leave").addEventListener("click", leaveWheel);
+  if (mode !== "demo") return void ($("drive").hidden = true);  // nobody drives a run that already happened
+  $("drive").addEventListener("click", () => takeWheel());
+  if (!params.has("step") && location.hash !== "#story") takeWheel(false);  // the Demo opens with the controls: it is for driving
 }
 
 // ---- somebody drives: the control takes the place of the steps, and the buttons break things while the car goes on ----
 
 let hands = null, smash = () => {};
 
-async function takeWheel() {
+/** @param pressed by the person, so the keyboard goes to the control; the keys work without it too. */
+async function takeWheel(pressed = true) {
   stop();
   $("drive").disabled = true;
   reel.want(["driver", "takeover", "back"]);
@@ -213,8 +215,8 @@ async function takeWheel() {
       mended: mark,
     });
     for (const id of Object.keys(BREAKS)) mark(id);
-    $("wheel").querySelector("[role=slider]")?.focus({ preventScroll: true });
-    scrollTo({ top: 0, behavior: "instant" });  // the picture, the control and the buttons fit together
+    if (pressed) $("wheel").querySelector("[role=slider]")?.focus({ preventScroll: true });
+    if (pressed) scrollTo({ top: 0, behavior: "instant" });  // the picture, the control and the buttons fit together
   } catch (e) {
     leaveWheel();
     $("live").textContent = "This browser cannot run the car of the demo.";

@@ -12,14 +12,16 @@ const at = (path) => new URL(`../../${path}`, import.meta.url);
 const wasm = readFileSync(at("web/site/assets/car.wasm")), built = JSON.parse(readFileSync(at("web/sim/built.json"), "utf8"));
 const run = JSON.parse(readFileSync(at("web/site/data/run.json"), "utf8"));
 const FREE = { throttle: 0, steering: 0, brake: false, touched: false, level: 1 };
-const GAS = { ...FREE, throttle: 100, touched: true }, BRAKE = { ...FREE, brake: true, touched: true }, WHEEL = { ...FREE, touched: true };
+const GAS = { ...FREE, throttle: 100, touched: true }, BRAKE = { ...FREE, brake: true, touched: true }, WHEEL = { ...FREE, touched: true }, HOLD = { ...FREE, brake: true };
 
 /** The car with somebody at the phone: 20 messages per second, as the page sends them. */
 async function drive(breaks) {
   const car = await createCar(wasm, breaks);
   const go = (ms, hands = FREE) => { for (let t = 0; t < ms; t += 50) { car.hands(hands); car.run(50); } return car.view(); };
   const toD = () => { go(400, BRAKE); assert.ok(car.gear("D")); return go(1000); };
-  return { car, go, toD, auto() { toD(); car.button(); return go(1000); } };
+  // Given with HOLD, which the page lets go when the state is AUTO (remote.js).
+  const give = () => { go(400, HOLD); car.button(); for (let i = 0; i < 40 && car.view().phone.state !== "AUTO"; ++i) go(50, HOLD); return go(1000); };
+  return { car, go, toD, give, auto() { toD(); return give(); } };
 }
 const says = ({ qnx }) => [qnx.decision, qnx.reason];
 
@@ -35,12 +37,12 @@ test("car.wasm is made from the rules of QNX and of the board as they are now", 
 test("every line of the story is what the rule answers at that point", async () => {
   const of = { button: "", ...Object.fromEntries(Object.keys(BREAKS).map((id) => [id, id])) };
   for (const { id, steps } of run.cases) {
-    const { car, go, auto } = await drive({ ...BREAKS, sensors: { ...BREAKS.sensors, sound: 200 } });  // as near as the story has it
+    const { car, go, give, auto } = await drive({ ...BREAKS, sensors: { ...BREAKS.sensors, sound: 200 } });  // as near as the story has it
     auto();
     for (const [i, s] of steps.entries()) {
       const wrong = s.scene !== "clear" || s.lost.length > 0 || s.laser === null || [s.still, s.reason].some((r) => r === "pilot silent");
       if (of[id] && car.isBroken(id) !== wrong) car.toggle(id);
-      if (s.press || (id === "nobody" && s.reason === "driver took over")) car.button();
+      if (s.press || (id === "nobody" && s.reason === "driver took over")) car.view().phone.givesBack ? give() : car.button();
       go(s.raised ? 4000 : s.reason === "nobody took over" ? 7000 : 1000);
       const line = car.line(), want = { still: undefined, raised: s.decision === "TAKEOVER" ? false : undefined, ...s };
       for (const key of ["decision", "reason", "scene", "still", "raised", "laser", "sound"]) {
@@ -55,7 +57,7 @@ test("every line of the story is what the rule answers at that point", async () 
 });
 
 test("thirty seconds: drive, give it to the autopilot, break a sensor, TAKE OVER, and a hand on the wheel", async () => {
-  const { car, go, toD } = await drive();
+  const { car, go, toD, give } = await drive();
   assert.deepEqual([...says(car.view()), car.view().phone.gear], ["DRIVER", "car silent", "P"]);
   toD();
   assert.ok(go(500, GAS).speed === 1 && readState(car.line()).drives);
@@ -64,7 +66,8 @@ test("thirty seconds: drive, give it to the autopilot, break a sensor, TAKE OVER
   assert.equal(car.view().speed, 0);
   assert.equal(car.view().phone.givesBack, true);
   car.button();
-  assert.deepEqual([...says(go(1000)), car.view().speed], ["AUTO", "path clear", 1]);
+  assert.deepEqual([...says(go(3000)), car.view().speed], ["DRIVER", "driver took over", 0], "the brake first: standing still is not enough");
+  assert.deepEqual([...says(give()), car.view().speed], ["AUTO", "path clear", 1]);
   car.toggle("laser");
   const warned = go(200);
   assert.deepEqual([...says(warned), warned.speed, warned.qnx.raised], ["TAKEOVER", "sensor missing", 1, false]);
@@ -77,7 +80,7 @@ test("thirty seconds: drive, give it to the autopilot, break a sensor, TAKE OVER
 });
 
 test("the same and nobody touches anything: ten seconds on the move, a soft stop, and no way back while the fault is there", async () => {
-  const { car, go, auto } = await drive();
+  const { car, go, give, auto } = await drive();
   auto();
   car.toggle("laser");
   assert.ok(go(10000).speed === 1 && car.view().qnx.decision === "TAKEOVER");
@@ -88,8 +91,33 @@ test("the same and nobody touches anything: ten seconds on the move, a soft stop
   assert.equal(go(2000).qnx.decision, "DRIVER");
   car.toggle("laser");
   go(1000);
+  assert.equal(give().qnx.decision, "AUTO");
+});
+
+test("from R the lever is seen in D first, a finger on the brake is waited for, and HOLD does not hide an obstacle", async () => {
+  const { car, go, toD, give } = await drive();
+  toD();
+  go(400, BRAKE);
+  assert.ok(car.gear("R"));
+  go(400, HOLD);
   car.button();
-  assert.equal(go(1500).qnx.decision, "AUTO");
+  const shown = go(100, HOLD);
+  assert.deepEqual([shown.phone.gear, shown.phone.giving, shown.qnx.decision], ["D", true, "DRIVER"]);
+  assert.equal(go(100, WHEEL).phone.giving, false, "a hand keeps the car");
+  assert.equal(go(3000, HOLD).qnx.decision, "DRIVER");
+  go(400, BRAKE);
+  car.button();
+  assert.deepEqual([go(2000, BRAKE).phone.giving, car.view().qnx.decision], [true, "DRIVER"]);
+  for (let i = 0; i < 40 && car.view().phone.state !== "AUTO"; ++i) go(50, HOLD);
+  assert.equal(go(1000).speed, 1);
+  go(1000, BRAKE);
+  car.toggle("obstacle");
+  const near = go(500, HOLD);
+  assert.deepEqual([near.phone.near, near.phone.givesBack], [true, false]);
+  car.button();
+  car.toggle("obstacle");
+  assert.deepEqual([go(3000, HOLD).qnx.decision, car.view().phone.near, car.view().phone.givesBack], ["DRIVER", false, true], "and it does not set off when the obstacle goes");
+  assert.equal(give().qnx.decision, "AUTO");
 });
 
 test("the Demo refuses what the board refuses", async () => {

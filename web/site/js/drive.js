@@ -35,17 +35,18 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
   const remote = createRemote(box, {
     keys: document,
     onHands: (hands) => {
-      const { decision } = car.line();
+      const { decision } = car.line(), { giving } = car.view().phone;
       car.hands(hands);
       car.run(1);
-      if (["AUTO", "STOP", "TAKEOVER"].includes(decision) && car.line().decision === "DRIVER" && hands.touched) press = "take";
+      if (((giving && !car.view().phone.giving) || ["AUTO", "STOP", "TAKEOVER"].includes(decision)) && car.line().decision === "DRIVER" && hands.touched) press = "take";
       draw();
     },
     onGear: (letter) => { car.hands(remote.hands); car.gear(letter); draw(); },
     onButton: () => {
-      const line = car.line(), gives = car.view().phone.givesBack;
+      car.hands(remote.hands);  // first what the hands do now: it is given only with the brake on
+      const line = car.line(), { givesBack: gives, giving } = car.view().phone;
       car.button();
-      if (gives || line.decision === "AUTO" || line.decision === "TAKEOVER") press = gives ? "give back" : "take";
+      if (gives || giving || line.decision === "AUTO" || line.decision === "TAKEOVER") press = gives ? "give back" : "take";
       draw();
     },
   });

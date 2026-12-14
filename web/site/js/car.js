@@ -46,11 +46,12 @@ export async function createCar(bytes, breaks = BREAKS) {
 
   /** What QNX says, what the phone would show, and the wheels: speed 1 is the pace of the autopilot, and below zero is reverse. */
   function view() {
-    const [left, raised, phoneLeft, phoneRaised, fresh, gear, moving, givesBack, k, blocked, a, b, byHand] = new Int32Array(c.memory.buffer, c.view(), 13);
+    const [left, raised, phoneLeft, phoneRaised, fresh, gear, moving, givesBack, k, blocked, a, b, byHand, giving, near] = new Int32Array(c.memory.buffer, c.view(), 15);
     cuts = k;
     return {
       qnx: { decision: word(0), reason: word(1), still: word(2), left, raised: raised === 1 },
-      phone: { state: word(3), why: word(4), stillWrong: word(5), secondsLeft: phoneLeft, raised: phoneRaised === 1, gear: GEARS[gear], moving: moving === 1, givesBack: givesBack === 1 },
+      phone: { state: word(3), why: word(4), stillWrong: word(5), secondsLeft: phoneLeft, raised: phoneRaised === 1, gear: GEARS[gear], moving: moving === 1, givesBack: givesBack === 1,
+        giving: giving === 1, near: near === 1 },
       fresh: fresh === 1, blocked: blocked === 1, byHand: byHand === 1, speed: (Math.abs(a) > Math.abs(b) ? a : b) / AUTOPILOT_PCT,
     };
   }
