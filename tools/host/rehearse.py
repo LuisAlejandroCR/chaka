@@ -529,7 +529,8 @@ class Rehearsal:
         mark, since = len(self.car.lines), time.monotonic()
         self.type("laser 200", "ultra 210")
         self.after("row 7", "an obstacle, with the throttle pressed", since, mark, 0, 0.4, OBSTACLE)
-        self.expect("row 7", "DRIVER", "driver took over", OBSTACLE)
+        # QNX says DRIVER, but the box shows STOP while an obstacle holds a car driven by hand (AlarmRule::shows).
+        self.expect("row 7", "DRIVER", "driver took over", OBSTACLE, box="STOP")
         self.gear("row 7", "R")
         phone.hand(throttle=50)
         self.turns("row 7", "R gets out", lambda l, r: l == r == -20)
