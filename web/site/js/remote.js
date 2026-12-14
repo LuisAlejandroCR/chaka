@@ -38,7 +38,10 @@
 // remote.letGo() releases everything but that thumb and HOLD, and remote.destroy() takes it all away. { mirror: true } only shows: nobody can touch it.
 // Keys: arrows for throttle and wheel (with Shift, to the end), down or space for the brake, 1 2 3 or - + for the speed and
 // P R N D for the lever. They work while it has the focus, or wherever { keys: document } says.
-const GEARS = "PRND", LEVELS = 3;
+// Only where drive.js asks, for the Demo: { wasd } W A S D do what the arrows do, also with Shift; { steps } Q and E move the lever
+// one place down or up the strip P R N D, in place of its letters, since D steers; { enter } Enter is the button; { gearBrake: false }
+// is for a page that presses the brake for the lever itself: a lever that is refused then never asks for the brake.
+const GEARS = "PRND", LEVELS = 3, WASD = { w: "ArrowUp", a: "ArrowLeft", s: "ArrowDown", d: "ArrowRight" };
 const FULL_LOCK = 110;     // degrees of the wheel, as in the design
 const WHEEL_GAIN = 1.5;    // of the wheel over the thumb: 73 degrees of the rim, one comfortable sweep, reach full lock
 const HUB = 0.45;          // of the radius: a thumb that starts inside has no rim to follow, so it pushes sideways
@@ -144,7 +147,7 @@ const drawing = (n) => `
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function createRemote(box, { mirror = false, keys = null, onHands = () => {}, onGear = () => {}, onButton = () => {} } = {}) {
+export function createRemote(box, { mirror = false, keys = null, wasd = false, steps = false, enter = false, gearBrake = true, onHands = () => {}, onGear = () => {}, onButton = () => {} } = {}) {
   const root = document.createElement("div");
   root.className = mirror ? "rc is-mirror" : "rc";
   root.innerHTML = drawing(++drawn);
@@ -420,11 +423,12 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     later("hint", HINT_MS + 10, draw);
   }
   function refuse() {
-    say(() => !(hand.brake || hand.hold) ? "Hold the brake to move the lever" : hand.throttle ? "Release the throttle to move the lever" : "Stand still to move the lever");
+    say(() => !(hand.brake || hand.hold) && gearBrake ? "Hold the brake to move the lever" : hand.throttle ? "Release the throttle to move the lever" : "Stand still to move the lever");
     el.shifter.classList.add("is-refused");
     later("refused", 400, () => el.shifter.classList.remove("is-refused"));
     if (navigator.vibrate) navigator.vibrate(60);
   }
+  function step(by) { ask(GEARS[clamp(GEARS.indexOf(asked || v.gear) + by, 0, GEARS.length - 1)]); }  // Q and E
   function paddle(by) {
     if (!drives() || !paddles()) return;
     hand.level = clamp(hand.level + by, 1, LEVELS);
@@ -524,7 +528,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
       if (e && e.type === "pointerup") ask(wanted);  // the car is asked when the finger leaves
       draw();
     });
-    Object.assign(ends, { wheel, minus: shift[0], plus: shift[1], gas: () => { pedal(); if (held.has("ArrowUp")) { held.delete("ArrowUp"); release.gas(); } }, lever: stick });
+    Object.assign(ends, { wheel, minus: shift[0], plus: shift[1], gas: () => { pedal(); const down = [...held].filter(([, up]) => up === release.gas); for (const [k] of down) held.delete(k); if (down.length) release.gas(); }, lever: stick });
 
     follow(el.pill, showLever, () => {}, () => {});
     follow(el.give, () => { el.give.classList.add("is-hit"); }, () => {}, (e, b) => {
@@ -535,18 +539,23 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     for (const [node, act] of [[el.minus, () => paddle(-1)], [el.plus, () => paddle(1)], [el.pill, showLever], [el.give, button],
       ...gears.map((g) => [g, () => ask(g.dataset.gear)])]) node.addEventListener("click", (e) => { if (e.detail === 0) act(); });
 
+    // A key is held by its own name, which Shift does not change with { wasd }, and does what its arrow does.
+    const named = (e) => wasd && e.key.length === 1 ? e.key.toLowerCase() : e.key, does = (e) => (wasd && WASD[named(e)]) || named(e);
     const press = (e) => {
-      const far = e.shiftKey ? 100 : KEY_PCT, key = e.key;
-      if (key === "ArrowUp") { hand.gas = true; hand.shut = locked() || v.giving; hand.throttle = hand.shut ? 0 : far; held.set(key, release.gas); staysUntil = 0; }
-      else if (key === "ArrowDown" || key === " ") { hand.brake = true; held.set(key, release.brake); }
+      const far = e.shiftKey ? 100 : KEY_PCT, key = does(e), own = named(e);
+      if (key === "ArrowUp") { hand.gas = true; hand.shut = locked() || v.giving; hand.throttle = hand.shut ? 0 : far; held.set(own, release.gas); staysUntil = 0; }
+      else if (key === "ArrowDown" || key === " ") { hand.brake = true; held.set(own, release.brake); }
       else if (key === "ArrowLeft" || key === "ArrowRight") {
         const to = (key === "ArrowLeft" ? -far : far) / 100 * FULL_LOCK;
         hand.wheel = "key";
         glide(to, Math.abs(to - hand.degrees) / KEY_TURN * 1000);
-        held.set(key, release.wheel);
+        held.set(own, release.wheel);
       } else if (key === "-" || key === "+" || key === "=") return paddle(key === "-" ? -1 : 1), true;
       else if (key >= "1" && key <= String(LEVELS)) { if (paddles()) hand.level = Number(key); }
-      else if (key.length === 1 && GEARS.includes(key.toUpperCase())) return ask(key.toUpperCase()), true;
+      else if (steps && key.length === 1 && "qQeE".includes(key)) return step("qQ".includes(key) ? 1 : -1), true;
+      else if (!steps && key.length === 1 && GEARS.includes(key.toUpperCase())) return ask(key.toUpperCase()), true;
+      // On a button or a link Enter is that one (a click with no pointer behind).
+      else if (enter && key === "Enter" && !e.target.closest?.("a, button, input, select, textarea, summary")) return button(), true;
       else return false;
       tell();
       draw();
@@ -556,14 +565,14 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     if (!keys) root.tabIndex = 0;
     on(listens, "keydown", (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || !drives()) return;
-      const ours = e.key.startsWith("Arrow") || e.key === " ";  // space is the brake, also with the focus on a button
-      const again = (e.key === " " || e.key === "ArrowDown") && !held.has(e.key);  // the brake was let go, and the key is still down
+      const key = does(e), ours = key.startsWith("Arrow") || key === " ";  // space is the brake, also with the focus on a button
+      const again = (key === " " || key === "ArrowDown") && !held.has(named(e));  // the brake was let go, and the key is still down
       if (e.repeat && !again ? ours : press(e)) e.preventDefault();
     });
     on(listens, "keyup", (e) => {
-      const up = held.get(e.key);
+      const up = held.get(named(e));
       if (e.key === " ") e.preventDefault();
-      held.delete(e.key);
+      held.delete(named(e));
       if (up && ![...held.values()].includes(up)) up();
     });
     on(root, "focusout", (e) => { if (!keys && !root.contains(e.relatedTarget)) keysUp(); });

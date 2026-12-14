@@ -24,7 +24,7 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
   const [bytes] = await Promise.all([fetch("assets/car.wasm").then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }), styles()]);
   const car = await createCar(bytes);
   let recording = newRecording(), was = null, said = "", drawn = "";  // the last line, what it said without its readings, and all that is on screen
-  let last = 0, owed = 0, warned = 0, clock = 0, away = 0, ending = false, request = 0, press = "";
+  let last = 0, owed = 0, warned = 0, clock = 0, away = 0, ending = false, request = 0, press = "", asked;  // asked: what the last frame of the car asked for
 
   function record(step) {
     const n = recording.last + 1;
@@ -34,6 +34,7 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
 
   const remote = createRemote(box, {
     keys: document,
+    wasd: true, steps: true, enter: true,  // the keys of a game: the car of the author keeps its own
     onHands: (hands) => {
       const { decision } = car.line(), { giving } = car.view().phone;
       car.hands(hands);
@@ -41,12 +42,21 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
       if (((giving && !car.view().phone.giving) || ["AUTO", "STOP", "TAKEOVER"].includes(decision)) && car.line().decision === "DRIVER" && hands.touched) press = "take";
       draw();
     },
-    onGear: (letter) => { car.hands(remote.hands); car.gear(letter); draw(); },
+    // A mouse cannot hold the brake and touch a letter at once: with the car standing still, the letter presses the brake for one
+    // message, as a thumb on the brake would. Moving, the gear is refused as on the car, and the brake is not why.
+    gearBrake: false,
+    onGear: (letter) => {
+      const hands = remote.hands;
+      car.hands(car.view().phone.moving ? hands : { ...hands, brake: true, touched: true });
+      car.gear(letter);
+      draw();
+    },
     onButton: () => {
       car.hands(remote.hands);  // first what the hands do now: it is given only with the brake on
       const pressed = pressOf(car.view().phone, car.line().decision);
       car.button();
-      if (pressed) press = pressed;
+      // A give back is written when the car asks for it, as live_server.py does: a give that starts and is let go asks nothing.
+      if (pressed && pressed !== "give back") press = pressed;
       draw();
     },
   });
@@ -68,6 +78,8 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
   function draw() {
     const v = car.view(), line = car.line(v), pace = paceOf(v, line);
     remote.show({ ...v.phone, link: "connected", label: "Simulated" });
+    if (asked !== undefined && v.phone.request !== asked && v.phone.request === "give back") press ||= "give back";
+    asked = v.phone.request;
     if (press) { record({ ...was, press }); press = ""; }  // it goes with the answer from before it, as live_server.py writes it
     const what = JSON.stringify({ ...line, left: 0 }), now = `${JSON.stringify(line)} ${typeof pace === "number" ? Math.sign(pace) : pace}`;
     if (said !== what) record(line);

@@ -4,6 +4,7 @@
 // remote.js draws. Differs from drive.js, which puts it on the page.
 
 const GEARS = "PRND";
+const REQUESTS = [null, "take", "give back"];  // DriverRequest of takeover_frames.h, in the words of a press
 // What each button of the Demo breaks while somebody drives; null does not answer. The clear sheet stands farther than in its case of
 // data/run.json, outside the limit: so near as there it is an obstacle too, and what the button says is that the sensors disagree.
 export const BREAKS = {
@@ -54,12 +55,12 @@ export async function createCar(bytes, breaks = BREAKS) {
 
   /** What QNX says, what the phone would show, and the wheels: speed 1 is the pace of the autopilot, and below zero is reverse. */
   function view() {
-    const [left, raised, phoneLeft, phoneRaised, fresh, gear, moving, givesBack, k, blocked, a, b, byHand, giving, near] = new Int32Array(c.memory.buffer, c.view(), 15);
+    const [left, raised, phoneLeft, phoneRaised, fresh, gear, moving, givesBack, k, blocked, a, b, byHand, giving, near, request] = new Int32Array(c.memory.buffer, c.view(), 16);
     cuts = k;
     return {
       qnx: { decision: word(0), reason: word(1), still: word(2), left, raised: raised === 1 },
       phone: { state: word(3), why: word(4), stillWrong: word(5), secondsLeft: phoneLeft, raised: phoneRaised === 1, gear: GEARS[gear], moving: moving === 1, givesBack: givesBack === 1,
-        giving: giving === 1, near: near === 1 },
+        giving: giving === 1, near: near === 1, request: REQUESTS[request] },
       fresh: fresh === 1, blocked: blocked === 1, byHand: byHand === 1, speed: (Math.abs(a) > Math.abs(b) ? a : b) / AUTOPILOT_PCT,
     };
   }

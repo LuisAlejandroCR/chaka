@@ -214,14 +214,15 @@ EXPORT(links) void links(int can, int wifi, int qnx) {
 }
 
 // Numbers, in this order: seconds left and raised, of the guard; the same two on the phone, fresh, gear, moving, gives back,
-// cuts, blocked; then the two sides of the wheels, in % of the PWM, and whether a person turns them; giving, and something near.
+// cuts, blocked; then the two sides of the wheels, in % of the PWM, and whether a person turns them; giving, something near, and
+// what the last frame of the car asks for (DriverRequest), from which live_server.py writes a press. Only read: it changes nothing.
 EXPORT(view) const int* view() {
-  static int out[15];
+  static int out[16];
   const chaka::CarView v = chaka::car_view(car.decision, decision_fresh(), car.rule.heard_qnx(), car.manual, now);
   const takeover_verdict_t& q = guard.verdict;
-  const int all[15] = {q.seconds_left, q.raised, v.seconds_left, v.raised, decision_fresh(), static_cast<int>(v.gear), v.moving,
+  const int all[16] = {q.seconds_left, q.raised, v.seconds_left, v.raised, decision_fresh(), static_cast<int>(v.gear), v.moving,
                        v.gives_back, v.cuts, car.manual.blocked(), car.turning.left, car.turning.right, car.manual.by_hand(),
-                       v.giving, v.near};
+                       v.giving, v.near, static_cast<int>(car.status.driver)};
   memcpy(out, all, sizeof out);
   return out;
 }

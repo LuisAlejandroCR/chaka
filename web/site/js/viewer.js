@@ -19,6 +19,9 @@ const BREAKS = { can: "can", bridge: "wifi", qnx: "qnx" };  // the case where ea
 const STEP_PAUSE = 4200, PRESS_PAUSE = 8000, OPENING = 600, OFFER = 3000;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const params = new URLSearchParams(location.search);
+// On a phone the Demo runs inside a frame of this same page (turn). own: this is that frame, so its links and its address are of the page.
+const own = (() => { try { return parent !== window && parent.document.documentElement.classList.contains("turns"); } catch { return false; } })();
+if (own) document.head.append(Object.assign(document.createElement("base"), { target: "_top" }));
 let entered = false;  // through the card
 const mode = params.get("mode") === "live" ? "live" : "demo";
 const atHome = ["localhost", "127.0.0.1"].includes(location.hostname);  // served by live_server.py
@@ -99,7 +102,7 @@ function go(to) {
   at = to;
   announce();
   opening = all[to].s === 0;
-  try { history.replaceState(null, "", `?mode=${mode}&step=${at + 1}`); } catch {}  // Safari refuses many in a row: the replay goes on
+  try { (own ? parent : window).history.replaceState(null, "", `?mode=${mode}&step=${at + 1}`); } catch {}  // Safari refuses many in a row: the replay goes on
   render();
   plan();
 }
@@ -157,6 +160,7 @@ async function startReplay(file, asked = false) {
     go(isLast() ? 0 : at + 1);
   });
   $("press").addEventListener("click", () => {
+    if (hands) return ask();
     const b = buttonAt(all[at].step, all[at + 1]?.step);
     if (b.ready) return go(at + 1);
     setText($("hint"), b.why);
@@ -167,6 +171,8 @@ async function startReplay(file, asked = false) {
     if (e.key === "ArrowRight") move(1);
     else if (e.key === "ArrowLeft") move(-1);
   });
+  // While somebody drives the keys are of the whole page: a button that the mouse left with the focus would take Enter from the give button.
+  $("show").addEventListener("pointerup", () => { if (hands) document.activeElement?.closest?.("#show button")?.blur(); });
   panel = createPanel($("drawer"), $("record"), (to) => { stop(); go(to); });
   panel.record(run);
   playing = asked || !calm.matches && !params.has("step");
@@ -181,9 +187,64 @@ async function startReplay(file, asked = false) {
   if (!params.has("step") && !location.hash.startsWith("#story")) takeWheel(false);  // the Demo opens with the controls: it is for driving
 }
 
-// ---- somebody drives: the control takes the place of the steps, and the buttons break things while the car goes on ----
+// ---- somebody drives: the game screen. The scene fills it, the control floats in its two bottom corners, and a short bar under
+// it breaks things while the car goes on (game.css) ----
 
-let hands = null, smash = () => {};
+let hands = null, smash = () => {}, ask = () => {}, copy = null, clears = false;
+const MAIN = ["obstacle", "laser", "qnx"];  // in the bar; the others in its list, and the path breaks three of them too
+
+/** The button under the word says what it does now: take away what is in the way, which nothing else can do while it is there (STOP, and
+ *  the DRIVER that follows when a person stopped in front of it), or take the car, or give it back. */
+function asks(s, line, pace) {
+  clears = line.scene === "block" || !!hands?.isBroken("obstacle");  // the scene is of the last fault, and the obstacle may be older
+  const what = clears ? "Clear obstacle" : { AUTO: "Take control", DRIVER: "Return to auto" }[s.word] ?? "";
+  setText($("press"), what);
+  $("press").parentElement.hidden = !what;
+  $("press").nextElementSibling.style.visibility = clears ? "hidden" : "";  // Enter is the button of the car, which clears nothing
+  // While the car rolls, or a fault is there, nobody gives it back: the press would say nothing. The hint says why.
+  $("press").setAttribute("aria-disabled", String(!clears && s.word === "DRIVER" && (s.fault || typeof pace === "number" && pace !== 0)));
+}
+
+/** The bar: Story, the faults that are tried most, and a list with the rest. */
+function bar(breaks) {
+  const make = (id, { title }) => {
+    const b = Object.assign(document.createElement("button"), { type: "button" }), icon = el("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+    icon.append(el("use", { href: `#i-${id}` }));
+    b.append(icon, title);
+    b.dataset.id = id;
+    b.addEventListener("click", () => { smash(id); more(false); });
+    return b;
+  };
+  const rest = Object.entries(breaks).filter(([id]) => !MAIN.includes(id));
+  const open = Object.assign(document.createElement("button"), { type: "button", id: "more-faults", className: "more-faults" });
+  open.append(`+${rest.length} faults`);
+  open.setAttribute("aria-expanded", "false");
+  open.setAttribute("aria-controls", "faults");
+  const list = Object.assign(document.createElement("div"), { id: "faults", className: "faults", hidden: true });
+  list.setAttribute("role", "group");
+  list.setAttribute("aria-label", "More faults");
+  list.append(...rest.map(([id, b]) => make(id, b)));
+  const more = (on = list.hidden) => { list.hidden = !on; open.setAttribute("aria-expanded", String(on)); };
+  open.addEventListener("click", () => more());
+  addEventListener("pointerdown", (e) => { if (!list.hidden && !e.target.closest?.(".others")) more(false); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && !list.hidden) { more(false); open.focus(); } });
+  const wrap = Object.assign(document.createElement("div"), { className: "others" });
+  wrap.append(open, list);
+  $("breaks").append(...MAIN.map((id) => make(id, breaks[id])), wrap);
+}
+
+/** As many of the three faults in the bar as fit between the two corners, QNX lost first out and then Obstacle: the others are in its
+ *  list. The path at the top breaks QNX too. */
+function fitBar() {
+  const bar = $("breaks"), list = $("faults"), others = bar.querySelector(".others"), game = $("wheel").querySelector(".rc-screen");
+  if (!hands || !list || !game) return;
+  for (const id of MAIN) bar.insertBefore(bar.querySelector(`[data-id="${id}"]`) ?? list.querySelector(`[data-id="${id}"]`), others);
+  const show = $("show"), corner = (s) => game.querySelector(s).getBoundingClientRect();
+  const room = show.clientHeight > show.clientWidth ? show.clientWidth - 24 : corner(".rc-centre").left - corner(".rc-left").right - 56;
+  for (const id of ["qnx", "obstacle"]) if (bar.getBoundingClientRect().width > room) list.prepend(bar.querySelector(`[data-id="${id}"]`));
+  setText($("more-faults"), `+${list.children.length} faults`);
+}
+new ResizeObserver(() => fitBar()).observe($("show"));
 
 /** @param pressed by the person, so the keyboard goes to the control; the keys work without it too. */
 async function takeWheel(pressed = true) {
@@ -194,31 +255,38 @@ async function takeWheel(pressed = true) {
     const { BREAKS, startDriving } = await import("./drive.js");
     const { toRun } = await import("./data.js");
     const mark = (id) => $("breaks").querySelector(`[data-id="${id}"]`)?.setAttribute("aria-pressed", String(hands.isBroken(id)));
-    if ($("breaks").children.length === 1) $("breaks").append(...Object.entries(BREAKS).map(([id, { title }]) => {
-      const b = Object.assign(document.createElement("button"), { type: "button" }), icon = el("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
-      icon.append(el("use", { href: `#i-${id}` }));
-      b.append(icon, title);
-      b.dataset.id = id;
-      b.addEventListener("click", () => smash(id));
-      return b;
-    }));
+    if ($("breaks").children.length === 1) bar(BREAKS);
     smash = (id) => { hands.toggle(id); mark(id); };
     $("wheel").hidden = $("breaks").hidden = false;
     $("show").classList.add("driving");
     $("show").classList.remove("your-turn");
+    try { (own ? parent : window).history.replaceState(null, "", `?mode=${mode}`); } catch {}  // the Demo opens with the game
     let word = "";
     hands = await startDriving($("wheel"), reel, {
       told(line, pace, isNew) {
         if (!isNew) return void (typeof pace === "number" && reel.drive(readState(line).tone, pace));
         const s = draw(line, pace);
+        asks(s, line, pace);
         panel.now(line, run.source.label);
-        setText($("what"), $("wheel").querySelector(".rc-cause").textContent);  // on a phone, where that text is small
         if (word !== `${s.word}: ${s.cause}.`) $("live").textContent = word = `${s.word}: ${s.cause}.`;
       },
       recorded: (recording) => panel.record(toRun(recording), false),
       mended: mark,
     });
     for (const id of Object.keys(BREAKS)) mark(id);
+    fitBar();
+    document.fonts?.ready.then(fitBar);
+    // What the control says to do next goes under the button, where it is read.
+    const cause = $("wheel").querySelector(".rc-cause"), say = () => { setText($("hint"), cause.textContent); setText($("what"), cause.textContent); };
+    copy = new MutationObserver(say);
+    copy.observe(cause, { childList: true, characterData: true, subtree: true });
+    say();
+    // The button is the one of the car where that one gives or takes it; in STOP it takes away what is in the way.
+    ask = () => {
+      if ($("press").getAttribute("aria-disabled") === "true") return;
+      if (clears) return smash("obstacle");
+      $("wheel").querySelector(".rc-give").click();
+    };
     if (pressed) $("wheel").querySelector("[role=slider]")?.focus({ preventScroll: true });
     if (pressed) scrollTo({ top: 0, behavior: "instant" });  // the picture, the control and the buttons fit together
   } catch (e) {
@@ -232,10 +300,14 @@ async function takeWheel(pressed = true) {
 function leaveWheel() {
   hands?.end();
   hands = null;
+  copy?.disconnect();
+  copy = null;
   $("wheel").hidden = $("breaks").hidden = true;
   $("show").classList.remove("driving");
+  $("press").parentElement.hidden = false;
   panel.record(run);
   render(false);
+  try { (own ? parent : window).history.replaceState(null, "", `?mode=${mode}#story`); } catch {}  // a reload opens the story again
   $("drive").focus({ preventScroll: true });
 }
 
@@ -245,6 +317,53 @@ function arrive() {
   if (!entered) return;
   $("show").tabIndex = -1;
   $("show").focus({ preventScroll: true });
+}
+
+// ---- on a phone the Demo is always drawn lying down: there is no upright way to drive it ----
+
+const WIDE = 667;        // px: the smallest phone lying down that the layout is made for, an iPhone SE. A smaller one gets it scaled
+const NOTE_MS = 2000;    // of the notice, each time the phone stands upright
+// A phone: a finger is the pointer, and its screen is too narrow for the stage while it stands. Not a tablet, and not a narrow window.
+const isPhone = () => matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 660;
+
+/** The page becomes a frame of itself, as big as the screen lying down. While the phone stands upright, the frame is drawn turned a
+ *  quarter to the right, so that whoever turns the phone by hand sees it straight, also with the rotation of the screen locked: a
+ *  notice that waited for the screen to turn would leave those people outside. When the screen turns by itself, the frame only
+ *  stops being turned, and the car goes on. Inside, the page is the one of a phone lying down: its layout, its touches and its
+ *  scrolling are the browser's own, so nothing there knows that it is turned. */
+function turn() {
+  document.documentElement.classList.add("turns");
+  const holder = Object.assign(document.createElement("div"), { className: "turn" });
+  const frame = Object.assign(document.createElement("iframe"), { src: location.href, title: "The Demo, lying down" });
+  const note = Object.assign(document.createElement("p"), { innerHTML: '<svg viewBox="0 0 96 96" aria-hidden="true"><rect x="31" y="14" width="34" height="68" rx="8"/><path d="M43 21h10"/></svg><b>Turn your phone</b>' });
+  note.setAttribute("role", "status");
+  holder.append(frame, note);
+  document.body.append(holder);
+  let upright = false, timer = 0, k = 1;
+  // Drawn smaller than it is, the frame gets its buttons taller by as much, so that a finger still has 44 px of the glass (viewer.css).
+  const tap = () => {
+    const page = frame.contentDocument?.documentElement;
+    page?.classList.toggle("scaled", k < 1);
+    page?.style.setProperty("--tap", `${44 / k}px`);
+  };
+  frame.addEventListener("load", tap);
+  const fit = () => {
+    const pad = getComputedStyle(holder), w = holder.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+    const h = holder.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom), stands = h > w;
+    const long = Math.max(w, h), short = Math.min(w, h);
+    k = Math.min(1, long / WIDE);
+    tap();
+    Object.assign(frame.style, { width: `${long / k}px`, height: `${short / k}px`,
+      transform: stands ? `translateX(${w}px) rotate(90deg) scale(${k})` : k < 1 ? `scale(${k})` : "" });
+    if (stands && !upright) {
+      note.classList.add("on");
+      clearTimeout(timer);
+      timer = setTimeout(() => note.classList.remove("on"), NOTE_MS);
+    } else if (!stands) note.classList.remove("on");
+    upright = stands;
+  };
+  new ResizeObserver(fit).observe(holder);
+  fit();
 }
 
 // ---- live: the box in big ----
@@ -330,7 +449,8 @@ if (mode === "live") {
 addEventListener("popstate", () => location.reload());  // Back and Forward between the card and what it opened
 ({ show: drawScene, reel } = buildScene($("frame"), await getJson("data/scene.json")));
 const REAL = "data/real-run.json";
-if (mode === "demo") startReplay("data/run.json");
+if (mode === "demo" && !own && window === top && isPhone()) turn();
+else if (mode === "demo") startReplay("data/run.json");
 else if (params.has("step") || location.hash === "#run") startReplay(REAL);
 else if (atHome && await fetch("live.json?after=0").then((r) => r.status !== 404, () => true)) watch((query, wait) => getJson(`live.json${query}`, { signal: AbortSignal.timeout(wait) }));
 else {
