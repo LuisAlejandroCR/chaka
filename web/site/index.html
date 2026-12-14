@@ -16,6 +16,8 @@
   <link rel="preload" href="assets/hero-poster.webp" as="image">
   <link rel="stylesheet" href="base.css">
   <link rel="stylesheet" href="landing.css">
+  <link rel="stylesheet" href="tour.css">
+  <script type="module" src="js/tour.js"></script>
   <script type="module" src="js/landing.js"></script>
   <noscript><link rel="stylesheet" href="noscript.css"></noscript>
 </head>
@@ -99,14 +101,83 @@
         <h2 id="notes-title" tabindex="-1">What is real</h2>
         <button type="button" id="close" aria-label="Close the notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
-      <dl>
-        <div><dt>Autopilot</dt><dd>Simulated. Nothing here drives by itself, and it is not for a real vehicle.</dd></div>
-        <div><dt>QNX</dt><dd>Real. The guard is a process on QNX 8.0, in a virtual machine on a laptop. The boards in the car do not run QNX.</dd></div>
-        <div><dt>Words</dt><dd>QNX answers AUTO, STOP or DRIVER. UNSURE means that no answer came from QNX.</dd></div>
-        <div><dt>Laser</dt><dd>It measures the distance to one point. It is not a LiDAR and it makes no map.</dd></div>
-        <div><dt>Picture</dt><dd>The picture is an illustration. It is not a photo or a film of the real car.</dd></div>
-        <div><dt>Demo</dt><dd>It replays a simulated record, event by event. It does not show how fast anything is, and its button sends nothing to a real car.</dd></div>
-      </dl>
+      <div class="tour" id="tour">
+        <section class="leg" data-tag="Illustration">
+          <div class="shot"><img loading="lazy" src="assets/tour/car.webp" width="1120" height="595" alt="A drawing of the small car on a table, with its screen and its sensors."></div>
+          <h3>Car</h3>
+          <p class="kind" data-tag="Illustration"><span class="mark"></span>Illustration</p>
+          <p class="says">The picture is an illustration.</p>
+          <p class="rest">It is not a photo or a film of the real car. There is no film of it yet, and its wheels have not been tested yet.</p>
+        </section>
+        <section class="leg" data-tag="Simulated">
+          <div class="shot drawn"><svg viewBox="0 0 480 300" role="img" aria-label="A dashed beam that touches one point of many. Its distance, 900 mm, is being typed.">
+            <path class="many" d="M300 40h160M300 80h160M300 120h160M300 160h160M300 200h160M300 240h160"/>
+            <path class="dash" d="M84 160H366"/><circle class="one" cx="380" cy="160" r="7"/><circle class="ring" cx="380" cy="160" r="16"/>
+            <rect class="part" x="34" y="132" width="50" height="56" rx="8"/><circle class="part" cx="68" cy="160" r="7"/>
+            <text x="112" y="138" class="big">900 mm</text><path class="caret" d="M250 106v38"/>
+          </svg></div>
+          <h3>Laser</h3>
+          <p class="kind" data-tag="Simulated"><span class="mark"></span>Simulated</p>
+          <p class="says">For now, the distance of the laser is typed by hand.</p>
+          <p class="rest">It measures the distance to one point. It is not a LiDAR and it makes no map. The distance sensors have not been tested yet.</p>
+        </section>
+        <section class="leg" data-tag="Simulated">
+          <div class="shot drawn"><svg viewBox="0 0 480 300" role="img" aria-label="A dashed steering wheel around a number: 90 percent sure.">
+            <circle class="dash" cx="240" cy="150" r="122"/><circle class="dash" cx="240" cy="150" r="70"/>
+            <path class="dash" d="M120 138h54M360 138h-54M240 220v50"/>
+            <text x="240" y="158" class="big mid">90 %</text><text x="240" y="182" class="small mid">sure</text>
+          </svg></div>
+          <h3>Autopilot</h3>
+          <p class="kind" data-tag="Simulated"><span class="mark"></span>Simulated</p>
+          <p class="says">The autopilot is simulated. Nothing here drives by itself.</p>
+          <p class="rest">It only says how sure it is, and that number is simulated too. It is not for a real vehicle.</p>
+        </section>
+        <section class="leg" data-tag="Real">
+          <div class="shot drawn"><svg viewBox="0 0 480 300" role="img" aria-label="A drawing of the two ESP32 boards, joined by the two twisted wires of a CAN bus.">
+            <g id="esp32"><rect class="part" x="30" y="52" width="104" height="186" rx="8"/><rect class="part" x="50" y="64" width="64" height="76" rx="3"/>
+              <path class="part" d="M56 84V70h10v12h10V70h10v12h10V70h12"/><path class="pins" d="M40 62v166M124 62v166"/><rect class="part" x="54" y="222" width="20" height="22" rx="3"/><rect class="part" x="90" y="222" width="20" height="22" rx="3"/><rect class="part" x="68" y="160" width="28" height="28" rx="2"/></g>
+            <use href="#esp32" x="316"/>
+            <path class="wire" d="M134 150c26 0 26 20 53 20s26-20 53-20 26 20 53 20 26-20 53-20"/><path class="wire two" d="M134 170c26 0 26-20 53-20s26 20 53 20 26-20 53-20 26 20 53 20"/>
+            <text x="240" y="132" class="small mid">CAN bus</text><text x="82" y="272" class="small mid">ESP32</text><text x="398" y="272" class="small mid">ESP32</text>
+          </svg><p class="note" data-tag="Illustration">Illustration, no photo yet</p></div>
+          <h3>Boards</h3>
+          <p class="kind" data-tag="Real"><span class="mark"></span>Real</p>
+          <p class="says">Two ESP32 boards talk over a CAN bus.</p>
+          <p class="rest">Both boards are real, and so is the bus. One of them carries its messages to QNX over Wi-Fi. The boards in the car do not run QNX.</p>
+        </section>
+        <section class="leg" data-tag="Real">
+          <div class="shot drawn"><div class="laptop"><p>QNX 8.0 <span>Recorded run</span></p><pre id="run"><i>answer reason            laser   sound</i>
+<b data-tone="auto">AUTO  </b> path clear       <i> 900 mm  900 mm</i>
+<b data-tone="stop">STOP  </b> obstacle ahead   <i> 200 mm  210 mm</i>
+<b data-tone="auto">AUTO  </b> path clear       <i> 900 mm  900 mm</i>
+<b data-tone="driver">DRIVER</b> sensors disagree <i> 900 mm  200 mm</i>
+<b data-tone="driver">DRIVER</b> driver took over <i> 900 mm  900 mm</i>
+<b data-tone="auto">AUTO  </b> path clear       <i> 900 mm  900 mm</i></pre></div></div>
+          <h3>QNX</h3>
+          <p class="kind" data-tag="Real"><span class="mark"></span>Real</p>
+          <p class="says">The guard runs on QNX 8.0, in a virtual machine on a laptop.</p>
+          <p class="rest">The guard is a process on that QNX, and not in the car. These are its answers in a recorded run with the real boards. QNX, the boards and the answers are real. The distances were typed by hand.</p>
+        </section>
+        <section class="leg" data-tag="Real">
+          <div class="shot"><ul class="words">
+            <li data-tone="auto"><img loading="lazy" src="assets/tour/auto.webp" width="320" height="240" alt=""><b>AUTO</b></li>
+            <li data-tone="stop"><img loading="lazy" src="assets/tour/stop.webp" width="320" height="240" alt=""><b>STOP</b></li>
+            <li data-tone="driver"><img loading="lazy" src="assets/tour/driver.webp" width="320" height="240" alt=""><b>DRIVER</b></li>
+            <li data-tone="unsure"><img loading="lazy" src="assets/tour/unsure.webp" width="320" height="240" alt=""><b>UNSURE</b> <span>no answer</span></li>
+          </ul><p class="note" data-tag="Illustration">Illustration</p></div>
+          <h3>Answer</h3>
+          <p class="kind" data-tag="Real"><span class="mark"></span>Real</p>
+          <p class="says">QNX answers AUTO, STOP or DRIVER.</p>
+          <p class="rest">UNSURE means that no answer came from QNX. The screen of the car shows the word. The scenes behind the words are illustrations.</p>
+        </section>
+        <section class="leg" data-tag="Simulated">
+          <div class="shot"><picture><source media="(max-width: 639px)" srcset="assets/tour/demo-phone.webp"><img loading="lazy" src="assets/tour/demo.webp" width="1120" height="623" alt="The demo page: a drawing of the car in front of a wooden block, and the word STOP."></picture><p class="note" data-tag="Illustration">Illustration</p></div>
+          <h3>Demo</h3>
+          <p class="kind" data-tag="Simulated"><span class="mark"></span>Simulated</p>
+          <p class="says">The demo replays a simulated record, event by event.</p>
+          <p class="rest">It does not show how fast anything is, and its button sends nothing to a real car.</p>
+        </section>
+      </div>
     </div>
   </dialog>
 </main>
