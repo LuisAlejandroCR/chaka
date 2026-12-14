@@ -14,9 +14,9 @@ test("the scene goes through the three states, stays on the one picked, and stop
   assert.equal(wait(20), "", "nothing runs out of sight");
   player.see(true);
   assert.equal(seen.join(" "), "clear");
-  assert.equal(wait(18), "stop clear driver clear unsure clear stop");
+  assert.equal(wait(22), "stop clear driver clear unsure clear stop");
   player.pick(1, true);
-  assert.equal(wait(12), "driver clear driver clear");
+  assert.equal(wait(14), "driver clear driver clear");
   player.toggle();
   assert.equal(wait(20), "");
   player.pick(2, false);

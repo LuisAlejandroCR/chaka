@@ -45,7 +45,7 @@ MEASURE = """() => {
   if (getComputedStyle(stage).display !== 'contents' && card.height && card.top < box(stage).top) bad.push('card out of the stage');
   return bad; }"""
 
-# The same for the landing. The boxes of the car and of the glass are in pixels of table.webp.
+# The same for the landing. The box of the car is in pixels of data/scene.json.
 LANDING = """() => {
   const bad = [], $ = (s) => document.querySelector(s), box = (e) => e.getBoundingClientRect();
   for (const e of document.querySelectorAll('a,button')) if (box(e).height > 0 && box(e).height < 44) bad.push('small ' + e.textContent);
@@ -54,10 +54,10 @@ LANDING = """() => {
   const f = box($('.photo .frame')), s = f.width / 2000;
   const part = (x, y, w, h) => ({ left: f.left + x * s, top: f.top + y * s, right: f.left + (x + w) * s, bottom: f.top + (y + h) * s });
   const layers = { title: box($('h1')), lead: box($('.lead')), go: box($('.go')), chain: box($('.chain')), answer: box($('.answer')), strip: box($('.strip')),
-    car: part(160, 500, 475, 425), glass: part(509, 101, 517, 649) };
-  const list = Object.entries(layers).filter(([n]) => innerWidth >= 1024 || (n !== 'car' && n !== 'glass'));
+    label: box($('.about .tag')), hold: box($('#hold')), car: part(160, 500, 475, 425) };
+  const list = Object.entries(layers).filter(([n]) => innerWidth >= 1024 || n !== 'car');
   list.forEach(([n, a], i) => list.slice(i + 1).forEach(([m, b]) => {
-    if (n + m !== 'carglass' && a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1) bad.push(n + ' over ' + m); }));
+    if (a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1) bad.push(n + ' over ' + m); }));
   if (layers.answer.right > innerWidth || layers.chain.right > innerWidth) bad.push('path cut');
   for (const e of document.querySelectorAll('.said, .state, .doors section, .tag')) if (e.scrollWidth > e.clientWidth + 1) bad.push('text out of ' + e.className);
   if (innerWidth < 1024) return bad;
@@ -94,7 +94,7 @@ def open_page(browser, size, errors, url=VIEWER, **context):
     page = browser.new_context(viewport=dict(zip(("width", "height"), size)), **context).new_page()
     page.on("console", lambda m: errors.append(m.text) if m.type in ("error", "warning") else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.on("request", lambda r: None if r.url.startswith(URL) else errors.append("outside request " + r.url))
+    page.on("request", lambda r: None if r.url.startswith((URL, "blob:")) else errors.append("outside request " + r.url))
     page.goto(url)
     page.wait_for_selector({VIEWER: "#cases button", LIVE: "#show:not([hidden])"}.get(url, "body"), state="attached")
     return page
@@ -149,7 +149,7 @@ def story(browser):
     expect(said).to_contain_text("STOP")
     page.wait_for_timeout(6000)
     small = page.eval_on_selector_all(".device", "(all) => all.map((d) => d.dataset.word + ': ' + d.dataset.cause + ' ' + d.dataset.clip)")
-    check(small == ["DRIVER: The sensors disagree home_loop", "STOP: Obstacle ahead stop_loop"], "landing: the two small screens say what is beside them", small)
+    check(small == ["STOP: Obstacle ahead stop_loop"], "landing: the small screen says what is beside it", small)
     check(pressed.inner_text() == "STOP" and page.evaluate("document.getAnimations().length") == 0, "landing: with reduced motion the player waits")
     for i, (word, line) in enumerate((("STOP", "QNX 8.0 · STOP · obstacle ahead · 200 mm / 210 mm"), ("DRIVER", "QNX 8.0 · DRIVER · sensors disagree · 900 mm / 200 mm"),
                                       ("UNSURE", "No answer from QNX · Wi-Fi lost"))):
@@ -204,7 +204,7 @@ def story(browser):
 
     page = browser.new_context(java_script_enabled=False, viewport={"width": 375, "height": 812}).new_page()
     page.goto(URL)
-    check(page.is_visible(".photo .table") and page.inner_text("#rules").count("\n") >= 2 and not page.is_visible("#play") and page.is_visible("#honesty dd") and page.evaluate(LANDING) == [],
+    check(page.evaluate("document.querySelector('.photo .film img').naturalWidth") == 1920 and page.inner_text("#rules").count("\n") >= 2 and not page.is_visible("#play") and page.is_visible("#honesty dd") and page.evaluate(LANDING) == [],
           "landing without JavaScript: the picture, the three rules, the links and the notes", page.evaluate(LANDING))
     page.context.close()
     check(not errors, "landing: no errors in the console", errors)
@@ -233,23 +233,36 @@ def film(browser):
             page.goto(URL)
             page.evaluate("document.querySelector('#story').scrollIntoView({ behavior: 'instant' })")
             if there:
-                page.wait_for_selector(".view video")
-                check((page.inner_text("#tag"), page.is_visible(".said"), page.locator("button.state").count(), page.evaluate("document.querySelector('.view video').controls")) == ("Real hardware", False, 0, True) and page.evaluate(LANDING) == [],
+                page.wait_for_selector(".view > video")
+                check((page.inner_text("#tag"), page.is_visible(".said"), page.locator("button.state").count(), page.evaluate("document.querySelector('.view > video').controls")) == ("Real hardware", False, 0, True) and page.evaluate(LANDING) == [],
                       "film: the file and one line put the real car there", page.evaluate(LANDING))
             else:
                 expect(page.locator("button.state")).to_have_count(3)
-                check((page.inner_text("#tag"), page.locator(".view video").count()) == ("Simulated preview", 0), "film: without the file the drawing stays, and says what it is")
+                check((page.inner_text("#tag"), page.locator(".view > video").count()) == ("Simulated preview", 0), "film: without the file the drawing stays, and says what it is")
             page.context.close()
 
 
-# What moves: the word and the cause of the card and of the small screen, what shows on it, and the road.
+# What moves: the word and the cause of the card and of the small screen, what shows on it, and the film of the car that drives.
 PICTURE = """() => {
   const $ = (s) => document.querySelector(s), d = $('#show .device'), seen = (e) => Boolean(e) && getComputedStyle(e).opacity === '1';
-  const block = $('[data-prop=block]'), line = $('#show .laser .core'), r = line.ownerSVGElement.getBoundingClientRect(), b = block.getBoundingClientRect();
+  const block = $('[data-prop=block]'), film = $('#show .film'), videos = [...film.querySelectorAll('video')];
   return { card: [$('#word').textContent, $('#cause').textContent], small: d && [d.dataset.word, d.dataset.cause], clip: seen(d) ? d.dataset.clip : null,
-    icon: seen($('#show .screen')) && [...document.querySelectorAll('#show .screen path')].filter(seen).map((p) => p.dataset.icon).join(), table: $('#table').src.split('/').pop(),
-    road: $('.road')?.dataset.motion, block: seen(block), away: new DOMMatrix(getComputedStyle(block).transform).m41,
-    touches: Math.abs(r.left + line.getAttribute('x2') * r.width / 2000 - b.left - b.width * .09) < 3 }; }"""
+    icon: seen($('#show .screen')) && [...document.querySelectorAll('#show .screen path')].filter(seen).map((p) => p.dataset.icon).join(), table: $('.table').naturalWidth,
+    film: film.dataset.film, shown: +getComputedStyle(film).opacity, plays: videos.filter((v) => !v.paused).map((v) => v.className).join(), block: seen(block) }; }"""
+
+# The film at rest for a word: it plays and hides the picture whole, or it is gone and nothing in it moves.
+RESTS = """({ clip, drives }) => {
+  const $ = (s) => document.querySelector('#show ' + s), loop = $('.loop'), opacity = getComputedStyle($('.film')).opacity;
+  return $('.device').dataset.clip === clip && $('.film').dataset.film === (drives ? 'drive' : 'off') && opacity === (drives ? '1' : '0') && loop.paused === !drives && $('.brake').paused; }"""
+
+# Presses a button and looks at every frame after it: what the film shows, how much of it and of the brake clip is seen, and what plays.
+FRAMES = """([press, time]) => new Promise((done) => {
+  const $ = (s) => document.querySelector('#show ' + s), film = $('.film'), [loop, brake] = [$('.loop'), $('.brake')], list = [];
+  document.querySelector(press).click();
+  const from = performance.now(), look = () => {
+    list.push({ film: film.dataset.film, shown: +getComputedStyle(film).opacity, over: +getComputedStyle(brake).opacity, loop: !loop.paused, brake: !brake.paused, at: brake.currentTime });
+    performance.now() - from < time ? requestAnimationFrame(look) : done(list); };
+  look(); })"""
 
 
 # How many lights of a fault breathe now, and in which colour.
@@ -258,28 +271,22 @@ PULSE = """() => document.getAnimations().filter((a) => a.effect.target?.classNa
 
 
 def picture(browser):
-    """The small screen, the road and the card say the same; without depth or without files the page stays as it was."""
+    """The small screen, the film and the card say the same; without depth or without files the page stays as it was."""
     errors = []
     page = open_page(browser, (1440, 900), errors, VIEWER + "&step=1")
-    page.wait_for_selector(".road[data-motion=moving]")
-    page.wait_for_selector(".device[data-clip=auto_loop]")
-    page.wait_for_timeout(1500)  # the road at its full speed
-    coming = []
+    page.wait_for_function("() => document.querySelector('#show .loop')?.currentTime > .2")
     for i, step in enumerate(STEPS):
         if i:
             page.click("#next")
-            at_once, light = page.evaluate(PICTURE), page.evaluate(PULSE)
-            fault = step["decision"] is None or step["reason"] in ("sensors disagree", "car silent")
-            check(light == [True] * fault, f"picture: step {i + 1}, {'the fault starts with its light' if fault else 'no fault and no light'}", light)
-            if step["scene"] == "block":
-                coming.append((at_once["away"] > 20, at_once["touches"]))
-            ok = at_once["card"] == at_once["small"]
-            page.wait_for_function("({word}) => document.querySelector('.device').dataset.clip === word && (document.querySelector('.road').dataset.motion === 'moving') === (word === 'auto_loop')",
-                                   arg={"word": {"AUTO": "auto_loop", "STOP": "stop_loop", "DRIVER": "home_loop"}.get(page.inner_text("#word"), "unsure_loop")}, timeout=8000)
-            rest = page.evaluate(PICTURE)
-            check(ok and rest["card"] == rest["small"] and rest["block"] == (step["scene"] == "block") and (not rest["block"] or (rest["away"] == 0 and rest["touches"])),
-                  f"picture: step {i + 1}, {' / '.join(rest['card'])}: one word and one cause, and the road {rest['road']}", (at_once, rest))
-    check(coming and all(all(c) for c in coming), "picture: the obstacle comes with the road, and the beam ends on it all the way", coming)
+        at_once, light = page.evaluate(PICTURE), page.evaluate(PULSE)
+        fault = step["decision"] is None or step["reason"] in ("sensors disagree", "car silent")
+        check(light == [True] * fault, f"picture: step {i + 1}, {'the fault starts with its light' if fault else 'no fault and no light'}", light)
+        word = page.inner_text("#word")
+        page.wait_for_function(RESTS, arg={"clip": {"AUTO": "auto_loop", "STOP": "stop_loop", "DRIVER": "home_loop"}.get(word, "unsure_loop"), "drives": word == "AUTO"}, timeout=8000)
+        page.wait_for_timeout(400)
+        rest = page.evaluate(PICTURE)
+        check(at_once["card"] == at_once["small"] == rest["card"] == rest["small"] and rest["block"] == (step["scene"] == "block"),
+              f"picture: step {i + 1}, {' / '.join(rest['card'])}: one word and one cause, and the car {'drives' if rest['plays'] else 'stands still'}", (at_once, rest))
     page.context.close()
     check(not errors, "picture: no errors in the console", errors)
 
@@ -288,6 +295,7 @@ def picture(browser):
         page.wait_for_selector(".device[data-clip=auto_loop]")
         page.evaluate("scrollTo(0, 5000)")
         page.wait_for_timeout(1500)
+        check(page.evaluate(PICTURE)["plays"] == "", f"picture: {name}, the film waits")
         page.evaluate("document.querySelector('#cases button:nth-child(4)').click(); document.querySelector('#next').click()")
         page.wait_for_timeout(1500)
         clip = page.get_attribute(".device", "data-clip")
@@ -295,7 +303,7 @@ def picture(browser):
         page.context.close()
 
     flat = "const m = matchMedia; matchMedia = (q) => q.includes('transform-3d') ? { matches: false } : m(q);"
-    for name, script, block in (("without depth", flat, None), ("without the clips", "", "**/*.clip"), ("without a part of the picture", "", "**/car.webp")):
+    for name, script, block in (("without depth", flat, None), ("without the clips", "", "**/*.clip"), ("without the film", "", "**/hero-*")):
         page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
         page.add_init_script(script)
         if block:
@@ -303,10 +311,89 @@ def picture(browser):
         page.goto(VIEWER + f"&step={FAULT}")
         page.wait_for_timeout(2000)
         got = page.evaluate(PICTURE)
-        want = {"without depth": (None, "driver", "table.webp", None), "without the clips": (None, "driver", "desk.webp", "still"),
-                "without a part of the picture": ("home_loop", False, "table.webp", None)}[name]
-        check((got["clip"], got["icon"], got["table"], got.get("road")) == want and got["card"] == ["DRIVER", "The sensors disagree"], f"picture: {name}, what was there stays", got)
+        want = ("home_loop", False) if name == "without the film" else (None, "driver")
+        check((got["clip"], got["icon"], got["table"], got["film"], got["shown"], got["plays"]) == (*want, 2000, "off", 0, "") and got["card"] == ["DRIVER", "The sensors disagree"], f"picture: {name}, what was there stays", got)
         page.context.close()
+
+
+FILMS = "() => performance.getEntriesByType('resource').filter((e) => /hero-(loop|brake)/.test(e.name)).map((e) => [e.name.split('/').pop(), e.startTime >= performance.getEntriesByType('navigation')[0].loadEventStart])"
+FIRST = "() => { const [page] = performance.getEntriesByType('navigation'); return page.encodedBodySize + performance.getEntriesByType('resource').filter((e) => e.startTime < page.loadEventStart).reduce((sum, e) => sum + e.encodedBodySize, 0); }"
+HOLDS = "() => [document.querySelector('#film video').paused, document.querySelector('#hold').getAttribute('aria-label'), document.querySelector('#hold').hidden]"
+
+
+def hero(browser):
+    """The film of the first screen: after the page, in one format, with a button that stops it; and only its first frame for who wants little."""
+    errors = []
+    page = open_page(browser, (1440, 900), errors, URL)
+    page.wait_for_selector("#hold:not([hidden])")
+    page.wait_for_function("() => document.querySelector('#film video').currentTime > .3")
+    video = page.evaluate("(({ muted, loop, playsInline, videoWidth }) => [muted, loop, playsInline, videoWidth])(document.querySelector('#film video'))")
+    check(video == [True, True, True, 1920] and page.inner_text(".about .tag") == "Illustration", "hero: the film plays without sound, again and again, and says what it is", video)
+    check(page.evaluate(FILMS) == [["hero-loop.webm", True]], "hero: it comes after the page, in one format, and only once", page.evaluate(FILMS))
+    check(0 < page.evaluate(FIRST) < 400_000, "hero: what comes before the page is ready is light", page.evaluate(FIRST))
+    while page.evaluate("document.activeElement.id") != "hold":
+        page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    got = [page.evaluate(HOLDS)]
+    page.evaluate("document.querySelector('#story').scrollIntoView({ behavior: 'instant' })")
+    page.wait_for_timeout(500)
+    page.evaluate("scrollTo({ top: 0, behavior: 'instant' })")
+    page.wait_for_timeout(500)
+    got.append(page.evaluate(HOLDS))
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(300)
+    check(got + [page.evaluate(HOLDS)] == [[True, "Play the film", False]] * 2 + [[False, "Pause the film", False]], "hero: the keyboard stops it, it stays so, and goes on", got + [page.evaluate(HOLDS)])
+    page.evaluate("document.querySelector('#story').scrollIntoView({ behavior: 'instant' })")
+    page.wait_for_timeout(500)
+    check(page.evaluate(HOLDS)[0], "hero: out of sight it does not play")
+    page.emulate_media(reduced_motion="reduce")
+    page.evaluate("scrollTo({ top: 0, behavior: 'instant' })")
+    page.wait_for_timeout(500)
+    check(page.evaluate(HOLDS) == [True, "Pause the film", True] and not page.is_visible("#film video"), "hero: who asks for less motion while it plays gets the first frame", page.evaluate(HOLDS))
+    page.context.close()
+    check(not errors, "hero: no errors in the console", errors)
+
+    saver = "Object.defineProperty(navigator, 'connection', { value: { saveData: true } })"
+    for name, script, motion, block, want in (("reduced motion", "", "reduce", None, 0), ("data saving", saver, "no-preference", None, 0), ("a missing file", "", "no-preference", "**/hero-loop.*", 1)):
+        for url in (URL, VIEWER + "&step=1"):
+            page, broken = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion=motion).new_page(), []
+            page.on("pageerror", lambda e: broken.append(str(e)))
+            page.add_init_script(script)
+            if block:
+                page.route(block, lambda r: r.fulfill(status=404))
+            page.goto(url)
+            page.wait_for_timeout(2000)
+            got = page.evaluate("[...document.querySelectorAll('.film')].slice(0, 1).map((f) => [f.dataset.film, getComputedStyle(f).opacity, f.querySelector('img').naturalWidth, [...f.querySelectorAll('video')].every((v) => v.paused && !v.videoWidth)])[0]")
+            check(got == ["drive", "1", 1920, True] and len(page.evaluate(FILMS)) == want and not page.locator("#hold:visible").count() and not broken,
+                  f"hero: with {name}, {'the viewer' if 'viewer' in url else 'the landing'} shows the first frame and nothing breaks", (got, page.evaluate(FILMS), broken))
+            page.context.close()
+
+
+def brakes(browser):
+    """The change from the film to the picture, frame by frame."""
+    errors = []
+    for step, name, softly in ((1, "an obstacle", False), (4, "sensors that disagree", True), (8, "the CAN cable", True), (12, "the Wi-Fi", True), (16, "QNX that goes away", True), (20, "the driver who takes it", True)):
+        page = open_page(browser, (1440, 900), errors, f"{VIEWER}&step={step}")
+        page.wait_for_function("() => document.querySelector('#show .loop')?.currentTime > .2 && document.querySelector('#show .brake').readyState > 2")
+        seen = page.evaluate(FRAMES, ["#next", 3200])
+        order, last = list(dict.fromkeys(f["film"] for f in seen)), seen[-1]
+        check(order == (["drive", "brake", "off"] if softly else ["drive", "off"] if seen[0]["film"] == "drive" else ["off"]) and (last["shown"], last["loop"], last["brake"]) == (0, False, False),
+              f"brakes: {name}, {'it brakes and then the picture comes' if softly else 'it stops dead'}", (order, last))
+        gone = [f for f in seen if f["film"] == "off"]
+        check(not any(f["loop"] or f["brake"] for f in gone) and len([f for f in gone if 0 < f["shown"] < 1]) > 1, f"brakes: {name}, nothing moves while the picture comes, and it comes little by little", gone[:3])
+        if softly:
+            check(gone[0]["at"] >= 1.5 and gone[0]["over"] == 1 and all(f["loop"] for f in seen if f["over"] < 1 and f["film"] != "off") and len([f for f in seen if 0 < f["over"] < 1]) > 1,
+                  f"brakes: {name}, the brake clip comes over the loop that still runs, and the car is still when it goes", gone[0])
+        check(page.evaluate(FILMS) == [["hero-loop.webm", True], ["hero-brake.mp4", True]] and page.evaluate(FIRST) < 400_000, f"brakes: {name}, the viewer loads one format, after the page", (page.evaluate(FILMS), page.evaluate(FIRST)))
+        page.context.close()
+    page = open_page(browser, (1440, 900), errors, f"{VIEWER}&step=4")
+    page.wait_for_function("() => document.querySelector('#show .loop')?.currentTime > .2 && document.querySelector('#show .brake').readyState > 2")
+    page.click("#next")
+    page.wait_for_selector("#show .film[data-film=brake]")
+    seen = page.evaluate(FRAMES, ["#back", 1000])
+    check({f["film"] for f in seen} == {"drive"} and (seen[-1]["shown"], seen[-1]["over"], seen[-1]["loop"], seen[-1]["brake"]) == (1, 0, True, False), "brakes: back to AUTO while it brakes, and it drives", seen[-1])
+    page.context.close()
+    check(not errors, "brakes: no errors in the console", errors)
 
 
 TIME = re.compile(r"\d\s*(ms|milliseconds?|seconds?|s)\b|\d\d:\d\d|\b20\d\d-|latency|timestamp", re.I)
@@ -903,8 +990,10 @@ def main():
                 landing(browser, name, shots if name == "chromium" else None)
                 every_step(browser, name, shots if name == "chromium" else None)
                 data(browser, name, shots if name == "chromium" else None)
-                if name != "webkit":  # the one of Playwright has no depth here: there the picture stays whole
+                if name != "webkit":  # the one of Playwright has no depth here
                     picture(browser)
+                    hero(browser)
+                    brakes(browser)
                 connect(browser, name, shots if name == "chromium" else None)
                 ways(browser, name)
                 if name == "chromium":

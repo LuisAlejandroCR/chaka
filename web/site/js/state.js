@@ -29,7 +29,7 @@ const LINKS = {
   qnx: { node: "qnx", tag: "lost" },
 };
 
-/** @returns what to show: the word, its tone (the name of a colour), its cause, whether QNX answered, if it is a fault, the two readings and the lost links. */
+/** @returns what to show: the word, its tone (the name of a colour), its cause, whether QNX answered, if it is a fault, if the car drives, the two readings and the lost links. */
 export function readState(step) {
   const lost = Array.isArray(step.lost) ? step.lost.filter((l) => l in LINKS) : [];
   const answered = WORDS.includes(step.decision) && !lost.includes("wifi") && !lost.includes("qnx");
@@ -38,11 +38,14 @@ export function readState(step) {
   const waiting = !answered && step.waiting === true;
   if (!answered && !waiting && !lost.length) tags.qnx = "no answer";  // QNX is there, and its guard is not
   const fault = !waiting && (!answered || (step.decision === "DRIVER" && step.reason !== "driver took over"));
+  // A person can drive or just have the wheel: the car only goes by when the line says so, and no line of today does.
+  const drives = answered && !fault && (step.decision === "AUTO" || (step.decision === "DRIVER" && step.moving === true));
   return {
     ...(waiting ? WAITING : !answered ? NO_ANSWER : fault ? FAULT : { word: step.decision, tone: step.decision.toLowerCase() }),
     cause: waiting ? "Waiting for QNX" : answered ? CAUSES[step.reason] ?? "You are driving" : lostCause(lost),
     answered,
     fault,
+    drives,
     lost,
     laser: reading(step.laser),
     sound: reading(step.sound),

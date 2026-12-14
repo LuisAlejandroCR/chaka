@@ -80,20 +80,39 @@ test("the colours are in one place", () => {
   const base = read("base.css"), root = base.match(/:root \{[^}]*\}/)[0];
   for (const css of [base.replace(root, ""), read("viewer.css"), read("landing.css")])
     assert.doesNotMatch(css, /:[^;{}]*(#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|white|black)\b)/i);
-  for (const js of ["scene", "screen", "road", "player", "state", "data", "viewer", "panel", "landing"])
+  for (const js of ["scene", "screen", "film", "player", "state", "data", "viewer", "panel", "landing"])
     assert.doesNotMatch(read(`js/${js}.js`), /["'`](#(?!000["'`])[0-9a-f]{3,8}\b|rgba?\(|hsla?\()/i, js);
   const night = root.match(/--night: (#\w+)/)[1];
   for (const page of [landing, viewer]) assert.ok(page.includes(`name="theme-color" content="${night}"`));
 });
 
 test("the picture has a place for everything that a line can name, and nothing stands in the way in AUTO", () => {
-  const scene = JSON.parse(read("data/scene.json")), files = [scene.table, scene.desk, scene.car.src, scene.road.tile, ...Object.values(scene.props).map((p) => p.src)];
+  const scene = JSON.parse(read("data/scene.json")), files = [scene.table, scene.poster, ...Object.values(scene.props).map((p) => p.src), ...read("js/film.js").match(/assets\/[\w-]+\.\w+/g)];
   for (const file of files) assert.ok(existsSync(new URL(`../site/${file}`, import.meta.url)), file);
   assert.equal(scene.screen.length, 4);
   for (const { scene: name, decision } of [...run.cases, ...real.cases].flatMap((c) => c.steps)) {
     assert.ok(name in scene.laser.to && name in scene.sound.to, name);
-    if (decision === "AUTO") assert.equal(name in scene.props, false, "the road runs: it would go through it");
+    if (decision === "AUTO") assert.equal(name in scene.props, false, "the car drives: it would go through it");
   }
+});
+
+test("the car drives in AUTO, and with a person only when the line says that it moves; in everything else it stands still", () => {
+  const person = { ...ok, decision: "DRIVER", reason: "driver took over" };
+  for (const [line, want] of [[ok, true], [person, false], [{ ...person, moving: true }, true], [{ ...ok, lost: ["wifi"] }, false], [{ ...ok, decision: "STOP", moving: true }, false],
+    [{ ...person, reason: "sensors disagree", moving: true }, false], [{ ...person, moving: true, lost: ["qnx"] }, false], [{ decision: null, waiting: true, moving: true }, false], [{}, false]])
+    assert.equal(readState(line).drives, want, JSON.stringify(line));
+  for (const { decision, ...line } of [...run.cases, ...real.cases].flatMap((c) => c.steps)) assert.equal(readState({ decision, ...line }).drives, decision === "AUTO", line.what);
+});
+
+test("both pages open on the first frame of the film, and say that it is an illustration", () => {
+  const { poster } = JSON.parse(read("data/scene.json"));
+  for (const page of [landing, viewer]) {
+    assert.ok(page.includes(`rel="preload" href="${poster}" as="image"`) && page.includes(`class="film"`) && page.includes(`<img src="${poster}"`));
+    assert.doesNotMatch(page, /<video|hero-(loop|brake)/, "the film comes after the page");
+    assert.match(page, /class="(tag|badge)">Illustration/);
+  }
+  const hero = landing.slice(landing.indexOf('id="photo"'), landing.indexOf('class="strip"')), s = readState(ok);
+  assert.ok(s.drives && hero.startsWith(`id="photo" data-tone="${s.tone}"`) && hero.includes(`id="word">${s.word}<`) && hero.includes(`id="cause">${s.cause}<`), "the card of the first screen says what its film does");
 });
 
 test("a missing reading is not a zero", () => {
@@ -113,7 +132,7 @@ test("the button is ready only where the record has a press", () => {
 test("nothing published carries a time", () => {
   for (const s of [...run.cases, ...real.cases].flatMap((c) => c.steps))
     assert.deepEqual(Object.keys(s).filter((k) => !["what", "press", "scene", "decision", "reason", "laser", "sound", "confidence", "lost"].includes(k)), []);
-  const files = ["index.html", "viewer.html", "404.html", "js/state.js", "js/scene.js", "js/viewer.js", "js/landing.js", "js/player.js", "js/panel.js", "data/hardware.json"];
+  const files = ["index.html", "viewer.html", "404.html", "js/state.js", "js/scene.js", "js/film.js", "js/viewer.js", "js/landing.js", "js/player.js", "js/panel.js", "data/hardware.json"];
   for (const page of [text, realText, ...files.map(read)]) assert.doesNotMatch(page, /\d\s*(ms|milliseconds?|seconds?|s)\b|\d\d:\d\d|latency/i);
 });
 
@@ -146,7 +165,6 @@ test("the landing is right before the script runs, and says what the player show
   const event = ({ case: id, step }) => run.cases.find((c) => c.id === id).steps[step - 1];
   assert.deepEqual(Object.values(states).map((s) => readState(event(s)).tone), ["stop", FAULT.tone, NO_ANSWER.tone]);
   assert.ok(landing.includes(`<code id="said">${recordLine(event(states.driver))}<`));
-  assert.ok(landing.includes(`id="cause">${readState(event(states.driver)).cause}<`));
   assert.match(landing, /id="tag">Simulated preview</, "until the film is there, whatever the label says");
   if (video) assert.ok(existsSync(new URL(`../site/${video}`, import.meta.url)), video);
 });
