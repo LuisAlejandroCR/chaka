@@ -526,6 +526,41 @@ static void the_button_of_the_car_asks_a_quiet_phone_for_the_brake() {
   phone_leaves();
 }
 
+// In D with HOLD, a button gives the car, and the phone that drives goes quiet right after it, keeping its seat. A brake that is
+// not heard any more is a brake let go: the car is taken back as soon as the phone is lost, before QNX says AUTO, whichever
+// button it was, and whether the phone stays away or comes back later without the brake.
+static void a_phone_that_goes_quiet_after_a_press_lets_the_brake_go() {
+  for (const bool car_button : {false, true}) {
+    for (const int back_at : {-1, 1500}) {
+      in_gear('D');
+      phone_talks("c 0 0 1 0 1", 700);  // HOLD only
+      says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+      turn();
+      const size_t before = sent.size();
+      const uint32_t pressed = clock_ms;
+      if (car_button) typed = "driver\n";
+      else phone("b", heard());
+      turn(5);
+      CHECK(gave_since(before));
+      uint32_t taken = 0;
+      bool set_off = false;
+      for (int ms = 0; ms < 3000; ++ms) {
+        if (ms % 100 == 0 && ms < 800) says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+        if (ms % 100 == 0 && ms >= 800) says(chaka::Takeover::Auto, chaka::TakeoverReason::PathClear);
+        if (back_at >= 0 && ms >= back_at && clock_ms % 50 == 0) phone("c 0 0 0 0 1", heard());
+        turn();
+        set_off = set_off || turning;
+        if (taken == 0 && sent.back().car.driver == chaka::DriverRequest::Take) taken = sent.back().at;
+      }
+      CHECK(phones.driver() != chaka::Phones::kNobody);  // the seat was kept all along
+      CHECK(taken != 0 && taken - pressed <= chaka::kRemoteLostMs && !set_off);
+      typed = "laser 900\nultra 900\ndriver\n";
+      turn(1600);
+      phone_leaves();
+    }
+  }
+}
+
 // Given with HOLD, a STOP comes before AUTO, the brake is let go during the STOP and then QNX says AUTO by itself: the car is taken
 // back, because the brake has to stay until AUTO, and a STOP is not AUTO.
 static void a_stop_before_auto_still_needs_the_brake() {
@@ -588,6 +623,7 @@ int main() {
   a_hand_while_the_brake_finger_is_waited_for_keeps_the_car();
   a_thumb_on_the_wheel_with_hold_is_not_waited_for();
   the_button_of_the_car_asks_a_quiet_phone_for_the_brake();
+  a_phone_that_goes_quiet_after_a_press_lets_the_brake_go();
   a_stop_before_auto_still_needs_the_brake();
   the_answer_to_nobody_took_is_not_withdrawn();
   the_lever_goes_to_d_before_the_car_is_given();

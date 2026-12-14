@@ -189,13 +189,16 @@ void poll_phones(uint32_t now) {
   if (motor_rule.state() == chaka::MotorState::Running) given_by_phone = false;
   // The page lets HOLD go when it hears AUTO. A STOP on the way is not AUTO: the brake still has to stay until then.
   if (decision_fresh(now) && decision.decision == chaka::Takeover::Auto) given_braked = false;
-  const bool gone = given_by_phone && !manual.here(now), let_go = given_braked && manual.here(now) && !manual.braked(now);
+  // A brake that is not heard any more is a brake let go: the phone went quiet or left after either button gave the car.
+  const bool gone = given_by_phone && !manual.here(now), let_go = given_braked && !manual.braked(now);
   if (gone || let_go) {
     given_by_phone = given_braked = false;
     motor_rule.driver(chaka::DriverRequest::Take);
     driver_requests.withdraw(now);
     send_car(now);
-    Serial.println(gone ? "driver: the phone that gave the car back is gone before it started" : "driver: the brake was let go before QNX said AUTO");
+    Serial.println(gone ? "driver: the phone that gave the car back is gone before it started"
+                   : manual.here(now) ? "driver: the brake was let go before QNX said AUTO"
+                                      : "driver: the brake is not heard any more before QNX said AUTO");
   }
   if (!manual.takes_the_car(motor_rule, decision, now)) return;
   given_by_phone = given_braked = false;
