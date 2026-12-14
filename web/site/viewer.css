@@ -35,6 +35,30 @@
 .status { padding: 4px 14px; border: 1px solid var(--edge); border-radius: 99px; color: var(--ink); font-size: .9375rem; }
 .status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; background: var(--tone, var(--mute)); }
 .note { font-size: .9375rem; }
+/* What answers and what is missing, a row each: a dot of its tone, the name, and what to do. */
+.rows { display: grid; gap: 8px; width: 100%; text-align: left; }
+.rows div { display: grid; grid-template-columns: 10px auto minmax(0, 1fr); align-items: baseline; gap: 0 10px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 10px; background: var(--night); }
+.rows div::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--mute); }
+.rows [data-tone="ok"]::before { background: var(--auto); }
+.rows [data-tone="bad"]::before { background: var(--stop); }
+.rows [data-tone="wait"]::before { background: var(--unsure); }
+.rows dt { color: var(--ink); font-weight: 700; font-size: .9375rem; white-space: nowrap; }
+.rows dd { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
+@media (max-width: 480px) {  /* a narrow phone: the name over what to do */
+  .rows div { grid-template-columns: 10px minmax(0, 1fr); }
+  .rows dt { white-space: normal; }
+  .rows dd { grid-column: 2; }
+}
+.steps-own { display: grid; gap: 6px; padding-left: 1.4em; text-align: left; }
+.steps-own code, .own a { overflow-wrap: anywhere; }
+.own a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); }
+.box:has(.rows:not([hidden])) .lead { display: none; }  /* the rows say more */
+/* Wide enough: the commands beside the rows, so that all of it fits in one screen. */
+@media (min-width: 1000px) {
+  .box:has(.own:not([hidden])) { max-width: 980px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; align-items: start; }
+  .box:has(.own:not([hidden])) > :not(.own) { grid-column: 1; }
+  .box .own { grid-column: 2; grid-row: 1 / span 9; padding: 0 0 0 28px; border-top: 0; border-left: 1px solid var(--edge); text-align: left; }
+}
 .mine { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--mute); font-size: .875rem; text-decoration: underline; text-underline-offset: 4px; }
 .mine:hover { color: var(--ink); }
 .own { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; padding: 16px 0 10px; border-top: 1px solid var(--edge); font-size: .9375rem; }
@@ -133,6 +157,16 @@ main { container: main / inline-size; margin-right: var(--side); }
 .cases [aria-pressed="true"] svg { stroke: var(--tone); }
 @media (max-width: 300px) { .cases { grid-template-columns: 1fr; } .transport { gap: 6px; } .transport #play { padding: 0 8px; } .transport #drive { padding: 0 10px; } .transport #drive span { display: none; } }
 .live .transport, .live .cases { display: none; }
+/* Live is the box in big: its small screen in the place of the scene, a red dot while the data is fresh, and the wheels under it. */
+.live :is(.scene, .chain, .break, .illustration) { display: none; }
+.boxview { order: 1; display: grid; gap: 8px; padding-top: 12px; }
+.device.big { position: static; opacity: 1; transform: none; width: 100%; height: auto; aspect-ratio: 4/3; border: 6px solid var(--night); border-radius: 14px; box-shadow: 0 0 0 1px var(--edge); }
+.onair { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: .9375rem; font-feature-settings: "tnum"; }
+.onair i { width: 10px; height: 10px; border-radius: 50%; background: var(--mute); }
+.onair b { color: var(--soft); letter-spacing: .08em; }
+.onair.fresh i { background: var(--stop); box-shadow: 0 0 8px var(--stop); }
+.onair.fresh b { color: var(--ink); }
+.wheels { color: var(--ink); font-size: 1.0625rem; }
 
 /* ---- somebody drives: the control in the place of the steps. Its look is remote.css; here only its room ---- */
 .transport #drive { font-weight: 700; border-color: var(--driver); white-space: nowrap; }
@@ -201,7 +235,10 @@ main { container: main / inline-size; margin-right: var(--side); }
 .files { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--edge); }
 .files button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; color: var(--bright); white-space: nowrap; }
 .files button:disabled { opacity: .4; cursor: default; }
-@media (max-width: 360px) { .verdict { margin-top: 4px; } .verdict:not([hidden]) + .readings { display: none; } }  /* the word first, and room for the steps */
+@media (max-width: 360px) {  /* the word first, and room for the steps, also when the cause takes two lines */
+  .verdict { margin-top: 4px; } .verdict:not([hidden]) + .readings { display: none; }
+  .drawer { height: clamp(354px, 58svh, 520px); } .recording main { padding-bottom: clamp(354px, 58svh, 520px); }
+}
 @media (min-width: 760px) {
   .recording { --side: 360px; }
   .drawer { inset: var(--bar) 0 0 auto; width: 360px; height: auto; border: 0; border-left: 1px solid var(--edge); border-radius: 0; }
@@ -216,6 +253,9 @@ main { container: main / inline-size; margin-right: var(--side); }
   .stage { display: block; position: relative; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16/9; overflow: hidden; container: stage / inline-size; }
   .stage > * { --u: 1cqw; }
   .scene { position: absolute; inset: 0; height: auto; margin: 0; max-height: none; }
+  .boxview { position: absolute; left: 2.6%; top: 3%; width: 52%; padding: 0; gap: calc(.8 * var(--u)); }
+  .onair, .wheels { font-size: max(.875rem, 1.4 * var(--u)); }
+  .onair i { width: max(10px, 1 * var(--u)); height: max(10px, 1 * var(--u)); }
   .leader { display: inline; }
   .show:has(.chain .lost) .leader polyline { stroke: var(--unsure); stroke-dasharray: 12 12; }
   .frame { inset: 0; width: 100%; transform: none; }

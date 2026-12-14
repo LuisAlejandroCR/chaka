@@ -27,6 +27,9 @@ const CAUSES = {
   "nobody took over": "Nobody took over",
 };
 
+// No answer reaches the page (gone, from viewer.js): it cannot know that QNX stopped. When the server says so, it is "QNX lost".
+const GONE = "The page lost its source";
+
 const LINKS = {
   can: { node: "can", tag: "silent" },
   wifi: { node: "bridge", tag: "no Wi-Fi" },
@@ -50,7 +53,7 @@ export function readState(step) {
   const drives = !blocked && ((answered && step.decision === "AUTO") || warning || (step.moving === true && step.decision !== "STOP"));
   return {
     ...(waiting ? WAITING : blocked ? { word: "STOP", tone: "stop" } : !answered ? NO_ANSWER : warning ? WARNING : fault ? FAULT : { word: step.decision, tone: step.decision.toLowerCase() }),
-    cause: waiting ? "Waiting for QNX" : blocked ? CAUSES["obstacle ahead"] : answered ? CAUSES[step.reason] ?? "You are driving" : lostCause(lost),
+    cause: waiting ? "Waiting for QNX" : blocked ? CAUSES["obstacle ahead"] : answered ? CAUSES[step.reason] ?? "You are driving" : step.gone === true ? GONE : lostCause(lost),
     still,
     left: warning ? reading(step.left) : null,
     raised: warning && step.raised === true,

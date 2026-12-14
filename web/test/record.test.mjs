@@ -28,6 +28,8 @@ test("without a fresh answer it says so, whatever the line says", () => {
   const said = (line) => [readState(line).word, readState(line).tone, readState(line).cause];
   assert.deepEqual(said({ ...ok, lost: ["wifi"] }), [NO_ANSWER.word, NO_ANSWER.tone, "No Wi-Fi"]);
   assert.deepEqual(said({ ...ok, lost: ["qnx"] }), [NO_ANSWER.word, NO_ANSWER.tone, "QNX lost"]);
+  assert.deepEqual(said({ decision: null, lost: ["qnx"], gone: true }), [NO_ANSWER.word, NO_ANSWER.tone, "The page lost its source"], "nothing reaches the page: it does not know that QNX stopped");
+  assert.equal(readState({ decision: null, lost: ["qnx"], gone: true, waiting: true }).cause, "Waiting for QNX", "and before the first answer it waits");
   assert.deepEqual(said({ ...ok, decision: "PROCEED" }), [NO_ANSWER.word, NO_ANSWER.tone, "The guard is not answering"]);
   assert.deepEqual(said({}), [NO_ANSWER.word, NO_ANSWER.tone, "The guard is not answering"]);
 });
@@ -126,7 +128,7 @@ test("both pages open on the first frame of the film, and say that it is an illu
   for (const page of [landing, viewer]) {
     assert.ok(page.includes(`rel="preload" href="${poster}" as="image"`) && page.includes(`class="film"`) && page.includes(`<img src="${poster}"`));
     assert.doesNotMatch(page, /<video|hero-(loop|brake)/, "the film comes after the page");
-    assert.match(page, /class="(tag|badge)">Illustration/);
+    assert.match(page, /class="(tag|badge)">(<span class="illustration">)?Illustration/);
   }
   const hero = landing.slice(landing.indexOf('id="photo"'), landing.indexOf('class="strip"')), s = readState(ok);
   assert.ok(s.drives && hero.startsWith(`id="photo" data-tone="${s.tone}"`) && hero.includes(`id="word">${s.word}<`) && hero.includes(`id="cause">${s.cause}<`), "the card of the first screen says what its film does");
@@ -156,7 +158,7 @@ test("nothing published carries a time", () => {
 test("the real run says what was real and what was typed, has its date once, and only words that the guard of QNX can say", () => {
   assert.deepEqual([real.source, real.date], [{ kind: "recorded", label: "Recorded on the real boards and QNX, events typed by hand" }, "2026-12-13"]);
   assert.ok(real.cases.some((c) => c.steps.some((s) => s.press)) && real.about.includes("the distances, the presses of the button and the faults were typed"));
-  assert.match(viewer, /The car is off right now\.<\/b> This is its last recorded run\./);  // and the label beside it, real.source, says what was typed
+  assert.match(viewer, /A recorded run\.<\/b> This is the last run of the car, not what it does now\./);  // and the label beside it, real.source, says what was typed
   assert.equal(realText.split(real.date).length, 2);
   assert.deepEqual([real.stop_mm, real.range_mm, real.cases.map((c) => c.id)], [run.stop_mm, run.range_mm, run.cases.map((c) => c.id).filter((id) => !["laser", "nobody"].includes(id))], "it was recorded before those two");
   const policy = readFileSync(new URL("../../qnx/takeover_guard/takeover_policy.c", import.meta.url), "utf8");
@@ -174,7 +176,7 @@ test("a simulated run says so, and the viewer is right before the script runs", 
   for (const part of [run.source.label, run.cases[0].steps[0].what, `id="word">${s.word}<`, `id="cause">${s.cause}<`, `${s.laser} mm`])
     assert.ok(viewer.includes(part), part);
   assert.ok(landing.includes(JSON.parse(read("data/scene.json")).credit));
-  assert.match(viewer, /class="badge">Illustration \u00b7 </, "the label stays on the picture");
+  assert.match(viewer, /class="badge"><span class="illustration">Illustration \u00b7 <\/span></, "the label stays on the picture, and Live, which has none, hides it");
 });
 
 test("the landing is right before the script runs, and says what the player shows", () => {

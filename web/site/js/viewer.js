@@ -1,12 +1,15 @@
 // viewer.js: the viewer. It draws the state and moves the replay, event by event; at every press of the driver button it gives
 // the person time to be the driver, because that is the rule it tells, and then goes on. Or the person drives: then drive.js has the car. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
-// reads; anywhere else it opens the card of connect.js, which leads to the recorded run, data/real-run.json, or to that server. The parts of the path that can fail are
+// reads; anywhere else it opens the card of connect.js, which leads to that server, to the car of the author, or to the recorded run, data/real-run.json. Live
+// shows no scene: it is the small screen of the box in big (screen.js), its two distances, the wheels and the age of the data, with a LIVE that is red only
+// for a real source (onAir of connect.js) and says SIMULATED for a made-up one. The parts of the path that can fail are
 // buttons of the replay, as the cards are. What each state says is in state.js, the picture in scene.js, and the drawer with the record and its two files in panel.js.
-import { LOCAL, askLocal, createCard } from "./connect.js";
+import { LOCAL, askLocal, createCard, onAir } from "./connect.js";
 import { SILENT, createDesk } from "./desk.js";
 import { addEvents, isOther, newRecording, toRun } from "./data.js";
 import { createPanel } from "./panel.js";
 import { buildScene, el } from "./scene.js";
+import { createScreen } from "./screen.js";
 import { allSteps, buttonAt, readState } from "./state.js";
 
 const $ = (id) => document.getElementById(id);
@@ -28,7 +31,7 @@ const getJson = async (path, options) => {
 
 // ---- the card ----
 
-let panel, drawScene, reel, limits = { stop: 300, range: 1200 };
+let panel, drawScene, reel, box = null, limits = { stop: 300, range: 1200 };
 const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
 
 function drawMeter(id, mm) {
@@ -42,7 +45,8 @@ function drawMeter(id, mm) {
 function draw(step, pace) {
   const s = readState(step);
   $("show").dataset.tone = s.tone;
-  drawScene(s, step.scene ?? "clear", pace);
+  if (box) box.show(s);
+  else drawScene(s, step.scene ?? "clear", pace);
   setText($("word"), s.word);
   setText($("cause"), s.cause);
   const more = s.left !== null ? `${s.left} s to take over` : s.still ? `Still there: ${s.still[0].toLowerCase()}${s.still.slice(1)}` : "";
@@ -243,31 +247,68 @@ function arrive() {
   $("show").focus({ preventScroll: true });
 }
 
+// ---- live: the box in big ----
+
+const FRESH = 2000;  // ms: an answer older than this is not called live any more
+
+/** The small screen of the box at the size of the stage, in the place of the scene, with what the box does not say in words. */
+function buildBox() {
+  const view = Object.assign(document.createElement("div"), { className: "boxview", id: "box" });
+  const air = Object.assign(document.createElement("p"), { className: "onair", id: "onair" });
+  air.append(document.createElement("i"), Object.assign(document.createElement("b"), { textContent: "LIVE" }), " ", Object.assign(document.createElement("span"), { id: "age" }));
+  const canvas = Object.assign(document.createElement("canvas"), { className: "device big", width: 640, height: 480 });
+  canvas.setAttribute("role", "img");
+  const wheels = Object.assign(document.createElement("p"), { className: "wheels", id: "wheels" });
+  view.append(air, canvas, wheels);
+  document.querySelector(".stage").prepend(view);
+  const screen = createScreen(canvas, { still: calm.matches });
+  calm.addEventListener("change", () => screen.setStill(calm.matches));
+  return {
+    show(s) {
+      screen.show(s);
+      canvas.setAttribute("aria-label", `The screen of the box: ${s.word}, ${s.cause}`);
+      setText(wheels, s.drives ? "Wheels turning" : s.word === "STOP" ? "Wheels stopped" : s.answered && s.word === "DRIVER" ? "Wheels: in the hands of the driver" : "Wheels: no word from QNX");
+    },
+    /** @param age ms since the last answer, or null before the first one. @param said what onAir() says of it: red only for a real
+     *  source that is fresh, and SIMULATED in its place for a made-up one. */
+    age(age, said) {
+      air.classList.toggle("fresh", said === "live" && age !== null && age < FRESH);
+      setText(air.querySelector("b"), said === "simulated" ? "SIMULATED" : "LIVE");
+      setText(air.querySelector("span"), age === null ? "no data yet" : `${(age / 1000).toFixed(1)} s ago`);
+    },
+  };
+}
+
 // ---- live, on the computer that runs QNX ----
 
 /** @param silent what to say when nothing answers. */
 async function watch(ask, silent = "The page gets no answer from the server on this computer.") {
   $("show").classList.add("live");
+  box ??= buildBox();
   $("press").setAttribute("aria-disabled", "true");
   setText($("press"), "Use the button on the car");
   setText($("hint"), "This page only watches. It sends nothing to the car.");
-  let before = "", decided = false, lost = 0, recording = newRecording();
+  let before = "", decided = false, lost = 0, got = null, said = "", recording = newRecording();
   panel = createPanel($("drawer"), $("record"));
   panel.record(toRun(recording));
   for (;;) {
-    let step = { decision: null, lost: ["qnx"] };
+    let step = { decision: null, lost: ["qnx"], gone: true };  // nothing reached the page: state.js says so, and not that QNX stopped
     let note = silent, label = "Live: no connection", state = "gone";
+    if (said === "live") said = "";  // no answer is never red; a made-up source keeps its name
     try {
       let answer = await ask(`?after=${recording.last}`, 1000);  // an old AUTO must not stay
       if (isOther(recording, answer)) answer = await ask("?after=0", 1000);
       step = answer.step;
+      got = performance.now();
       ({ note, label, state } = answer);
+      said = onAir(answer);
       recording = addEvents(recording, answer);
       if (answer.events.length) panel.record(toRun(recording));
     } catch {}  // what it already recorded stays, and can be downloaded
     decided ||= readState(step).answered;
     step = { ...step, waiting: !decided };
     const s = draw(step);
+    box.age(got === null ? null : performance.now() - got, said);
     setText($("source"), label);
     setText($("count"), label);
     panel.now(step, label, state);
@@ -298,14 +339,14 @@ else {
     history.pushState(null, "", `?mode=live${to}`);
   };
   createCard($("connect"), {
-    look: desk.look,
+    desk: desk.reach,
     live() { leave(""); watch(desk.ask, SILENT); },
-    async off() {
+    own() { leave(""); watch(askLocal); },
+    async recorded() {
       await getJson(REAL);  // without it there is nothing to open, and the card says so
       leave("#run");
       $("notice").hidden = false;
       startReplay(REAL, true).then(arrive);
     },
-    own() { leave(""); watch(askLocal); },
   });
 }

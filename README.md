@@ -152,6 +152,23 @@ writes down each case: what each sensor saw, the presses and how long it went fo
 To try the page with no board, run `python3 tools/host/fake_remote.py` in WSL2 and open `http://localhost:8090`.
 `python tools/remote/cut_pieces.py FOLDER` makes the pictures of the wheel, the lever and the pedals again from new photos.
 
+### 6. Watch it on the page
+
+`Live` on the page shows what the screen of the box shows, with the two distances and whether the wheels turn. It only reads:
+nothing on the page can move the car. From a new folder, after steps 1 to 4 once:
+
+```bash
+git clone https://github.com/LuisAlejandroCR/chaka
+cd chaka
+python tools/host/rehearse.py --stay   # checks the boards, then leaves QNX, the bridge and the guard running
+python web/live_server.py --qnx        # in another terminal; it prints the address of the page on this computer
+```
+
+Open that address, or open `Live` on the public page and press `Connect live`. It looks first on this computer and then for
+the car of the author. If nothing answers, the page stays on the card and says, row by row, what is missing: the page, the
+server on this computer, or QNX. Chrome and Edge ask once before a public page may read this computer: choose `Allow`. To see
+`Live` with no boards, run `python web/live_server.py --simulate`.
+
 ## Hardware
 
 Two ESP32-S3 DevKitC-1 N16R8, each with an SN65HVD230 CAN module (3.3 V). Wire CANH to CANH, CANL to CANL and a common ground;

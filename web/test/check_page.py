@@ -525,7 +525,8 @@ def recording(browser):
         check(len(table) == sum(len(c["steps"]) for c in run["cases"]) >= 5 and len(seen) == len(run["cases"][-1]["steps"]) and page.locator(".steps button").count() == 0,
               "live data: without the server the steps stay, and both files have them", (len(seen), len(table)))
         check(as_csv == "chaka-simulated.csv" and {r["source"] for r in table} == {"Simulated source"} == {run["source"]["label"]}, "live data: both files say that it is simulated", run["source"])
-        check(not TIME.search(str(table) + text + page.inner_text("main")), "live data: no times, in the page or in the files")
+        main = page.evaluate("document.querySelector('main').innerText.replace(document.querySelector('#onair').innerText, '')")  # the age of the data, which W3 asks for
+        check(not TIME.search(str(table) + text + main), "live data: no times, in the page or in the files")
         check(set(sent) == {"GET"}, "live data: the page only reads", set(sent))
         page.context.close()
         errors = [e for e in errors if "ERR_CONNECTION" not in e]
@@ -542,7 +543,8 @@ def recording(browser):
         expect(page.locator("#cause")).to_have_text("The sensors disagree")
         begins = page.evaluate(PULSE)
         page.wait_for_timeout(4000)
-        check((begins, page.evaluate(PULSE)) == ([True], []), "live data: the light of a fault breathes when it starts, and not at every answer", begins)
+        box = page.evaluate("() => [document.querySelector('#box canvas').dataset.word, document.querySelector('#box canvas').dataset.cause, getComputedStyle(document.querySelector('.scene')).display]")
+        check((begins, page.evaluate(PULSE), box) == ([], [], ["DRIVER", "The sensors disagree", "none"]), "live data: the box in big says the fault, and there is no scene to breathe", (begins, box))
         page.context.close()
     finally:
         p.kill()
@@ -728,10 +730,12 @@ def connect(browser, name, shots):
     page.focus("[data-part=mine]")
     page.keyboard.press("Enter")
     check((page.is_visible("#own"), page.inner_text("[data-part=command]"), status.is_visible()) == (True, "python web/live_server.py --qnx", False), f"{name} card: the small link opens the command")
-    page.focus("[data-part=search]")
+    page.focus("[data-part=connect]")
     check(not asked, f"{name} card: it asks nothing to this computer until the button", asked)
     page.keyboard.press("Enter")
-    expect(status).to_have_text("Waiting for QNX on this computer", timeout=6000)
+    expect(status).to_contain_text("Nothing live yet", timeout=6000)
+    server = lambda: (page.get_attribute("[data-part=server]", "data-tone"), page.inner_text("[data-part=server] dd"))  # noqa: E731
+    check(server()[0] == "bad" and page.is_visible("#own"), f"{name} W2 card: the row of this computer says that nothing runs, and the command opens", server())
     for size in SIZES:
         page.set_viewport_size(dict(zip(("width", "height"), size)))
         bad = page.evaluate(CARD)
@@ -739,14 +743,13 @@ def connect(browser, name, shots):
         bad += page.evaluate(CARD)
         page.click("[data-part=mine]")
         check(not bad, f"{name} card: it fits {size[0]}x{size[1]}", bad[:4])
-    page.click("[data-part=search]")
     page.set_viewport_size({"width": 1440, "height": 900})
 
     other = http.server.ThreadingHTTPServer(("127.0.0.1", 8013), Other)
     threading.Thread(target=other.serve_forever, daemon=True).start()
     try:
         page.wait_for_timeout(7000)
-        check(page.is_visible("#connect") and status.inner_text() == "Waiting for QNX on this computer", f"{name} card: another program on that port is not QNX")
+        check(page.is_visible("#connect") and server()[0] == "bad", f"{name} card: another program on that port is not QNX", server())
     finally:
         other.shutdown()
         other.server_close()
@@ -756,7 +759,7 @@ def connect(browser, name, shots):
             page.wait_for_selector("#show.live", timeout=12000)
         except Error:
             print("NOTE", name, "does not let the public page read from this computer", flush=True)
-            check(status.inner_text() == "Waiting for QNX on this computer" and "the address that the command prints" in page.inner_text("#own"), f"{name} card: it goes on waiting, and says the other way")
+            check(server()[0] == "bad" and "the address that the command prints" in page.inner_text("#own"), f"{name} card: it goes on waiting, and says the other way", server())
             return page.context.close()
         check(page.inner_text("#source") == "Simulated source" and not page.is_visible("#connect"), f"{name} card: the server starts, and the page goes live by itself")
         page.wait_for_timeout(6000)
@@ -770,8 +773,11 @@ def connect(browser, name, shots):
     page.go_back()
     page.wait_for_selector("#connect:not([hidden])")
     page.click("[data-part=connect]")
+    expect(status).to_contain_text("Nothing live yet", timeout=6000)
+    check(not page.is_visible("#show"), f"{name} W2 card: back goes to the card, and with nothing on Connect live shows no car")
+    page.click("[data-part=recorded]")
     page.wait_for_selector("#cases button")
-    check((page.inner_text("#source"), page.inner_text("#play-label"), page.is_visible("#notice")) == (REAL["source"]["label"], "Pause", True), f"{name} card: back goes to the card, and without a receiver Connect live plays the recorded run")
+    check((page.inner_text("#source"), page.inner_text("#play-label"), page.is_visible("#notice")) == (REAL["source"]["label"], "Pause", True), f"{name} card: and its own button plays the recorded run")
     page.goto("about:blank")
     page.goto(PUBLIC + "viewer?mode=live#run")
     page.wait_for_selector("#cases button")
@@ -790,7 +796,7 @@ def ways(browser, name):
     """The ways in and out of the card: Back and Forward, and an answer that comes late."""
     asked, held, slow = [], [], True
     page = public_page(browser, asked)
-    page.click("[data-part=connect]")
+    page.click("[data-part=recorded]")
     page.wait_for_selector("#cases button")
     for way, want in ((page.go_back, "#connect"), (page.go_forward, "#cases"), (page.go_back, "#connect")):
         way()
@@ -809,18 +815,19 @@ def ways(browser, name):
                 return held.pop()
             page.wait_for_timeout(100)
 
-    page.click("[data-part=mine]")
-    page.click("[data-part=search]")
+    page.click("[data-part=connect]")
     first = late()
     if not first:
         return print("NOTE", name, "does not let the public page read from this computer", flush=True) or page.context.close()
-    page.click("[data-part=mine]")
+    page.click("[data-part=recorded]")  # the person chose the recorded run before QNX answered
+    page.wait_for_selector("#cases button")
     first.fulfill(**answer)
     page.wait_for_timeout(1000)
-    check(page.is_visible("#connect") and not page.is_visible("#own") and not page.is_visible("#show"), f"{name} card: who closed it stays in the card, although QNX answers late")
+    check(page.is_visible("#cases") and not page.is_visible("#connect") and "live" not in page.get_attribute("#show", "class"), f"{name} card: who chose the recorded run keeps it, although QNX answers late")
+    page.go_back()
+    page.wait_for_selector("#connect:not([hidden])")
     slow = False
-    page.click("[data-part=mine]")
-    page.click("[data-part=search]")
+    page.click("[data-part=connect]")
     try:
         page.wait_for_selector("#show.live", timeout=8000)
     except Error:
@@ -905,8 +912,11 @@ def address(browser):
     page.goto(URL)
     page.click(".hero a >> text=See the real run")
     page.click("[data-part=connect]")
+    expect(page.locator(".status")).to_contain_text("Nothing live yet", timeout=6000)
+    check(not page.is_visible("#show"), "on this computer too, without a source, Connect live stays on the card")
+    page.click("[data-part=recorded]")
     page.wait_for_selector("#cases button")
-    check(page.inner_text("#source") == REAL["source"]["label"] and page.is_visible("#notice"), "on this computer too, without a source, See the real run and Connect live open the recorded run", page.inner_text("#source"))
+    check(page.inner_text("#source") == REAL["source"]["label"] and page.is_visible("#notice"), "on this computer too, without a source, its own button opens the recorded run", page.inner_text("#source"))
 
     page.context.close()
 
@@ -985,7 +995,7 @@ def live(browser):
             check(page.inner_text("#word") == before and "sends nothing" in page.inner_text("#hint"), "live: the button does nothing")
             p.kill()
             page.wait_for_timeout(2500)
-            gone = ("UNSURE", "QNX lost") if want[0] == "STOP" else ("DRIVER", "Waiting for QNX")  # lost, or never there
+            gone = ("UNSURE", "The page lost its source") if want[0] == "STOP" else ("DRIVER", "Waiting for QNX")  # lost, or never there
             check((page.inner_text("#word"), page.inner_text("#cause")) == gone and page.inner_text("#source") == "Live: no connection", "live: without the server it says so")
             page.context.close()
         finally:

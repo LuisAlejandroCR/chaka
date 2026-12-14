@@ -51,7 +51,8 @@ const looked = () => new Promise((r) => {
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** look: the answer when the car can be seen live, or null. ask: for watch() of viewer.js, at most one question per second. */
+/** look: the answer when the car can be seen live, or null. reach: for the rows of the card, whether the desk was reached at all
+ *  and its answer, live or not. ask: for watch() of viewer.js, at most one question per second. */
 export function createDesk({ get = fetchState, visible = looked } = {}) {
   let last = null, at = -Infinity;
 
@@ -65,6 +66,13 @@ export function createDesk({ get = fetchState, visible = looked } = {}) {
     async look() {
       const answer = await fresh().catch(() => null);
       return ["live", "no can"].includes(answer?.state) ? answer : null;  // QNX decides, and its word reaches the desk
+    },
+    async reach() {
+      try {
+        return { reached: true, answer: await fresh() };
+      } catch {
+        return { reached: false, answer: null };  // no network, or the browser refused
+      }
     },
     async ask(query) {
       if (!last || performance.now() - at > FRESH) {
