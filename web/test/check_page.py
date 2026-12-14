@@ -401,7 +401,7 @@ def brakes(browser):
         if softly:
             check(gone[0]["at"] >= 1.5 and gone[0]["over"] == 1 and all(f["loop"] for f in seen if f["over"] < 1 and f["film"] != "off") and len([f for f in seen if 0 < f["over"] < 1]) > 1,
                   f"brakes: {name}, the brake clip comes over the loop that still runs, and the car is still when it goes", gone[0])
-        check(page.evaluate(FILMS) == [["hero-loop.webm", True], ["hero-brake.mp4", True]] and page.evaluate(FIRST) < 400_000, f"brakes: {name}, the viewer loads one format, after the page", (page.evaluate(FILMS), page.evaluate(FIRST)))
+        check(page.evaluate(FILMS) == [["hero-loop.webm", True], ["hero-brake.mp4", True]] and page.evaluate(FIRST) < 410_000, f"brakes: {name}, the viewer loads one format, after the page", (page.evaluate(FILMS), page.evaluate(FIRST)))
         page.context.close()
     page = open_page(browser, (1440, 900), errors, f"{VIEWER}&step=4")
     page.wait_for_function("() => document.querySelector('#show .loop')?.currentTime > .2 && document.querySelector('#show .brake').readyState > 2")

@@ -170,6 +170,11 @@ class Check:
     def do(self, line):
         urllib.request.urlopen(f"http://127.0.0.1:{PORT}/do?{urllib.parse.quote(line)}").read()
 
+    def road(self, mm):
+        """What both sensors see. With one alone the car is let go slowly (row 11 of manual_drive.h), and that is another case."""
+        self.do(f"laser {mm}")
+        self.do(f"ultra {mm}")
+
     def said(self, since=0):
         return json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/said?{since}"))
 
@@ -281,19 +286,19 @@ def drive(browser, name, shots, car):
     p.down(1, ".rc-accel", 0.5, 0.1)
     c(c.motors(lambda s, l, r: l > 0), "and the next one drives")
 
-    c.do("laser 100")
+    c.road(100)
     c(c.wait(lambda: p.text(".rc-title") == "STOP") and c.motors(lambda s, l, r: (l, r) == (0, 0)), "row 7: an obstacle: STOP")
     c(p.page.locator(".rc-lock").is_visible() and not p.has(".rc-pct", "is-shown"), "the throttle is locked")
     c(c.wait(lambda: p.shown(".rc-shifter")) and p.has("[data-gear=R]", "is-suggested") and p.text(".rc-cause") == "Obstacle ahead · brake, then R",
       "the lever is back with R suggested: " + p.text(".rc-cause"))
     c(p.glows() and not p.has(".rc-brake", "is-pressed"), "and the brake glows as a request, not as if a thumb were on it")
     c.shot(p, "stop")
-    c.do("laser 900")
+    c.road(900)
     c.wait(lambda: p.text(".rc-title") == "DRIVER")
     mark = c.mark()
     c(not c.wait(lambda: any(m and int(m[2]) for m in map(MOTORS.match, c.said(mark))), 0.8) and p.now(".rc-accel") == 0,
       "the obstacle left and the thumb is still on the throttle: nothing moves until it touches again")
-    c.do("laser 100")
+    c.road(100)
     c.wait(lambda: p.text(".rc-title") == "STOP" and p.shown(".rc-shifter"))
     p.up(1)
     p.gear("R")
@@ -302,7 +307,7 @@ def drive(browser, name, shots, car):
     c(p.text(".rc-cause") == "Reverse manual control", "in R it says so: " + p.text(".rc-cause"))
     time.sleep(2.2)
     c(p.shown(".rc-shifter") and not p.shown(".rc-pill") and p.now(".rc-accel") > 0, "and in R the lever stays, also while the car moves")
-    c.do("laser 900")
+    c.road(900)
     c(p.has(".rc-give", "is-off"), "moving, the button is off")
     p.up(1)
     p.gear("D")
@@ -337,13 +342,13 @@ def drive(browser, name, shots, car):
         c.wait(lambda: not p.has(".rc-give", "is-off"))
         p.tap(3, ".rc-give")
         c.wait(lambda: p.text(".rc-title") == "AUTO") and c.motors(lambda s, l, r: s == "running")
-        c.do("laser 100")
+        c.road(100)
         c.do("qnx stop")
         c.wait(lambda: p.text(".rc-title") == "STOP" and p.shown(".rc-shifter"))
         mark = c.mark()
         p.down(1, where, 0.2 if where == ".rc-minus" else 0.5)
         took = c.wait(lambda: any("takes the control, from the phone" in line for line in c.said(mark)), 2)
-        c.do("laser 900")
+        c.road(900)
         c.do("qnx auto")
         time.sleep(1)
         c.wait(lambda: p.text(".rc-title") == "DRIVER")
@@ -467,7 +472,7 @@ def hold(browser, name, shots):
     """The brake that stays pressed, row by row, and the wheel that stays where it is left."""
     c = Check(name, shots)
     c.do("qnx driver")
-    c.do("laser 900")
+    c.road(900)
     p = Phone(browser, name)
     lit = lambda: p.has(LIT, "is-visible")
     still = lambda s, l, r: (l, r) == (0, 0)
@@ -519,7 +524,7 @@ def hold(browser, name, shots):
     time.sleep(0.6)
     p.down(1, ".rc-accel", 0.5, 0.3)
     c.motors(lambda s, l, r: l > 0)
-    c.do("laser 100")
+    c.road(100)
     c(c.wait(lambda: p.text(".rc-title") == "STOP") and not c.wait(lit, 0.8), "H7: an obstacle stops the car, and HOLD stays off")
     p.up(1)
     p.tap(1, ".rc-brake", 0.5, 0.7)
@@ -536,7 +541,7 @@ def hold(browser, name, shots):
     p.down(1, ".rc-accel", 0.5, 0.3)
     c(not lit() and c.motors(lambda s, l, r: l < 0 and r < 0), "H7: R, with one finger, and out")
     p.up(1)
-    c.do("laser 900")
+    c.road(900)
 
     # H6: each way of losing it, and it does not come back by itself.
     def again():
@@ -620,7 +625,7 @@ def pressed_before(browser, name, shots):
     c = Check(name, shots)
     c.do("qnx driver")
     c.do("ultra 900")
-    c.do("laser 900")
+    c.road(900)
     p = Phone(browser, name)
     c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.dressed())
     title, letter = lambda: p.text(".rc-title"), lambda: p.text(".rc-letter")
@@ -699,7 +704,7 @@ def paddles(browser, name, shots):
     """The paddles change the top speed in D and nowhere else."""
     c = Check(name, shots)
     c.do("qnx driver")
-    c.do("laser 900")
+    c.road(900)
     p = Phone(browser, name)
     level, off = lambda: p.text(".rc-level"), lambda: p.has(".rc-plus", "is-off") and p.has(".rc-minus", "is-off")
     turns = lambda pct: c.motors(lambda s, l, r: (l, r) == (pct, pct))
@@ -748,7 +753,7 @@ def gives(browser, name, shots):
     """Giving the car from R, N or P: the lever goes to D first, and whatever happens meanwhile leaves the car with the person."""
     c = Check(name, shots)
     c.do("qnx driver")
-    c.do("laser 900")
+    c.road(900)
     p = Phone(browser, name)
     c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.dressed())
     title, giving = lambda: p.text(".rc-title"), lambda: p.has(".rc-give", "is-giving")
@@ -757,7 +762,7 @@ def gives(browser, name, shots):
     def put_in(letter):
         p.lift()
         c.do("ultra 900")
-        c.do("laser 900")
+        c.road(900)
         c.wait(lambda: p.text(".rc-link-text") == "Connected" and title() == "DRIVER" and not giving() and p.shown(".rc-shifter"))
         for _ in range(3):
             p.tap(1, ".rc-brake", 0.5, 0.7)
@@ -817,7 +822,7 @@ def gives(browser, name, shots):
 
     def near():
         c.do("ultra 100")
-        c.do("laser 100")
+        c.road(100)
     for what, act in (("a thumb on the throttle", thumb), ("a finger on the wheel", lambda: p.down(1, ".rc-wheel", 0.1, 0.5)),
                       ("the brake", lambda: p.down(1, ".rc-brake", 0.5, 0.7)), ("a finger on the lever", lambda: p.down(1, "[data-gear=N]")),
                       ("the same button again", lambda: p.tap(1, ".rc-give")), ("an obstacle", near), ("a phone that is hidden", hide)):
@@ -843,7 +848,7 @@ def gives(browser, name, shots):
             c.do("driver")
             time.sleep(0.5)
             c.do("ultra 900")
-            c.do("laser 900")
+            c.road(900)
             c(not c.wait(lambda: title() == "AUTO", 2) and c.motors(still) and any("refused" in line for line in c.said(mark)),
               "T14: neither button gives it then, and when the obstacle goes nothing starts by itself")
             c(c.wait(lambda: not p.has(".rc-give", "is-off") and p.text(".rc-cause") == "Manual control", 1), "T14: and only then the button is lit again")
@@ -906,7 +911,7 @@ def two_drives(browser, name, shots, size):
     """The two drives of the author, with two thumbs: the left one is always on the wheel, the right one does all the rest."""
     c = Check(name, shots)
     c.do("qnx driver")
-    c.do("laser 900")
+    c.road(900)
     p = Phone(browser, name, size)
     where = f"{size['width']}x{size['height']}"
     lit = lambda: p.has(LIT, "is-visible")
