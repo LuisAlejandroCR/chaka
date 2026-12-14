@@ -14,8 +14,8 @@ const say = (text) => { if (live()) ws.send(text); };
 const remote = createRemote(document.getElementById("remote"), {
   keys: document,
   // A thumb that arrives or leaves is told at once: the brake does not wait for the next message.
-  onHands: (h) => { if (h.brake !== sent.brake || h.touched !== sent.touched) controls(); },
-  onGear: (letter) => order("g " + letter),
+  onHands: (h) => { if (h.brake !== sent.brake || h.touched !== sent.touched || h.foot !== sent.foot) controls(); },
+  onGear: (letter) => { controls(); order("g " + letter); },  // first, what the thumbs do now: no gear with the throttle pressed
   onButton: () => { controls(); order("b"); },  // first, that nothing is pressed any more: it would take the car again
 });
 
@@ -27,14 +27,15 @@ function controls() {
   if (!live() || !car || ws.bufferedAmount > 100) return;  // a network that is behind must not get a queue of old orders
   const h = sent = remote.hands;
   // "k" counts the obstacles that stopped the car: what was sent before this phone knew of one moves nothing forward.
-  order(`c ${h.throttle} ${h.steering} ${+h.brake} ${+h.touched} ${h.level} ${car.k}`);
+  // Touched is 2 when the only finger is the one on the brake: while the car is given, only that one is waited for.
+  order(`c ${h.throttle} ${h.steering} ${+h.brake} ${h.foot ? 2 : +h.touched} ${h.level} ${car.k}`);
   sentAt = Date.now();
 }
 
 function draw() {
   remote.show(car ? {
     link: mine ? "connected" : "watching", state: car.s, why: car.w, stillWrong: car.f, secondsLeft: car.t, raised: !!car.r,
-    gear: car.g, moving: !!car.m, givesBack: !!car.b, upright: portrait.matches,
+    gear: car.g, moving: !!car.m, givesBack: car.b === 1, giving: car.b === 2, near: car.b === 3, upright: portrait.matches,
   } : { link: "offline", upright: portrait.matches });
 }
 

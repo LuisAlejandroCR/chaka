@@ -49,6 +49,11 @@ window.finger = (kind, id, x, y) => {
 LOST = """globalThis.deaf ?? ['pointerup', 'pointercancel', 'lostpointercapture', 'touchend', 'touchcancel'].forEach((name) =>
   window.addEventListener(name, (e) => { if (deaf) e.stopImmediatePropagation(); }, true)); globalThis.deaf = true;"""
 
+# The link goes away, and no new one opens until linkBack().
+AWAY = """new Promise((done) => { const Real = WebSocket, send = Real.prototype.send;
+  Real.prototype.send = function () { Real.prototype.send = send; globalThis.linkBack = () => { globalThis.WebSocket = Real; };
+    globalThis.WebSocket = function () { return { readyState: 0, close() {}, send() {} }; }; this.close(); done(); }; })"""
+
 
 class Phone:
     """One page, and the fingers on it."""
@@ -61,7 +66,8 @@ class Phone:
         self.page.on("request", lambda r: self.hosts.add(urllib.parse.urlparse(r.url).netloc))
         self.page.add_init_script(FINGERS % ("false" if name == "chromium" else "true"))
         self.touches = self.context.new_cdp_session(self.page) if name == "chromium" else None
-        self.at = {}
+        self.at, self.sent = {}, []
+        self.page.on("websocket", lambda s: s.on("framesent", lambda text: self.sent.append(text)))
         self.page.goto(f"http://localhost:{PORT}/")
 
     def _send(self, kind, i):
@@ -206,7 +212,7 @@ def drive(browser, name, shots, car):
     c.do("qnx driver")
     p = Phone(browser, name)
     c(c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.shown(".rc-shifter")), "it connects, and standing still it shows the lever")
-    c(p.text(".rc-title") == "DRIVER" and "move to D" in p.text(".rc-cause"), "DRIVER, and how to start: " + p.text(".rc-cause"))
+    c(p.text(".rc-title") == "DRIVER" and p.text(".rc-cause") == "Tap the brake to hold the car", "DRIVER, and how to start: " + p.text(".rc-cause"))
     c(p.glows(), "the brake glows: it has to be held")
     c.shot(p, "parked")
     places = p.boxes()
@@ -306,7 +312,15 @@ def drive(browser, name, shots, car):
     c(c.wait(lambda: p.shown(".rc-shifter"), 0.3) and p.now(".rc-accel") == 0 and c.motors(lambda s, l, r: (l, r) == (0, 0)),
       "the pill brings the lever and lets go of the throttle, with the thumb still on it: the car stops")
     p.up(1)
-    c(c.wait(lambda: not p.has(".rc-give", "is-off")), "standing still, the button is lit")
+    c(c.wait(lambda: p.text(".rc-cause") == "Tap the brake to hold the car", 2) and p.has(".rc-give", "is-off"),
+      "S5: standing still in D with no brake, it says how to hold the car, and the button is off")
+    mark = c.mark()
+    p.tap(1, ".rc-give")
+    said = c.wait(lambda: p.text(".rc-cause") == "Brake first", 1)
+    time.sleep(0.8)
+    c(said and p.text(".rc-title") == "DRIVER" and not any(line.startswith("driver:") for line in c.said(mark)), "S4: pressed without the brake: Brake first")
+    p.tap(1, ".rc-brake", 0.5, 0.7)
+    c(c.wait(lambda: not p.has(".rc-give", "is-off") and p.text(".rc-cause") == "Manual control", 2.5), "with HOLD, the button is lit and the message is gone")
     c(p.boxes() == places, "after all this, the wheel, the pedals and the button did not move")
 
     p.tap(1, ".rc-give")
@@ -601,6 +615,293 @@ def hold(browser, name, shots):
     return c.failed
 
 
+def pressed_before(browser, name, shots):
+    """A thumb that was already there: on the throttle when the lever moves, and on the brake when the page finds the car again."""
+    c = Check(name, shots)
+    c.do("qnx driver")
+    c.do("ultra 900")
+    c.do("laser 900")
+    p = Phone(browser, name)
+    c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.dressed())
+    title, letter = lambda: p.text(".rc-title"), lambda: p.text(".rc-letter")
+    still, runs = lambda s, l, r: (l, r) == (0, 0), lambda s, l, r: s == "running" and l > 0 and r > 0
+
+    c.wait(lambda: title() == "DRIVER" and p.shown(".rc-shifter"))
+    time.sleep(0.4)
+    p.tap(1, ".rc-brake", 0.5, 0.7)
+    c.wait(lambda: p.has(LIT, "is-visible"))
+    p.down(1, ".rc-accel", 0.5, 0.2)
+    mark = c.mark()
+    p.tap(2, "[data-gear=D]")
+    why = c.wait(lambda: p.text(".rc-cause") == "Release the throttle to move the lever", 1)
+    time.sleep(0.8)
+    c(why and letter() == "P" and c.motors(still) and not any("driven by hand" in line for line in c.said(mark)),
+      "gear: HOLD in P and a thumb on the throttle: the lever says no, why, and no wheel moves")
+    p.up(1)
+    p.tap(2, "[data-gear=D]")
+    c(c.wait(lambda: letter() == "D") and p.has(LIT, "is-visible") and c.motors(still), "gear: without that thumb it goes to D, and the car waits")
+
+    def give():
+        p.lift()
+        c.wait(lambda: p.text(".rc-link-text") == "Connected" and title() == "DRIVER" and p.shown(".rc-shifter"))
+        for _ in range(3):  # for a while after a hand took it, the car still asks QNX for the person
+            p.tap(1, ".rc-brake", 0.5, 0.7)
+            c.wait(lambda: p.has(LIT, "is-visible") and not p.has(".rc-give", "is-off"), 1.5)
+            p.tap(1, ".rc-give")
+            if c.wait(lambda: title() == "AUTO", 2.5):
+                break
+        return c.motors(runs)
+
+    def away(what):
+        """In AUTO, with no link, this happens; then the link comes back."""
+        auto = give()
+        p.js(AWAY)
+        off = c.wait(lambda: p.text(".rc-link-text") == "Offline", 1)
+        time.sleep(0.5)
+        what()
+        time.sleep(0.5)
+        ran = c.motors(runs) and not p.has(".rc-brake", "is-pressed")
+        sent = len(p.sent)
+        p.js("linkBack()")
+        return auto and off and ran, sent
+    brakes = lambda sent: any(re.match(r"c 0 -?\d+ 1 2 ", m) for m in p.sent[sent:])  # 2: a finger, alone on the brake
+    back = lambda: c.wait(lambda: p.text(".rc-link-text") == "Connected")
+
+    ok, sent = away(lambda: p.down(1, ".rc-brake", 0.5, 0.7))
+    c(ok and c.wait(lambda: title() == "DRIVER") and c.motors(still) and brakes(sent) and p.has(".rc-brake", "is-pressed"),
+      "brake: pressed while the page looks for the car, and kept: in AUTO, it stops the car as soon as the link is back")
+    p.js(AWAY)
+    c.wait(lambda: p.text(".rc-link-text") == "Offline", 1)
+    loose = not p.has(".rc-brake", "is-pressed")
+    sent = len(p.sent)
+    p.js("linkBack()")
+    c(loose and back() and c.wait(lambda: brakes(sent) and p.has(".rc-brake", "is-pressed"), 2), "brake: pressed before the link went away, it still counts after")
+    p.up(1)
+    c(c.wait(lambda: p.sent[-1].split()[4] == "0", 1), "brake: and when the thumb leaves, no finger is told")
+
+    ok, sent = away(lambda: p.tap(1, ".rc-brake", 0.5, 0.7))
+    c(ok and back() and not c.wait(lambda: title() != "AUTO", 1.5) and not brakes(sent), "brake: let go before the link is back: the autopilot goes on")
+    ok, sent = away(lambda: p.down(1, ".rc-accel", 0.5, 0.2))
+    c(ok and back() and not c.wait(lambda: title() != "AUTO", 1.5) and all(m.startswith("c 0 0 0 0 ") for m in p.sent[sent:]),
+      "throttle: the same thumb there does not count: it has to be touched again")
+    p.up(1)
+    ok, sent = away(lambda: p.page.keyboard.down(" "))
+    back()
+    p.page.keyboard.down(" ")  # a key that is down repeats itself
+    c(ok and c.wait(lambda: title() == "DRIVER", 2) and c.motors(still) and brakes(sent), "brake: the space key, kept down, counts again too")
+    p.page.keyboard.up(" ")
+    c(not p.errors, f"no error in the page {p.errors}")
+    p.context.close()
+    return c.failed
+
+
+def paddles(browser, name, shots):
+    """The paddles change the top speed in D and nowhere else."""
+    c = Check(name, shots)
+    c.do("qnx driver")
+    c.do("laser 900")
+    p = Phone(browser, name)
+    level, off = lambda: p.text(".rc-level"), lambda: p.has(".rc-plus", "is-off") and p.has(".rc-minus", "is-off")
+    turns = lambda pct: c.motors(lambda s, l, r: (l, r) == (pct, pct))
+    c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.dressed())
+    time.sleep(0.4)
+    p.tap(1, ".rc-brake", 0.5, 0.7)
+    seen = []
+    for letter in "NPR":
+        p.tap(2, f"[data-gear={letter}]")
+        c.wait(lambda: p.text(".rc-letter") == letter)
+        p.tap(1, ".rc-plus")
+        p.page.keyboard.press("3")
+        seen.append((level(), off(), p.page.locator(".rc-plus").get_attribute("aria-disabled")))
+    c(seen == [("1", True, "true")] * 3, f"paddles: in N, P and R they are dimmed and change nothing {seen}")
+    c.shot(p, "paddles-off")
+    p.down(1, ".rc-accel", 0.5, 0.01)
+    c(turns(-40), "paddles: R with the throttle to the floor is speed 1")
+    p.tap(2, ".rc-plus")
+    c(level() == "1" and turns(-40), "paddles: and one more press while it goes back changes nothing")
+    p.up(1)
+    p.gear("D")
+    c(c.wait(lambda: p.text(".rc-letter") == "D") and level() == "1" and not off(), "paddles: in D they are lit, and it starts at 1")
+    p.down(1, ".rc-accel", 0.5, 0.01)
+    up = [turns(40)]
+    for pct in (60, 80):
+        p.tap(2, ".rc-plus")
+        up.append(turns(pct))
+    c(all(up) and level() == "3", f"paddles: in D, with the throttle to the floor, 40, 60 and 80 % {up}")
+    p.up(1)
+    for letter in "RD":
+        p.down(1, ".rc-brake", 0.5, 0.7)
+        c.wait(lambda: p.has(LIT, "is-visible"))
+        p.up(1)
+        p.tap(2, f"[data-gear={letter}]")
+        c.wait(lambda: p.text(".rc-letter") == letter)
+        p.down(1, ".rc-accel", 0.5, 0.01)
+        way = -40 if letter == "R" else 40
+        c(level() == "1" and turns(way), f"paddles: from speed 3, {letter} starts at 1 again: {way} %")
+        p.up(1)
+    c(not p.errors, f"no error in the page {p.errors}")
+    p.context.close()
+    return c.failed
+
+
+def gives(browser, name, shots):
+    """Giving the car from R, N or P: the lever goes to D first, and whatever happens meanwhile leaves the car with the person."""
+    c = Check(name, shots)
+    c.do("qnx driver")
+    c.do("laser 900")
+    p = Phone(browser, name)
+    c.wait(lambda: p.text(".rc-link-text") == "Connected" and p.dressed())
+    title, giving = lambda: p.text(".rc-title"), lambda: p.has(".rc-give", "is-giving")
+    still = lambda s, l, r: (l, r) == (0, 0)
+
+    def put_in(letter):
+        p.lift()
+        c.do("ultra 900")
+        c.do("laser 900")
+        c.wait(lambda: p.text(".rc-link-text") == "Connected" and title() == "DRIVER" and not giving() and p.shown(".rc-shifter"))
+        for _ in range(3):
+            p.tap(1, ".rc-brake", 0.5, 0.7)
+            c.wait(lambda: p.has(LIT, "is-visible"), 1)
+            p.tap(2, f"[data-gear={letter}]")
+            if c.wait(lambda: p.text(".rc-letter") == letter, 1) and p.has(LIT, "is-visible"):  # the first tap may only stop a car that rolls
+                break
+        return c.wait(lambda: not p.has(".rc-give", "is-off"))
+
+    for letter in "RNP":
+        lit = put_in(letter)
+        if letter == "N":
+            p.down(1, ".rc-wheel", 0.5, 0.06)
+            p.move(1, 50, 0)
+            p.up(1)
+        mark, sent = c.mark(), len(p.sent)
+        p.js("""window.film = []; (function look() { const is = (w, n) => document.querySelector(w).classList.contains(n), seen = [
+          document.querySelector('.rc-title').textContent, document.querySelector('.rc-letter').textContent, is('.rc-give', 'is-giving'),
+          getComputedStyle(document.querySelector('.rc-shifter')).visibility]; film.push([performance.now(), ...seen]);
+          seen[0] !== 'AUTO' && film.length < 600 && requestAnimationFrame(look); })()""")
+        p.tap(1, ".rc-give")
+        if letter == "R":
+            c.wait(giving, 1)
+            c(p.text(".rc-give") == "Giving to autopilot…" and p.shown(".rc-shifter") and not p.glows() and p.has("[data-gear=D]", "is-active")
+              and p.text(".rc-cause") == "In D · now the autopilot gets the car",
+              "give: it says so, with the lever in D: " + p.text(".rc-cause"))
+            c.shot(p, "giving")
+        auto = c.wait(lambda: title() == "AUTO") and c.motors(lambda s, l, r: s == "running" and l > 0 and r > 0)
+        film = p.js("film")
+        shown = [t for t, s, g, on, lever in film if on and g == "D" and lever == "visible"]
+        went, ran = c.when(mark, "gear D"), c.when(mark, "motors running")
+        c(lit and auto and shown and shown[-1] - shown[0] > 250 and ran - went >= 500 and sum(m.startswith("b ") for m in p.sent[sent:]) == 1,
+          f"give: from {letter}, one press: the lever is seen in D ({round(shown[-1] - shown[0]) if shown else 0} ms), and the car sets off "
+          f"{(ran or 0) - (went or 0)} ms after it got there")
+        mark = len(p.sent)
+        p.down(1, ".rc-brake", 0.5, 0.7)
+        c(c.wait(lambda: title() == "DRIVER") and any(re.match(r"c 0 -?\d+ 1 2 ", m) for m in p.sent[mark:]),
+          "row 5: in AUTO, the finger on the brake says that it is a finger, and takes the car")
+        p.up(1)
+        time.sleep(1.2)
+
+    put_in("R")
+    p.down(1, ".rc-accel", 0.5, 0.3)
+    c.motors(lambda s, l, r: l < 0)
+    mark = c.mark()
+    p.tap(2, ".rc-give")
+    off = p.has(".rc-give", "is-off")
+    c(off and c.motors(lambda s, l, r: l < 0) and not any(line.startswith("driver:") for line in c.said(mark)), "give: moving, the button is off and does nothing")
+    p.up(1)
+
+    def thumb():
+        p.down(1, ".rc-accel", 0.5, 0.2)
+
+    def hide():
+        p.js("Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});"
+             "document.dispatchEvent(new Event('visibilitychange'))")
+
+    def near():
+        c.do("ultra 100")
+        c.do("laser 100")
+    for what, act in (("a thumb on the throttle", thumb), ("a finger on the wheel", lambda: p.down(1, ".rc-wheel", 0.1, 0.5)),
+                      ("the brake", lambda: p.down(1, ".rc-brake", 0.5, 0.7)), ("a finger on the lever", lambda: p.down(1, "[data-gear=N]")),
+                      ("the same button again", lambda: p.tap(1, ".rc-give")), ("an obstacle", near), ("a phone that is hidden", hide)):
+        put_in("R")
+        mark = c.mark()
+        p.tap(1, ".rc-give")
+        in_time = c.wait(giving, 1)
+        act()
+        kept = c.wait(lambda: any("keeps the car" in line for line in c.said(mark)), 1)
+        c(in_time and kept and not c.wait(lambda: title() == "AUTO", 1.5) and c.motors(still) and
+          not any("motors running" in line or "driven by hand" in line or "asks QNX" in line for line in c.said(mark)),
+          f"give: in the middle, {what}: the car stays with the person, and still")
+        if what == "a thumb on the throttle":
+            c(p.now(".rc-accel") == 0 and p.text(".rc-letter") == "D", "give: and that thumb moves nothing, not even later")
+            p.up(1)
+            p.down(1, ".rc-accel", 0.5, 0.2)
+            c(c.motors(lambda s, l, r: l > 0 and r > 0), "give: touched again, it drives, in the D that the lever shows")
+        if what == "an obstacle":
+            c(p.text(".rc-cause") == "Stopped by an obstacle · shift to R" and p.has(".rc-give", "is-off") and p.has(LIT, "is-visible"),
+              "T14: HOLD does not hide the obstacle: " + p.text(".rc-cause"))
+            mark = c.mark()
+            p.tap(1, ".rc-give")
+            c.do("driver")
+            time.sleep(0.5)
+            c.do("ultra 900")
+            c.do("laser 900")
+            c(not c.wait(lambda: title() == "AUTO", 2) and c.motors(still) and any("refused" in line for line in c.said(mark)),
+              "T14: neither button gives it then, and when the obstacle goes nothing starts by itself")
+            c(c.wait(lambda: not p.has(".rc-give", "is-off") and p.text(".rc-cause") == "Manual control", 1), "T14: and only then the button is lit again")
+        p.js("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+    put_in("R")
+    near()
+    c(c.wait(lambda: p.has(".rc-give", "is-off")) and title() == "DRIVER", "give: in R, with something in the way, the button is off")
+    for letter in "RD":
+        put_in(letter)
+        p.down(1, ".rc-brake", 0.5, 0.7)
+        time.sleep(0.5)
+        mark = c.mark()
+        p.tap(2, ".rc-give")
+        waits = c.wait(giving, 1) and c.wait(lambda: p.text(".rc-cause").startswith("Let go of the brake"), 1)
+        time.sleep(1)
+        waits = waits and giving() and title() == "DRIVER" and not any("asks QNX" in line for line in c.said(mark))
+        p.up(1)
+        c(waits and c.wait(lambda: title() == "AUTO") and c.motors(lambda s, l, r: s == "running"),
+          f"S4: from {letter} with a finger on the brake: it waits for the finger to leave, and then the autopilot gets the car")
+        c.do("qnx driver")
+        c.motors(still)
+        time.sleep(1.2)
+    put_in("R")
+    p.down(1, ".rc-brake", 0.5, 0.7)
+    time.sleep(0.5)
+    mark = c.mark()
+    p.tap(2, ".rc-give")
+    waits = c.wait(giving, 1)
+    p.down(3, ".rc-wheel", 0.1, 0.5)
+    kept = c.wait(lambda: any("keeps the car" in line for line in c.said(mark)), 1)
+    p.up(1)
+    time.sleep(1.1)
+    p.up(3)
+    c(waits and kept and not c.wait(lambda: title() == "AUTO", 1.5) and c.motors(still) and not any("asks QNX" in line for line in c.said(mark)),
+      "F1: from R with a finger on the brake, a thumb on the wheel keeps the car, also once both have left")
+    put_in("D")
+    p.down(1, ".rc-wheel", 0.1, 0.5)
+    mark, sent = c.mark(), len(p.sent)
+    off = c.wait(lambda: p.has(".rc-give", "is-off"), 1)
+    p.tap(2, ".rc-give")
+    said = c.wait(lambda: p.text(".rc-cause") == "Let go of the wheel first", 1)
+    time.sleep(0.8)
+    c(off and said and title() == "DRIVER" and not giving() and not any(m.startswith("b ") for m in p.sent[sent:])
+      and not any(line.startswith("driver:") for line in c.said(mark)),
+      "F1: in D with HOLD and a thumb on the wheel, the button is off and says so, and nothing waits for that thumb")
+    p.up(1)
+    c(c.wait(lambda: not p.has(".rc-give", "is-off"), 1), "F1: and without that thumb it is lit again")
+    put_in("P")
+    c.do("driver")
+    c(c.wait(giving, 1) and c.wait(lambda: title() == "AUTO"), "give: and the button of the car does the same with one press")
+    c.motors(lambda s, l, r: s == "running")
+    c.do("qnx driver")
+    c.motors(still)
+    c(not p.errors, f"no error in the page {p.errors}")
+    p.context.close()
+    return c.failed
+
+
 def two_drives(browser, name, shots, size):
     """The two drives of the author, with two thumbs: the left one is always on the wheel, the right one does all the rest."""
     c = Check(name, shots)
@@ -858,19 +1159,31 @@ def share(browser, name, shots):
     c(js("log.hands.throttle === 60 && !log.hands.hold && !log.hands.brake") and not js(held), "site: and the up arrow lets HOLD go")
     key.up("ArrowUp")
     key.press("Enter")
-    c(js("log.presses === 1 && !log.hands.brake"), "site: Enter presses it")
+    c(js("log.presses === 0") and page.locator("#play .rc-cause").text_content() == "Brake first", "site: Enter presses it, and without the brake it only says so")
+    page.wait_for_timeout(400)  # HOLD comes only after HOLD_MS standing still, and the throttle was let go just now
+    key.press(" ")
+    key.press("Enter")
+    c(js("log.presses === 1 && log.hands.hold"), "site: with HOLD it asks, and HOLD stays until the state is AUTO")
     key.press("3")
-    c(js("log.hands.level === 3"), "site: 1, 2 and 3 are the speeds")
+    slow = js("log.hands.level === 1")
+    key.down(" ")
+    key.press("d")
+    key.up(" ")
+    key.press("3")
+    c(slow and js("log.hands.level === 3"), "site: 1, 2 and 3 are the speeds, and only in D")
 
     told = js("JSON.stringify(log)")
     for where in (".rc-brake", ".rc-accel", ".rc-wheel", ".rc-give", "[data-gear=P]"):
         mouse.click(*at("#mirror " + where))
     reached = []
     page.locator("#before").focus()
-    for _ in range(30):
+    for _ in range(30):  # the whole page, and no further: leaving the window lets go of everything, HOLD too
         key.press("Tab")
         reached.append(js("Boolean(document.activeElement.closest('#mirror'))"))
-    c(js("JSON.stringify(log)") == told and not any(reached), "site: nobody can touch the mirror, with the mouse or with the keyboard")
+        if js("document.activeElement.id === 'after'"):
+            break
+    walked = js("document.activeElement.id === 'after'")
+    c(js("JSON.stringify(log)") == told and walked and not any(reached), "site: nobody can touch the mirror, with the mouse or with the keyboard")
 
     x, y = at("#small .rc-wheel", 0.5, 0.15)
     mouse.move(x, y)
@@ -928,6 +1241,7 @@ def main():
             with sync_playwright() as play:
                 browser = getattr(play, name).launch()
                 failed += share(browser, name, a.shots) + pictures(browser, name, a.shots) + hold(browser, name, a.shots)
+                failed += pressed_before(browser, name, a.shots) + paddles(browser, name, a.shots) + gives(browser, name, a.shots)
                 failed += sum(two_drives(browser, name, a.shots, size) for size in (SIZE, LOW, SMALL))
                 failed += drive(browser, name, a.shots, car)
                 browser.close()
