@@ -6,7 +6,8 @@
 export const LOCAL = "http://127.0.0.1:8013/";
 export const AGAIN = 3000, TRIES = 20;  // between two looks, and how many before it stops: each look at the desk counts for the day
 const PATIENCE = 30000;  // for a browser that asks the person first
-export const GRACE = 1000;  // how long a look waits for this computer once the desk has answered: a question of the browser does not hold the author's car
+export const GRACE = 3000;  // how long a look waits for this computer: a question of the browser does not hold the author's car, and on
+                            // Windows a port where nothing runs takes about 2 s to say so
 
 const STATES = ["off", "no guard", "no bridge", "no wifi", "no can", "live"];
 const text = (v) => typeof v === "string" && v.length < 300;
@@ -105,7 +106,8 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
     if (!asking) {
       const mine = off = new AbortController();
       asking = local("", PATIENCE, mine.signal).then((a) => a, () => "none");
-      asking.then(() => { if (off === mine) asking = null; });  // a question that was called off leaves the newer one alone
+      // A question that was called off leaves the newer one alone. One that answers after its look ended wakes the next look.
+      asking.then((a) => { if (off === mine) { asking = null; if (choose(typeof a === "object" ? a : null, null)) hurry(); } });
     }
     return asking;
   }
@@ -127,8 +129,8 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
       asked.then((a) => { now.local = a; heard(); });
       Promise.all([
         allowed().then((a) => { now.allowed = a; draw(); }, () => {}),
-        desk().catch(() => ({ reached: false, answer: null })).then((d) => { now.desk = d; heard(); })
-          .then(() => Promise.race([asked, new Promise((r) => setTimeout(r, GRACE))])),
+        desk().catch(() => ({ reached: false, answer: null })).then((d) => { now.desk = d; heard(); }),
+        Promise.race([asked, new Promise((r) => setTimeout(r, GRACE))]),
       ]).then(async () => {
         now.allowed = await allowed().catch(() => null);  // after its question the browser may have changed its mind
         draw();
@@ -172,11 +174,11 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
     if (mine !== turn) return;  // cancel() left the button at rest, and a newer look may be on
     looking = false;
     hurry = () => {};
+    callOff();  // a question of the browser that is still open must not stay, over the car of the author or after the looking stopped
     rest();
     if (!here()) return;
     if (!found) return say("It stopped looking. Press Connect live to look again.", "unsure");
     say("");
-    callOff();  // a question of the browser that is still open must not stay over the car of the author
     found.which === "own" ? own(found.answer) : live(found.answer);
   }
 

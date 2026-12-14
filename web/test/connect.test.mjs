@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { AGAIN, GRACE, LOCAL, TRIES, choose, createCard, isLive, onAir, permission, rows } from "../site/js/connect.js";
+import { AGAIN, GRACE, LOCAL, askLocal, TRIES, choose, createCard, isLive, onAir, permission, rows } from "../site/js/connect.js";
 
 const read = (path) => readFileSync(new URL(`../site/${path}`, import.meta.url), "utf8");
 const source = { kind: "simulated", label: "Simulated source" };
@@ -194,6 +194,71 @@ test("once the car of the author is chosen, the question to this computer is cal
   parts.connect.on.click();
   await flush();
   assert.deepEqual(signals.map((s) => s?.aborted), [true]);
+});
+
+test("the question to this computer stops when it is called off", async () => {
+  const was = globalThis.fetch;
+  let signal = null;
+  globalThis.fetch = (url, options) => { signal = options.signal; return new Promise(() => {}); };
+  try {
+    const off = new AbortController();
+    askLocal("", 30000, off.signal).catch(() => {});
+    off.abort();
+    assert.equal(signal.aborted, true);
+  } finally {
+    globalThis.fetch = was;
+  }
+});
+
+test("the recorded run calls off the question to this computer", async () => {
+  const { parts, root } = fakeCard(), signals = [];
+  createCard(root, {
+    local: (query, wait, stop) => { signals.push(stop); return new Promise(() => {}); },
+    desk: async () => ({ reached: true, answer: null }), allowed: async () => "prompt",
+    live: () => {}, own: () => {}, recorded: async () => {},
+  });
+  parts.connect.on.click();
+  await flush();
+  await parts.recorded.on.click();
+  assert.deepEqual(signals.map((s) => s.aborted), [true]);
+});
+
+test("a question that was called off and answers late leaves the newer one alone", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { parts, root } = fakeCard(), waiting = [];
+  createCard(root, {
+    local: () => new Promise((r) => waiting.push(r)), desk: async () => ({ reached: true, answer: null }), allowed: async () => "prompt",
+    live: () => {}, own: () => {}, recorded: async () => {},
+  });
+  parts.connect.on.click();
+  await flush();
+  await parts.recorded.on.click();
+  parts.connect.on.click();
+  await flush();
+  waiting[0]({ ...answer, state: "off" });  // the first one answers now, late
+  await flush();
+  t.mock.timers.tick(GRACE);  // the look ends
+  await flush();
+  t.mock.timers.tick(AGAIN);  // and the next one starts
+  await flush();
+  assert.equal(waiting.length, 2, "the next look waits on the same question");
+});
+
+test("this computer allowed after its look ended opens at once, without the pause between looks", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { parts, root } = fakeCard(), opened = [], waiting = [];
+  createCard(root, {
+    local: () => waiting.length ? Promise.resolve(answer) : new Promise((r) => waiting.push(r)),
+    desk: async () => ({ reached: true, answer: null }), allowed: async () => "prompt",
+    live: () => opened.push("live"), own: () => opened.push("own"), recorded: async () => {},
+  });
+  parts.connect.on.click();
+  await flush();
+  t.mock.timers.tick(GRACE);  // the look ends without this computer
+  await flush();
+  waiting[0](answer);  // Allow, during the pause
+  await flush();
+  assert.deepEqual(opened, ["own"]);
 });
 
 test("a look that was left opens nothing, and does not hold the button", async () => {
