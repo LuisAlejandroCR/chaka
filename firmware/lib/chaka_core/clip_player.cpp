@@ -81,6 +81,13 @@ void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& 
   out.warning = !out.take_over && out.caption != Caption::YouAreDriving;
 }
 
+void note_sensors(ClipInput& in, bool car_alive, uint8_t car_flags) {
+  constexpr uint8_t kBoth = kLaserValid | kUltrasonicValid;
+  if (!car_alive || (car_flags & kBoth) == kBoth || in.scene != Scene::Home || in.caption != Caption::YouAreDriving) return;
+  in.caption = Caption::SensorMissing;
+  in.warning = true;
+}
+
 void name_cause(ClipInput& in, bool decided_ever) {
   if (in.caption != Caption::GuardSilent) return;
   if (!decided_ever) {

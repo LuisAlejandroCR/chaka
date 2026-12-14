@@ -691,7 +691,13 @@ static void test_an_obstacle_cuts_at_once() {
     r.decision(says(Takeover::Stop, 50), 1150);
     TEST_ASSERT_FALSE(r.tells_obstacle(51));
     r.decision(says(Takeover::Auto, 51), 1200);  // no fault: it goes on by itself
-    runs(r, 1200);
+    if (s[0] == kMissing || s[1] == kMissing) {  // but it stopped with one sensor: that forgot the hand-over, and a press is needed
+      stands(r, 1200);
+      TEST_ASSERT_FALSE(r.has_the_car());
+      r.driver(DriverRequest::GiveBack);
+      r.decision(says(Takeover::Auto, 51), 1250);
+    }
+    runs(r, 1250);
 
     r.decision(says(Takeover::TakeOver), 1300);
     runs(r, 1300);
@@ -1540,6 +1546,22 @@ static ClipInput heard(Takeover d, TakeoverReason r) {
 static const ClipInput kAuto = heard(Takeover::Auto, TakeoverReason::PathClear), kStop = heard(Takeover::Stop, TakeoverReason::Obstacle),
                        kButton = heard(Takeover::Driver, TakeoverReason::DriverTook), kFault = heard(Takeover::Driver, TakeoverReason::SensorsDisagree);
 
+// Row 10 of manual_drive.h on the box: while the person drives, a sensor that the car says does not answer is the cause.
+static void test_the_box_says_a_sensor_is_missing_while_the_person_drives() {
+  for (const uint8_t flags : {kLaserValid, kUltrasonicValid, uint8_t(0)}) {
+    ClipInput in = kButton;
+    note_sensors(in, true, flags);
+    TEST_ASSERT_TRUE(in.caption == Caption::SensorMissing && in.warning);
+    ClipInput stop = kStop, gone = kButton;  // an obstacle keeps its own cause; and a car that is not heard says nothing
+    note_sensors(stop, true, flags);
+    note_sensors(gone, false, flags);
+    TEST_ASSERT_TRUE(stop.caption == kStop.caption && gone.caption == Caption::YouAreDriving);
+  }
+  ClipInput in = kButton;
+  note_sensors(in, true, kLaserValid | kUltrasonicValid);
+  TEST_ASSERT_TRUE(in.caption == Caption::YouAreDriving && !in.warning);
+}
+
 static void test_clip_pack_reads_frames() {
   static TestPack t;
   ClipPack p;
@@ -2264,6 +2286,7 @@ int main(int, char**) {
   RUN_TEST(test_the_cause_names_the_missing_link);
   RUN_TEST(test_waiting_is_driver_and_losing_is_unsure);
   RUN_TEST(test_a_fresh_decision_keeps_its_own_cause);
+  RUN_TEST(test_the_box_says_a_sensor_is_missing_while_the_person_drives);
   RUN_TEST(test_the_words_wait_for_the_end_of_the_intro);
   RUN_TEST(test_clip_routes);
   RUN_TEST(test_auto_is_left_within_half_a_second);

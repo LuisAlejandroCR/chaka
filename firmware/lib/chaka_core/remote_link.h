@@ -61,13 +61,18 @@ struct CarView {
   bool near;                // something in the way, which the button waits for; also with the brake on, when the state is not STOP
   uint8_t cuts;             // ManualDrive::cuts()
   uint32_t said_ms;         // the clock of the car
+  const char* alone;        // rows 10 to 12 of manual_drive.h, for as long as they last; or empty
 };
 // Driving by hand towards something in the way is STOP here: QNX calls it DRIVER, because it is not the one who drives.
 CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const ManualDrive& drive, uint32_t now_ms);
 
+// What the phone says while one sensor at most watches the road (rows 10 to 12 of manual_drive.h). Empty: nothing to say.
+// From ManualDrive::alone(), lets_one_sensor() and capped().
+const char* alone_text(Alone a, bool lets_go, bool capped);
+
 // Car to phone: {"s":state,"w":why,"f":still wrong,"t":seconds,"r":raised,"g":gear,"m":moving,"b":gives back, or 2 while giving, or 3 near,
-// "k":cuts,"n":the clock of the car}
-constexpr size_t kViewSize = 160;
+// "k":cuts,"n":the clock of the car,"a":alone}
+constexpr size_t kViewSize = 224;
 void write_view(char* out, size_t size, const CarView& v);
 
 // What a browser says of the page that opens the socket: only the one that the car itself serves may.

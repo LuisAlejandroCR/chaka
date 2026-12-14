@@ -262,6 +262,29 @@ static void a_missing_sensor_warns_and_both_stop_the_car() {
     }
 }
 
+// Never AUTO with one sensor (Q12 of the spec of manual driving): with one of them silent the button does nothing, however
+// many times it is pressed. Back, the car stays the driver's until the next press.
+static void never_auto_with_one_sensor() {
+    for (const bool laser : {false, true}) {
+        Bench b;
+        b.step(10);
+        (laser ? b.car.laser_valid : b.car.ultrasonic_valid) = false;
+        for (int i = 0; i < 5; i++) {
+            b.press();
+            for (int j = 0; j < 20; j++) {
+                b.step();
+                CHECK(b.now_says().decision != TAKEOVER_AUTO);
+            }
+        }
+        CHECK(b.refuses(REASON_SENSOR_MISSING));
+        (laser ? b.car.laser_valid : b.car.ultrasonic_valid) = true;
+        b.step(20);
+        CHECK(b.now_says().decision == TAKEOVER_DRIVER);
+        b.press();
+        CHECK(b.drives());
+    }
+}
+
 static void warns_when_confidence_is_low() {
     Bench b = healthy();
     b.pilot.confidence_pct = TAKEOVER_CONFIDENCE - 1;
@@ -1100,6 +1123,7 @@ static void a_decision_on_its_way_does_not_know_the_obstacle() {
 
 static void reads_the_frames_of_the_firmware() {
     CHECK(chaka::kObstacleMm == TAKEOVER_STOP_MM);      // the car cuts by itself where this rule says STOP
+    CHECK(chaka::kAgreeMm == TAKEOVER_AGREE_MM);        // and calls a doubt what this rule calls one
     // and ends a warning by itself only when this rule did not: its DRIVER has half a second to arrive
     CHECK(chaka::kWarningMaxMs == TAKEOVER_WARN_MS + TAKEOVER_TELL_MS + 500);
     chaka::CarStatus in;
@@ -1172,6 +1196,7 @@ int main() {
     a_moving_obstacle_never_needs_the_button();
     a_sensor_that_flickers_ends_in_driver();
     a_missing_sensor_warns_and_both_stop_the_car();
+    never_auto_with_one_sensor();
     warns_when_confidence_is_low();
     a_silent_pilot_warns_and_a_silent_car_does_not();
     deadline_pulse_loses_to_a_newer_frame();

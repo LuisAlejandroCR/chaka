@@ -72,6 +72,7 @@ void note_frame(const chaka::CanFrame& f, uint32_t now) {
   chaka::BmsStatus s;
   if (chaka::unpack(f, c)) {
     car_seen.seen(now);
+    model.car_flags = c.flags;
     alarm_rule.car_says(c, now);
     if (c.flags & chaka::kAsksByItself) model.decided_ever = true;  // it heard QNX before: this box was reset
   } else if (chaka::unpack(f, w)) {

@@ -38,6 +38,10 @@ struct ClipInput {
 // The scene and the cause of a decision, only while the link and the decision are fresh.
 void read_decision(bool qnx_alive, bool decision_fresh, const TakeoverDecision& d, ClipInput& out);
 
+// While the person drives, a sensor that the car says does not answer is the cause, for as long as it lasts (row 10 of
+// manual_drive.h): it drives at speed 1 because of it.
+void note_sensors(ClipInput& in, bool car_alive, uint8_t car_flags);
+
 // Without a decision, the cause is the link that is missing: one still awaited until QNX decides for the first time, one
 // that was lost after that.
 void name_cause(ClipInput& in, bool decided_ever);

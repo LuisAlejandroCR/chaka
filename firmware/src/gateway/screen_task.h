@@ -13,6 +13,7 @@
 // AlarmRule::shows), and whether it is still fresh.
 struct ScreenModel {
   bool car_alive = false;       // its frames arrive on the bus
+  uint8_t car_flags = chaka::kLaserValid | chaka::kUltrasonicValid;  // of its last CarStatus: which sensors answer
   chaka::BusState bus = chaka::BusState::Stopped;
   bool wifi_up = false;
   bool qnx_alive = false;
