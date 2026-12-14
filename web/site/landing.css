@@ -130,6 +130,9 @@ footer { padding: 8px var(--side) 24px; color: var(--soft); text-align: center; 
   .hero .leader { display: inline; }
   .leader polyline { vector-effect: non-scaling-stroke; stroke-width: 1px; }
   .leader circle { r: 5px; }
+  .hero .leader { transition: opacity .2s; }
+  .behind .leader { opacity: 0; }
+  .behind .chain { --back: color-mix(in srgb, var(--night) 78%, transparent); background: var(--back); border-radius: 4px; box-shadow: 0 0 0 7px var(--back); }
   /* The end of the line on the picture is at 682, 908 (scene.json). */
   .path { position: absolute; display: block; left: calc(622 * var(--s)); right: calc(2.4cqw + 24px); bottom: calc(77 * var(--s)); padding: 11px 0 8px 8px; border: solid var(--ink); border-width: 0 1px 1px 0; }
   .chain { width: max-content; flex-wrap: nowrap; white-space: nowrap; font-size: max(.75rem, 1.36cqw); }

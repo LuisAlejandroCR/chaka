@@ -25,11 +25,14 @@ atHash();
 // ---- the first screen: the story of the states, whose words change with the film. Without it the HTML says AUTO, as the poster ----
 
 const MOMENTS = [  // second, tone, word, cause
-  [0, "auto", "AUTO", "Path clear"], [3.1, "unsure", "TAKE OVER", "A sensor is missing"], [8, "unsure", "TAKE OVER", "Slowing down"],
-  [10.2, "driver", "DRIVER", "You are driving"],
+  [0, "auto", "AUTO", "Path clear"], [2.5, "stop", "STOP", "Obstacle ahead"], [5.25, "auto", "AUTO", "Path clear"],
+  [7, "unsure", "TAKE OVER", "A sensor is missing"], [8.5, "unsure", "TAKE OVER", "Slowing down"], [10, "driver", "DRIVER", "You are driving"],
+  [13.8, "auto", "AUTO", "Path clear"],
 ];
+const BEHIND = [9.8, 14.7];  // the camera goes round the car and comes back: the line from the car to the words has nothing to point at
 let moment = MOMENTS[0];
 function tell(second) {
+  $("photo").classList.toggle("behind", second > BEHIND[0] && second < BEHIND[1]);
   const now = MOMENTS.findLast(([from]) => second >= from);
   if (now === moment) return;
   moment = now;
@@ -38,7 +41,7 @@ function tell(second) {
   $("word").textContent = word;
   $("cause").textContent = cause;
 }
-const hold = $("hold"), drives = createFilm($("film"), { film: STORY, from: .35, told: tell, changed: () => {
+const hold = $("hold"), drives = createFilm($("film"), { film: STORY, told: tell, changed: () => {
   hold.hidden = !drives.plays;
   if (!drives.plays) tell(0);  // back to the poster
 } });
