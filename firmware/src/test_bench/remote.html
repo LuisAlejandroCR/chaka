@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- remote.html: the frame of the page that drives the car from a phone. firmware/join_remote_page.py puts in it the control
+     (web/site/remote.css and web/site/js/remote.js, the same files as the public site) and its connection (remote_page.js), and
+     the car serves the result in one compressed file. Open it with tools/host/fake_remote.py: alone it shows nothing. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#09090A">
+<link rel="icon" href="data:,">
+<title>chaka remote</title>
+<style>
+html,body{position:fixed;inset:0;margin:0;overflow:hidden;background:#09090A;overscroll-behavior:none}
+#remote{position:fixed;inset:0}
+/*[remote.css]*/
+</style>
+</head>
+<body>
+<main id="remote"></main>
+<script type="module">
+//[remote.js]
+//[remote_page.js]
+</script>
+</body>
+</html>

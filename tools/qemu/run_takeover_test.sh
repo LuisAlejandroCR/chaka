@@ -64,6 +64,9 @@ NOBODY="nobody took over"
 hands_back() {
   expect "$1" DRIVER "${2:-$BUTTON}"
   check "$1" "/dev/chaka/decision: still wrong: none" decision_has '^still wrong: none$'
+  if [ "${2:-}" = "$NOBODY" ]; then   # the first press only answers the warning
+    say "driver give"; expect "first press" DRIVER "$BUTTON"; stays "first press" "it answers, and gives nothing back"
+  fi
   say "driver give"; expect "button" AUTO "$CLEAR"
 }
 # warned <case> <command> <cause>: it fails in AUTO, the autopilot goes on, and the person answers with the button.

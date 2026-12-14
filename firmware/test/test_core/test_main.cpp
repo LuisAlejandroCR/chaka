@@ -11,6 +11,7 @@
 #include "clip_player.h"
 #include "demo_frames.h"
 #include "chaka_wire.h"
+#include "manual_tests.h"
 #include "motor_rule.h"
 #include "sounds.h"
 #include "strip.h"
@@ -292,7 +293,7 @@ static void test_the_bytes_of_the_warning() {
   d.reason = TakeoverReason::NobodyTook;
   f = pack(d);
   TEST_ASSERT_TRUE(old_firmware_refuses(f));
-  TEST_ASSERT_TRUE(unpack(f, o) && button_gives_back(o));
+  TEST_ASSERT_TRUE(unpack(f, o) && !button_gives_back(o));  // the first press only answers
   d.still_wrong = TakeoverReason::LowConfidence;  // the fault is still there: a press gives nothing back
   f = pack(d);
   TEST_ASSERT_EQUAL_UINT8(6, f.data[3]);
@@ -337,6 +338,26 @@ static void test_sensor_readings() {
   TEST_ASSERT_TRUE(ultrasonic_distance(true, false, 12000).valid);        // no echo in range: far
   TEST_ASSERT_EQUAL_UINT16(kFarMm, ultrasonic_distance(true, false, 12000).mm);
   TEST_ASSERT_EQUAL_UINT16(200, ultrasonic_distance(true, true, 1167).mm);  // 1.167 ms there and back is 20 cm
+}
+
+void test_an_echo_is_timed_by_its_edges() {
+  EchoPulse echo;
+  const auto mm = [&] { return ultrasonic_distance(echo.started(), echo.ended(), echo.lasted_us()); };
+  for (const uint32_t rose : {1000u, 4294967000u}) {  // also while the clock of microseconds wraps around
+    echo.start();
+    TEST_ASSERT_FALSE(mm().valid);
+    echo.edge(rose);
+    TEST_ASSERT_TRUE(echo.started() && !echo.ended());
+    TEST_ASSERT_EQUAL_UINT16(kFarMm, mm().mm);  // the task gave up waiting: no echo in range
+    echo.edge(rose + 1167);
+    echo.edge(rose + 9000), echo.edge(rose + 9100);  // whatever comes later does not change it
+    TEST_ASSERT_EQUAL_UINT16(200, mm().mm);
+  }
+  echo.start();  // a spike of the motors before the echo is not an echo
+  echo.edge(500), echo.edge(503);
+  TEST_ASSERT_FALSE(echo.started());
+  echo.edge(900), echo.edge(900 + 1167);
+  TEST_ASSERT_EQUAL_UINT16(200, mm().mm);
 }
 
 static void test_typed_distances() {
@@ -452,6 +473,14 @@ static void test_a_press_is_told_from_a_loss() {
   r.press(false, false, 8000);                // a press, and the loss in the middle of it
   r.now(false, true, 8100);
   TEST_ASSERT_FALSE(r.by_itself());
+
+  DriverRequests hand;  // on the phone: a person, also when the car was already asking by itself
+  hand.now(false, true, 1000);
+  TEST_ASSERT_TRUE(hand.by_itself());
+  TEST_ASSERT_TRUE(hand.take(1100));
+  TEST_ASSERT_FALSE(hand.take(1200));
+  TEST_ASSERT_EQUAL(DriverRequest::Take, hand.now(false, true, 1300));
+  TEST_ASSERT_FALSE(hand.by_itself());
 }
 
 // A sensor that got stuck goes on showing its last reading: "nothing near", for ever.
@@ -2171,6 +2200,7 @@ int main(int, char**) {
   RUN_TEST(test_undelivered_auto_is_not_shown);
   RUN_TEST(test_knobs);
   RUN_TEST(test_sensor_readings);
+  RUN_TEST(test_an_echo_is_timed_by_its_edges);
   RUN_TEST(test_typed_distances);
   RUN_TEST(test_sources);
   RUN_TEST(test_one_press_is_always_enough);
@@ -2261,5 +2291,6 @@ int main(int, char**) {
   RUN_TEST(test_wifi_fills_from_the_dot_up);
   RUN_TEST(test_the_intro_has_no_icons);
   RUN_TEST(test_a_still_picture_is_drawn_again_for_an_icon);
+  manual_tests::run_manual_tests();
   return UNITY_END();
 }

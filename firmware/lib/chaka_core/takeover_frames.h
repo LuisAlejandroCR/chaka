@@ -66,7 +66,7 @@ enum class TakeoverReason : uint8_t {
 // guard or a board of another version, it is refused. The byte before that counter is 0 or:
 //   TakeOver            always: the seconds left in the low 7 bits, 1 or more, and kRaised once the warning gets stronger.
 //   Driver              only with DriverTook or NobodyTook while something is still wrong: that fault. Without it, a press
-//                       of the button gives the car back.
+//                       of the button gives the car back; after NobodyTook, the second one.
 // A firmware from before TakeOver refuses every frame it does not know, hears no fresh decision and stops.
 constexpr uint8_t kRaised = 0x80;
 
@@ -80,7 +80,8 @@ struct TakeoverDecision {
   TakeoverReason still_wrong = TakeoverReason::None;    // only Driver
 };
 
-// Whether QNX would give the car back for a press made now: the driver has it, and nothing is wrong any more.
+// Whether QNX would give the car back for a press made now: the driver has it, nothing is wrong any more, and no warning
+// waits for its answer (after NobodyTook the first press only answers).
 bool button_gives_back(const TakeoverDecision& d);
 
 CanFrame pack(const CarStatus& s);

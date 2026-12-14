@@ -8,7 +8,8 @@
 #define TAKEOVER_CONFIDENCE 70u    // the autopilot must be at least this sure, in %
 #define TAKEOVER_SILENCE_MS 500u   // car and pilot talk every 100 ms; this old means silent
 #define TAKEOVER_SETTLE_MS 500u    // a fault is gone, and the autopilot drives (again), after this long with all fine
-#define TAKEOVER_UNDO_MS 1000u     // a press this soon after the one that gave the car back undoes it, as in the car
+#define TAKEOVER_UNDO_MS 1000u     // a press this soon after the one that gave the car back undoes it, as in the car; and
+                                   // this soon after the one that answered a warning, it gives nothing back
 #define TAKEOVER_DISAGREE_MS 500u  // the sensors may disagree for this long in all, as STOP; then it is a fault
 
 // The warning follows the order of UN Regulation No. 157 (automated lane keeping), series 01. chaka is not certified and

@@ -27,6 +27,29 @@ Distance laser_distance(uint16_t raw_mm);
 // nobody is there; a pulse cut off by the wait (ended = false) means there was no echo in range.
 Distance ultrasonic_distance(bool started, bool ended, uint32_t pulse_us);
 
+// That pulse, from an interrupt that only says when each edge came. So it lasts what it lasted, however late the task that
+// reads it wakes up: each ms of delay in a loop that waits for the edges is 17 cm. start() comes before each trigger.
+// The wire runs next to motors: what lasts less than the echo of something at 1 cm is a spike, not an echo.
+constexpr uint32_t kEchoMinUs = 60;
+
+class EchoPulse {
+ public:
+  void start() { edges_ = 0; }
+  void edge(uint32_t at_us) {
+    if (edges_ > 1) return;
+    at_us_[edges_] = at_us;
+    edges_ = edges_ == 1 && lasted_us_() < kEchoMinUs ? 0 : edges_ + 1;
+  }
+  bool started() const { return edges_ > 0; }
+  bool ended() const { return edges_ > 1; }
+  uint32_t lasted_us() const { return ended() ? lasted_us_() : 0; }
+
+ private:
+  uint32_t lasted_us_() const { return at_us_[1] - at_us_[0]; }
+  volatile uint32_t at_us_[2] = {0, 0};
+  volatile uint8_t edges_ = 0;  // written last: the moment is already there
+};
+
 // What is left of a reading taken at at_ms: after this long, a missing sensor. A stuck one must not look alive.
 constexpr uint32_t kReadingMaxAgeMs = 300;
 Distance still_valid(const Distance& d, uint32_t at_ms, uint32_t now_ms);
@@ -62,6 +85,10 @@ class DriverRequests {
   // A press asks for the opposite of who has the car now, so one press is always enough; or it undoes a GiveBack.
   // qnx_can_obey: nothing is wrong right now, so a GiveBack made at this moment counts.
   DriverRequest press(bool driver_has_it, bool qnx_can_obey, uint32_t now_ms);
+  // A hand on the wheel or the pedals of the phone: always a Take. False if a person was already asking for it.
+  bool take(uint32_t now_ms);
+  // Whoever gave the car back went away before it started: a Take that no person made.
+  void withdraw(uint32_t now_ms);
   // For every frame. decisions_lost comes from MotorRule, and it ends when QNX says DRIVER.
   DriverRequest now(bool qnx_says_driver, bool decisions_lost, uint32_t now_ms);
   bool by_itself() const { return by_itself_; }  // what now() said last is not a press: see kAsksByItself

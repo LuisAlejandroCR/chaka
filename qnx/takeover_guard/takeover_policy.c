@@ -147,18 +147,20 @@ bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now
     if (takes) {
         const bool warned = t->warning || t->ended != REASON_NONE;
         const bool answered = !car->asks_by_itself || t->ended == REASON_DRIVER_TOOK;
+        if (answered && t->ended == REASON_NOBODY_TOOK) t->answered_ms = now_ms;
         driver_takes(t, !warned ? REASON_NONE : answered ? REASON_DRIVER_TOOK : REASON_NOBODY_TOOK);
         // A STOP becomes DRIVER at once. A fault stays the reason until the button works again: the car relies on that.
         if (t->refused.decision != TAKEOVER_DRIVER) t->refused = answer(TAKEOVER_DRIVER, REASON_DRIVER_TOOK);
     } else if (pressed && t->driver_has_control) {
-        if (settled(t, now_ms) && r.fault == REASON_NONE) {
+        if (t->ended == REASON_NOBODY_TOOK) {
+            t->ended = REASON_DRIVER_TOOK;  // it only answers, and so does a second one in the same hurry
+            t->answered_ms = now_ms;
+        } else if (settled(t, now_ms) && r.fault == REASON_NONE && now_ms - t->answered_ms >= TAKEOVER_UNDO_MS) {
             t->driver_has_control = false;
             t->ended = REASON_NONE;
             t->refused = answer(TAKEOVER_DRIVER, REASON_DRIVER_TOOK);
             t->given_back_ms = now_ms;
             t->settling_since_ms = now_ms;  // the autopilot still waits for a while of its own
-        } else if (t->ended == REASON_NOBODY_TOOK) {
-            t->ended = REASON_DRIVER_TOOK;  // too early to give anything back, but somebody is there
         }
     }
     takeover_decide(t, now_ms);

@@ -33,11 +33,11 @@ flowchart LR
 | `AUTO` | Everyone talks, both sensors agree, the way is clear, and the driver handed the car over |
 | `STOP` | A sensor sees an obstacle close: the wheels are cut. `AUTO` returns by itself when it goes away |
 | `TAKEOVER` | Something failed and a sensor still watches the road. The car keeps driving for ten seconds, unless an obstacle appears, and asks the person to take it; after four the warning gets stronger |
-| `DRIVER` | The driver took the car, nobody answered the warning, or nobody is left to watch. The car slows down gently to a stop. `AUTO` returns only when the fault is gone **and** the driver presses the button |
+| `DRIVER` | The driver took the car, nobody answered the warning, or nobody is left to watch. The car slows down gently to a stop. `AUTO` returns only when the fault is gone **and** the driver presses the button. If nobody answered the warning, the first press only answers it, and the second one gives the car back |
 
 The order is the one of UN Regulation No. 157 for automated lane keeping: warn, keep driving, and stop gently if nobody
-answers. chaka follows that order; it is a toy car, and it is neither certified nor compliant. Nobody steers it by hand: to
-take over is to make it stop.
+answers. chaka follows that order; it is a toy car, and it is neither certified nor compliant. To take
+over is to make it stop, or to drive it [from a phone](#5-drive-it-from-a-phone).
 
 The person starts at the wheel: at power-on the box shows `DRIVER` and waits for QNX. If QNX was deciding and its answers stop, because
 the Wi-Fi or QNX is down, the car slows down to a stop by itself, still braking for what its own sensors see, and the box shows
@@ -45,14 +45,15 @@ the Wi-Fi or QNX is down, the car slows down to a stop by itself, still braking 
 
 ## Status
 
-Last run on 2026-12-12.
+Last run on 2026-12-13.
 
 | Piece | State | Check it with |
 |---|---|---|
 | Bridge and guard in QNX 8.0, with simulated boards | Runs | `tools/qemu/run_takeover_test.sh` |
-| The two real boards, the CAN bus, Wi-Fi and QNX, with **typed distances** instead of sensors | Ran before `TAKEOVER` existed: 82 of 82 checks. **Pending** with it | `tools/host/rehearse.py` |
+| The two real boards, the CAN bus, Wi-Fi and QNX, with **typed distances** instead of sensors | Runs: 163 of 163 checks, every case but driving from a phone | `tools/host/rehearse.py` |
 | Laser and ultrasonic sensors, motors and the small car | **Pending**: the code builds, the parts have not arrived | — |
-| [Web page](https://chaka-bridge.pages.dev/): the cases step by step, and a live view for the computer that runs QNX | Runs with **simulated data**; it has not read a real QNX yet | `python web/live_server.py --simulate`, then `http://127.0.0.1:8013/` |
+| Driving by hand from a phone | Runs on the PC, and an earlier version on the board, driven by a person with QNX deciding. **Pending**: this version on the board, and motors | `tools/host/check_remote_page.py` |
+| [Web page](https://chaka-bridge.pages.dev/): the cases step by step, and a live view for the computer that runs QNX | Runs: a demo with **simulated data**, and a run recorded from the real QNX and boards, with the events typed by hand | `python web/live_server.py --simulate`, then `http://127.0.0.1:8013/` |
 | Video | **Pending** | — |
 
 ## Where QNX is
@@ -126,6 +127,26 @@ pip install pyserial
 python tools/host/rehearse.py        # from Windows or Linux; --stay leaves QNX running to go on by hand
 ```
 
+### 5. Drive it from a phone
+
+The car opens its own Wi-Fi, so this needs no router, no internet, no app and no QNX.
+
+1. On the serial port of the car, type `wifi`. It prints the network, its password and the address. The board makes the
+   password once, by itself.
+2. On the phone, join `chaka-remote` with that password. If the phone says that there is no internet, stay on it.
+3. Open `http://192.168.4.1` and turn the phone sideways.
+4. Press the brake. `HOLD` comes on and keeps it pressed, so both thumbs are free: move the lever to `D` and press the throttle,
+   which lets it go. `−` and `+` on the wheel change the top speed: 40, 60 or 80 % of the power.
+
+Touching the wheel, a pedal, a paddle or the lever takes the car from the autopilot, also while it waits for an obstacle to
+leave. `Give to autopilot` does the same as the button on the car; keep the page open until the car sets off, about a second
+later, because the car stays with you if the phone is gone by then. The brake always stops the car at once. It also stops if the
+phone is locked, leaves the page or loses the network; and for an obstacle while it goes forward, and then only `R` moves it. What
+the phone sent before the network came back moves nothing. One phone drives and one more can watch.
+
+To try the page with no board, run `python3 tools/host/fake_remote.py` in WSL2 and open `http://localhost:8090`.
+`python tools/remote/cut_pieces.py FOLDER` makes the pictures of the wheel, the lever and the pedals again from new photos.
+
 ## Hardware
 
 Two ESP32-S3 DevKitC-1 N16R8, each with an SN65HVD230 CAN module (3.3 V). Wire CANH to CANH, CANL to CANL and a common ground;
@@ -152,8 +173,10 @@ ones it has (115200 baud).
 
 ## AI use
 
-**Claude Code** was used for research, code, tests and documentation in every folder of this repository; **Gemini**, for the
-first design of the box's screen. There is no AI model in the decision, on purpose. The author chose the problem, the scope
+**Claude Code** was used for research, code, tests and documentation in every folder of this repository. **Gemini** made the first
+design of the box's screen, the look of the phone control, the pictures of its wheel, lever and pedals, and the still pictures behind
+the films of the page, which were made in Blender. The voice of the box is synthetic, from **ElevenLabs**. There is no AI model in the
+decision, on purpose. The author chose the problem, the scope
 and the limits, and answers for the result.
 
 **Prior work.** The author already had reference notes on this board and its screen: the pinout, the panel driver and the settings that keep

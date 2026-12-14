@@ -1,6 +1,7 @@
 // host_board.cpp: runs the real main.cpp of a board on the computer, so a rehearsal can be tested with no hardware.
 //   The serial port is stdin and stdout; closing stdin is pulling the plug. Each board is one process.
-//   The CAN bus is a pair of loopback UDP ports ($CHAKA_CAN, "mine:other"). Screen, speaker, sensors and motors do nothing.
+//   The CAN bus is a pair of loopback UDP ports ($CHAKA_CAN, "mine:other"), and so is the Wi-Fi of the car ($CHAKA_PHONES),
+//   for tools/host/fake_remote.py. Screen, speaker, sensors and motors do nothing.
 // It proves the logic of the firmware, its serial commands and its messages. It proves nothing about pins or timing.
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -18,6 +19,7 @@
 #include "speaker.h"
 #else
 #include "motors.h"
+#include "remote.h"
 #include "sensors.h"
 #endif
 
@@ -47,6 +49,19 @@ int udp_socket(uint16_t port) {
 std::string setting_path(const char* key) {
   const char* dir = getenv("CHAKA_NVS");
   return std::string(dir ? dir : ".") + "/" + key;
+}
+
+// "mine:other": a socket on this computer that only talks to the other port. Connected, so sending to nobody fails.
+int udp_pair(const char* variable) {
+  const char* ports = getenv(variable);
+  int mine = 0, other = 0;
+  if (!ports || sscanf(ports, "%d:%d", &mine, &other) != 2) return -1;
+  const int fd = udp_socket(static_cast<uint16_t>(mine));
+  sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_port = htons(static_cast<uint16_t>(other));
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  return fd >= 0 && connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0 ? fd : -1;
 }
 
 int can_fd = -1;
@@ -150,16 +165,8 @@ void Preferences::put(const char* key, int v) {
 namespace canbus {
 
 bool begin(Mode, int, int, unsigned long) {
-  const char* ports = getenv("CHAKA_CAN");
-  int mine = 0, other = 0;
-  if (!ports || sscanf(ports, "%d:%d", &mine, &other) != 2) return false;
-  can_fd = udp_socket(static_cast<uint16_t>(mine));
-  sockaddr_in a{};
-  a.sin_family = AF_INET;
-  a.sin_port = htons(static_cast<uint16_t>(other));
-  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  // Connected, so a frame nobody is there to acknowledge fails, as on the real bus.
-  if (can_fd < 0 || connect(can_fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) return false;
+  can_fd = udp_pair("CHAKA_CAN");
+  if (can_fd < 0) return false;
   bus = chaka::BusState::Running;
   return true;
 }
@@ -213,8 +220,36 @@ chaka::Distance ultrasonic(uint32_t) { return {}; }
 
 namespace motors {
 void begin() {}
-void drive(uint8_t, uint8_t) {}
+void drive(const chaka::Turning&) {}
 }  // namespace motors
+
+// Each phone is a number in front of its text, and "closed" is one that left. No network, no password.
+namespace remote {
+namespace {
+int fd = -1;
+}
+bool begin() {
+  fd = udp_pair("CHAKA_PHONES");
+  return fd >= 0;
+}
+void print_address() {}
+bool receive(Message& out) {
+  char in[64];
+  const ssize_t n = fd < 0 ? -1 : recv(fd, in, sizeof(in) - 1, 0);
+  if (n <= 0) return false;
+  in[n] = 0;
+  out = Message{};
+  if (sscanf(in, "%d %31[^\n]", &out.who, out.text) != 2) out.text[0] = 0;
+  out.closed = strcmp(out.text, "closed") == 0;
+  return true;
+}
+void publish(const char* view, int driver) {
+  char out[chaka::kViewSize + 16];
+  const int n = snprintf(out, sizeof(out), "%d %s", driver, view);
+  if (fd >= 0) (void)!send(fd, out, static_cast<size_t>(n), 0);
+}
+int phones() { return 0; }
+}  // namespace remote
 #endif
 
 int main() {

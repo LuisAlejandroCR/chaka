@@ -81,6 +81,7 @@ typedef struct {
     uint64_t warned_since_ms;
     takeover_reason_t warned_for;
     takeover_reason_t ended;     // how the last warning ended: DRIVER_TOOK or NOBODY_TOOK. NONE once that is told
+    uint64_t answered_ms;        // when a press answered a warning that had run out
 } takeover_policy_t;
 
 void takeover_init(takeover_policy_t *t);
@@ -88,7 +89,9 @@ void takeover_init(takeover_policy_t *t);
 // Both return false, and the frame does not count as a sign of life, if it only repeats the previous counter.
 // Each frame is judged as it arrives: a fault counts even if the next frame, in the same read, is fine again.
 // A GIVE_BACK counts once, and only while the answer is DRIVER with nothing wrong: with a fault still there, or just gone,
-// it gives nothing back, now or later. During a warning any press takes the car.
+// it gives nothing back, now or later. During a warning any press takes the car. After a warning that nobody answered, the
+// first press only says that somebody is there, and it does not matter if the car said TAKE for it because it still rolled:
+// whoever presses to end the noise never sets the car off.
 bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now_ms);
 bool takeover_on_pilot(takeover_policy_t *t, const pilot_status_t *pilot, uint64_t now_ms);
 
