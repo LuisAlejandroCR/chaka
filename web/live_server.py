@@ -9,6 +9,7 @@ Usage:  python web/live_server.py [--port 8013]             the pages
         python web/live_server.py --command "..." [--can-command "..."]   made-up answers, for the tests
   --command       prints once what /dev/chaka/decision and /dev/chaka/status say
   --can-command   prints what /dev/chaka/can says and goes on
+  --share         with any of the three, also sends what QNX says to the public page (share.py says where the key lives)
 Only what comes from --qnx, with the real sensors of the car, is ever called recorded.
 Only this computer can open it (127.0.0.1), and of the pages of other sites only the public one of chaka can read /live.json.
 Stop it with Ctrl+C.
@@ -30,6 +31,8 @@ import subprocess
 import sys
 import threading
 import time
+
+import share
 
 PUBLIC = "https://chaka-bridge.pages.dev"  # its tab Live asks this server, from the browser of this computer
 SITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
@@ -368,9 +371,12 @@ def main():
     source.add_argument("--simulate", action="store_true")
     source.add_argument("--command")
     parser.add_argument("--can-command")
+    parser.add_argument("--share", action="store_true")
     a = parser.parse_args()
     if a.can_command and not a.command:
         parser.error("--can-command goes with --command")
+    if a.share and not (a.qnx or a.simulate or a.command):
+        parser.error("--share goes with --qnx or --simulate: without them there is nothing to send")
 
     children, work = Children(), []
     if a.qnx or a.simulate or a.command:
@@ -393,12 +399,15 @@ def main():
         for job, *what in work:
             threading.Thread(target=job, args=what, daemon=True).start()
         print(f"live_server: http://127.0.0.1:{a.port}/{'viewer?mode=live' if work else ''}", flush=True)
+        sender = share.start(live, functools.partial(print, flush=True)) if a.share else None
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
             children.stop()
+            if sender:
+                sender.stop()
 
 
 if __name__ == "__main__":

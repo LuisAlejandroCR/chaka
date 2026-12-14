@@ -1,0 +1,11 @@
+# wrangler.toml: how Cloudflare Pages serves chaka: the files of site/ and the two routes of functions/live/, with one small
+# table for what is live (relay/table.sql). It has no secret: the key is set with "wrangler pages secret put CHAKA_LIVE_KEY".
+# Publish from this folder: from any other one the page goes up without the two routes, and Live always says that the car is off.
+name = "chaka-bridge"
+pages_build_output_dir = "site"
+compatibility_date = "2026-09-01"
+
+[[d1_databases]]
+binding = "LIVE"
+database_name = "chaka-live"
+database_id = "29f34fb1-6c45-4136-8f99-3e2c5dd16ace"  # the one that "wrangler d1 create chaka-live" printed. It is not a secret

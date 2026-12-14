@@ -1,10 +1,10 @@
-// connect.js: the card of Live on the public page, with two tabs: the run recorded on the real boards, and the way to the
-// live_server.py of the computer that opened the page. It only reads, from one fixed address; _headers allows no other and the
-// server answers no other page. What it gets comes from outside the page, so it is checked whole before anything is shown.
-// Differs from viewer.js, which draws the answers once this one has found them.
+// connect.js: the card of Live on the public page. One button, Connect live: the car of the author when it is on (desk.js),
+// and its last recorded run when it is off. Under a small link, the way to the live_server.py of the computer that opened the
+// page. It only reads, from one fixed address; _headers allows no other and the server answers no other page. What it gets
+// comes from outside the page, so it is checked whole before anything is shown. Differs from viewer.js, which draws the answers.
 
 export const LOCAL = "http://127.0.0.1:8013/";
-const AGAIN = 3000, PATIENCE = 30000, SLOW = 1500;  // between two tries; for a browser that asks the person first; and to show the command
+const AGAIN = 3000, PATIENCE = 30000;  // between two tries, and for a browser that asks the person first
 
 const STATES = ["off", "no guard", "no bridge", "no wifi", "no can", "live"];
 const text = (v) => typeof v === "string" && v.length < 300;
@@ -28,63 +28,65 @@ export async function askLocal(query = "", wait = PATIENCE) {
   return answer;
 }
 
-/** @param recorded what the status says of the run. @param play opens the recorded run, and live the view of this computer. */
-export function createCard(root, { recorded, play, live }) {
+/** @param look says if the car of the author is live. @param live opens it, off opens the recorded run or throws, and own the view of this computer. */
+export function createCard(root, { look, live, off, own }) {
   const $ = (name) => root.querySelector(`[data-part="${name}"]`);
-  const tabs = [...root.querySelectorAll("[role=tab]")], panels = [...root.querySelectorAll("[role=tabpanel]")];
-  let at = 0, wanted = false, looking = false, found = false, hurry = () => {};
-  const here = () => at === 1 && !found && !root.hidden;
+  let turn = 0, looking = false, found = false, hurry = () => {};
+  const here = () => !$("own").hidden && !found && !root.hidden;
 
   function say(word, tone = "") {
+    $("status").hidden = !word;
     if ($("status").textContent !== word) $("status").textContent = word;
     $("status").dataset.tone = tone;
   }
 
-  function pick(i, focus) {
-    at = i;
-    tabs.forEach((t, n) => { t.setAttribute("aria-selected", String(n === i)); t.tabIndex = n === i ? 0 : -1; });
-    panels.forEach((p, n) => { p.hidden = n !== i; });
-    $("title").textContent = `${["Recorded", "Live"][i]} from QNX`;
-    if (focus) tabs[i].focus();
-    if (i === 0) say(recorded);
-    else if (wanted) look();
-    else say("Not connected");
+  /** The button says it is working at once, and look() always ends: then it is the car, or the recorded run. */
+  async function connect() {
+    if ($("connect").getAttribute("aria-busy") === "true") return;
+    const mine = ++turn;
+    $("connect").setAttribute("aria-busy", "true");
+    $("connect").textContent = "Connecting";
+    say("Looking for the car");
+    const answer = await look();
+    if (mine !== turn || root.hidden) return;  // the person went on to something else
+    if (answer) return live();
+    await off().catch(() => {
+      rest();
+      say("No connection. Try again.", "unsure");
+    });
   }
 
-  function wait() {
-    if (!here()) return;
-    say("Waiting for QNX", "unsure");
-    $("help").hidden = false;
+  function rest() {
+    turn++;
+    $("connect").removeAttribute("aria-busy");
+    $("connect").textContent = "Connect live";
   }
 
   // One question at a time: a browser that asks the person for permission keeps the first one open until there is an answer.
-  async function look() {
-    wanted = true;
-    if ($("help").hidden) say("Looking for QNX");
-    else wait();
+  async function search() {
+    rest();
+    say("Looking for QNX");
     if (looking) return hurry();
     looking = true;
-    const slow = setTimeout(wait, SLOW);
     while (here()) {
       found = await askLocal().then(here, () => false);
-      if (found) break;
-      wait();
+      if (found || !here()) break;
+      say("Waiting for QNX on this computer", "unsure");
       await new Promise((r) => { hurry = r; setTimeout(r, AGAIN); });
     }
-    clearTimeout(slow);
     looking = false;
-    if (found) live();
+    if (found) own();
   }
 
-  tabs.forEach((t, i) => t.addEventListener("click", () => pick(i)));
-  root.querySelector("[role=tablist]").addEventListener("keydown", (e) => {
-    const to = { ArrowRight: 1 - at, ArrowLeft: 1 - at, Home: 0, End: 1 }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    pick(to, true);
+  $("connect").addEventListener("click", connect);
+  $("mine").addEventListener("click", () => {
+    const open = $("own").hidden;
+    rest();
+    say("");
+    $("own").hidden = !open;
+    $("mine").setAttribute("aria-expanded", String(open));
   });
-  $("play").addEventListener("click", play);
-  $("connect").addEventListener("click", look);
+  $("search").addEventListener("click", search);
   $("copy").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText($("command").textContent);
@@ -94,6 +96,5 @@ export function createCard(root, { recorded, play, live }) {
       getSelection().selectAllChildren($("command"));  // the browser does not let it: the text stays marked for the person
     }
   });
-  pick(0);
   root.hidden = false;
 }

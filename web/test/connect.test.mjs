@@ -1,4 +1,4 @@
-// connect.test.mjs: what the public page takes for an answer of live_server.py, and the only address it may ask.
+// connect.test.mjs: what the public page takes for an answer of live_server.py, and the only addresses it may ask.
 // Run: node --test web/test/*.test.mjs   Differs from test_live_server.py, which checks the server and its real answers.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -27,5 +27,14 @@ test("the page may ask one address, the one that live_server.py opens, and the s
   assert.equal(policy, `'self' ${LOCAL.slice(0, -1)}`);
   assert.equal(new URL(LOCAL).port, server.match(/"--port", type=int, default=(\d+)/)[1]);
   assert.equal(server.match(/^PUBLIC = "([^"]*)"/m)[1], "https://chaka-bridge.pages.dev");
-  assert.match(read("viewer.html"), new RegExp(`href="${LOCAL}viewer\\?mode=live"`));
+});
+
+test("no link of the card can end in an error, and one button is the way in", () => {
+  const card = read("viewer.html").match(/<section class="connect"[^]*?<\/section>/)[0];
+  assert.equal(/<a /.test(card), false);  // the server of this computer is not there for a visitor, and the project is not public yet
+  assert.match(card, /^[^]*?<button[^>]*data-part="connect">Connect live</);
+  assert.equal(card.indexOf("<button"), card.indexOf('<button type="button" class="pill full" data-part="connect"'));
+  assert.match(card, /id="own" data-part="own" hidden>[^]*GitHub[^]*python web\/live_server\.py --qnx/);
+  for (const page of ["index.html", "viewer.html"]) for (const [, to] of read(page).matchAll(/href="(\/viewer[^"]*)"/g)) assert.match(to, /^\/viewer\?mode=(demo|live(#run)?)$/);
+  assert.deepEqual([...read("index.html").matchAll(/href="([^"]*)">See the real run</g)].map((m) => m[1]), ["/viewer?mode=live", "/viewer?mode=live"]);
 });
