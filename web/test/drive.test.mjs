@@ -12,7 +12,7 @@ const at = (path) => new URL(`../../${path}`, import.meta.url);
 const wasm = readFileSync(at("web/site/assets/car.wasm")), built = JSON.parse(readFileSync(at("web/sim/built.json"), "utf8"));
 const run = JSON.parse(readFileSync(at("web/site/data/run.json"), "utf8"));
 const FREE = { throttle: 0, steering: 0, brake: false, touched: false, level: 1 };
-const GAS = { ...FREE, throttle: 100, touched: true }, BRAKE = { ...FREE, brake: true, touched: true }, WHEEL = { ...FREE, touched: true }, HOLD = { ...FREE, brake: true };
+const GAS = { ...FREE, throttle: 100, touched: true }, BRAKE = { ...FREE, brake: true, touched: true, foot: true }, WHEEL = { ...FREE, touched: true }, HOLD = { ...FREE, brake: true };
 
 /** The car with somebody at the phone: 20 messages per second, as the page sends them. */
 async function drive(breaks) {

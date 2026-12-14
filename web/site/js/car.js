@@ -72,7 +72,7 @@ export async function createCar(bytes, breaks = BREAKS) {
     view, line, world,
     run: (ms) => c.run(ms),
     /** One message of the phone: what remote.hands says. */
-    hands: ({ throttle, steering, brake, touched, level }) => c.hands(throttle, steering, +brake, +touched, level, cuts),
+    hands: ({ throttle, steering, brake, touched, foot, level }) => c.hands(throttle, steering, +brake, foot ? 2 : +touched, level, cuts),
     gear: (letter) => c.gear(GEARS.indexOf(letter)) === 1,
     button: () => c.button(),
     goodbye: () => c.goodbye(),

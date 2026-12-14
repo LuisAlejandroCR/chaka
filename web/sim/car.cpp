@@ -185,11 +185,12 @@ EXPORT(run) void run(int ms) {
   for (int i = 0; i < ms; ++i) one_ms();
 }
 
-// One message of the phone (remote_link.h). cuts: the count of obstacles that it has seen, of the last view.
+// One message of the phone (remote_link.h). touched is 2 when the only finger is the one on the brake, as remote_link.cpp reads it.
+// cuts: the count of obstacles that it has seen, of the last view.
 EXPORT(hands) void hands(int throttle, int steering, int brake, int touched, int level, int cuts) {
   chaka::Controls c;
   c.throttle = static_cast<uint8_t>(throttle), c.steering = static_cast<int8_t>(steering);
-  c.brake = brake != 0, c.touched = touched != 0;
+  c.brake = brake != 0, c.touched = touched != 0, c.foot = touched == 2 && brake != 0 && throttle == 0;
   c.level = static_cast<uint8_t>(level), c.cuts_seen = static_cast<uint8_t>(cuts);
   car.manual.controls(c, now);
 }
