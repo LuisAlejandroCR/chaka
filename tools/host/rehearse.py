@@ -808,6 +808,7 @@ class Rehearsal:
         self.press("given back")
         self.type("source sim")
         self.expect("new source", "AUTO", "path clear", WAITS)
+        time.sleep(0.4)  # the wheels ran until the new source: a press before kStandStillMs takes the car instead
         self.press("given back")
 
         print("== one dies, the others live")
