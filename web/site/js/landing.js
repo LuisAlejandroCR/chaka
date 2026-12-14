@@ -69,7 +69,7 @@ const openFilm = (src) => new Promise((done) => {
 });
 
 function startPlayer() {
-  const drawScene = buildScene($("player").querySelector(".frame"), scene);
+  const { show: drawScene } = buildScene($("player").querySelector(".frame"), scene);
   const say = (step) => {
     $("player").dataset.tone = readState(step).tone;
     $("said").textContent = recordLine(step).split(" \u00b7 ").map((part) => part.replaceAll(" ", "\u00a0")).join(" \u00b7 ");  // a reading is never cut in two

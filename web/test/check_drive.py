@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""check_drive.py: somebody drives the car of the demo, in a real browser: the thirty seconds of the plan with the keys, with the
+mouse and with a finger, the same when nobody answers, what each thing that breaks does, every screen, the films that go with it,
+the record, and a browser that cannot run it. Starts and stops its own server. Differs from check_page.py, which has the rest of
+the pages, and from drive.test.mjs, which checks the rule without a page.
+Run: python web/test/check_drive.py [folder for screenshots]   Needs Playwright with Chromium, Firefox and WebKit.
+"""
+import csv
+import io
+import os
+import subprocess
+import sys
+
+from playwright.sync_api import expect, sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PORT = int(os.environ.get("CHAKA_PORT", 8031))
+URL = f"http://127.0.0.1:{PORT}/"
+VIEWER = URL + "viewer?mode=demo&step=1"
+SIZES = [(320, 640), (375, 667), (375, 812), (430, 932), (667, 375), (768, 1024), (812, 375), (844, 390), (1024, 768), (1366, 625), (1440, 900), (1920, 1080)]
+FILMS = ("hero-loop", "hero-brake", "driver-loop", "take-over-loop", "take-over-stop", "driver-back")
+failed = []
+
+# What has to be empty while somebody drives: all that is needed is on one screen, nothing is covered, and everything can be touched.
+FITS = """() => {
+  const bad = [], $ = (s) => document.querySelector(s), box = (e) => e.getBoundingClientRect(), shown = (e) => box(e).width * box(e).height > 0;
+  for (const s of ['.scene', '.badge', '.wheel', '.breaks']) { const b = box($(s)); if (!shown($(s)) || b.top < 0 || b.bottom > innerHeight + 1 || b.right > innerWidth + 1 || b.left < -1) bad.push(s + ' is not on the screen'); }
+  for (const b of document.querySelectorAll('.breaks button, .top a, .top button')) { if (shown(b) && box(b).height < 44) bad.push('small ' + b.textContent); if (b.scrollWidth > b.clientWidth + 1) bad.push('cut ' + b.textContent); }
+  if (box($('.wheel')).top < box($('.scene')).bottom - 1 || box($('.breaks')).bottom > box($('.wheel')).top + 1 && box($('.breaks')).top < box($('.wheel')).bottom - 1) bad.push('one over the other');
+  if (document.documentElement.scrollWidth > document.documentElement.clientWidth) bad.push('sideways scroll');
+  if (shown($('.transport')) || shown($('#cases')) || shown($('.press'))) bad.push('the replay is still there');
+  if (!/^Illustration . Simulated replay$/.test($('.badge').textContent)) bad.push('label');
+  const w = box($('.rc-rotor')), a = box($('.rc-accel-well') ?? $('.rc-accel'));
+  if (w.width < 60 || a.height < 60) bad.push('the control is too small');
+  return bad; }"""
+# The WebKit of Playwright on Windows plays no film: there the first picture of each one stands for it, so plays says only that it shows.
+NOW = """() => { const t = (s) => document.querySelector(s)?.textContent, f = document.querySelector('#show .film'), v = f.querySelector('.loop.on'), d = document.querySelector('.device');
+  return { word: t('#word'), cause: t('#cause'), more: t('#more'), control: t('.rc-title'), small: d?.dataset.word, left: d?.dataset.left, tone: document.querySelector('#show').dataset.tone,
+    film: f.dataset.film, loop: f.dataset.loop, plays: v.readyState ? !v.paused : f.dataset.film === 'drive', has: v.readyState > 0, rate: v.playbackRate }; }"""
+WEIGHT = "() => performance.getEntriesByType('resource').map((e) => [e.name.split('/').pop(), e.encodedBodySize])"
+
+
+def check(ok, name, why=""):
+    print("PASS" if ok else "FAIL", name, why if not ok else "", flush=True)
+    if not ok:
+        failed.append(name)
+
+
+def open_page(browser, size, errors, **context):
+    page = browser.new_context(viewport=dict(zip(("width", "height"), size)), **context).new_page()
+    # WebKit reports a size that changes again in the next frame, as any layout may do, as an error. It is not one.
+    note = lambda text: None if "ResizeObserver loop" in text else errors.append(text)  # noqa: E731
+    page.on("console", lambda m: note(m.text) if m.type in ("error", "warning") else None)
+    page.on("pageerror", lambda e: note(str(e)))
+    page.on("request", lambda r: None if r.url.startswith((URL, "blob:")) and r.method == "GET" else errors.append(f"the page sent {r.method} {r.url}"))
+    page.on("websocket", lambda w: errors.append("the page opened " + w.url))
+    page.goto(VIEWER)
+    page.wait_for_selector("#cases button")
+    return page
+
+
+def sit(page):
+    page.click("#drive")
+    page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+
+
+class Keys:
+    """Somebody who drives with the keyboard."""
+    def __init__(self, page):
+        self.page, self.k = page, page.keyboard
+
+    def gear(self, letter):
+        self.k.down(" ")
+        self.page.wait_for_timeout(500)
+        self.k.press(letter)
+        self.page.wait_for_timeout(120)
+        self.k.up(" ")
+
+    def gas(self, on):
+        for key in (("Shift", "ArrowUp") if on else ("ArrowUp", "Shift")):
+            (self.k.down if on else self.k.up)(key)
+
+    def wheel(self, on):
+        (self.k.down if on else self.k.up)("ArrowLeft")
+
+
+class Mouse:
+    """The same with one pointer: the lever is moved while the brake is held with a key, because a mouse has one hand."""
+    def __init__(self, page):
+        self.page, self.m = page, page.mouse
+
+    def middle(self, selector, up=.5):
+        b = self.page.locator(selector).bounding_box()
+        return b["x"] + b["width"] / 2, b["y"] + b["height"] * up
+
+    def gear(self, letter):
+        self.page.keyboard.down(" ")
+        self.page.wait_for_timeout(500)
+        self.m.move(*self.middle(f".rc-gear[data-gear={letter.upper()}]"))
+        self.m.down()
+        self.m.up()
+        self.page.wait_for_timeout(120)
+        self.page.keyboard.up(" ")
+
+    def gas(self, on):
+        if on:
+            self.m.move(*self.middle(".rc-accel-well", .05))
+            self.m.down()
+        else:
+            self.m.up()
+
+    def wheel(self, on):
+        if on:
+            self.m.move(*self.middle(".rc-rotor", .1))
+            self.m.down()
+        else:
+            self.m.up()
+
+
+def until(page, name, test, timeout=9000):
+    """Waits for a state, and says what there was when it does not come."""
+    try:
+        page.wait_for_function(f"() => {{ const s = ({NOW})(); return {test}; }}", timeout=timeout)
+        check(True, name)
+    except Exception:  # noqa: BLE001  any reason: the state did not come
+        check(False, name, page.evaluate(NOW))
+
+
+def same_word(page, name):
+    s = page.evaluate(NOW)
+    check(s["word"] == s["control"] and s["small"] in (s["word"], None), f"{name}: the card, the control and the small screen say {s['word']}", s)
+
+
+def to_auto(page, hand, name):
+    hand.gear("d")
+    hand.gas(True)
+    until(page, f"{name}: the throttle moves it, in blue", "s.word === 'DRIVER' && s.loop === 'driver' && s.film === 'drive' && s.plays")
+    check("is-off" in page.get_attribute(".rc-give", "class"), f"{name}: it is not given back while it rolls")
+    hand.gas(False)
+    until(page, f"{name}: the throttle up, and it stands still where it was", "(!s.plays || !s.has) && s.film === 'drive' && s.loop === 'driver'")
+    page.wait_for_selector(".rc-give:not(.is-off)")
+    page.click(".rc-give")
+    until(page, f"{name}: given to the autopilot, standing still: AUTO, in green", "s.word === 'AUTO' && s.loop === 'auto' && s.plays")
+
+
+def thirty_seconds(browser, name, shots, with_hand=Keys, size=(1440, 900)):
+    errors = []
+    page = open_page(browser, size, errors)
+    sit(page)
+    hand = with_hand(page)
+    page.wait_for_timeout(1500)
+    to_auto(page, hand, name)
+    same_word(page, name)
+    page.click("[data-id=laser]")
+    until(page, f"{name}: the laser breaks: TAKE OVER at once, with its seconds",
+          "s.word === 'TAKE OVER' && s.tone === 'takeover' && s.cause === 'A sensor is missing' && /^10 s/.test(s.more) && ['10', undefined].includes(s.left)", 1000)
+    same_word(page, name)
+    until(page, f"{name}: the car goes on, in amber", "s.word === 'TAKE OVER' && s.loop === 'takeover' && s.plays", 4000)
+    until(page, f"{name}: the seconds go down", "/^[76] s/.test(s.more)")
+    if shots:
+        page.screenshot(path=os.path.join(shots, f"drive-take-over-{size[0]}.png"))
+    hand.wheel(True)
+    until(page, f"{name}: a hand on the wheel: DRIVER at once, and it slows down in blue", "s.word === 'DRIVER' && s.plays && (s.rate < .9 || !s.has) && /sensor/.test(s.more)", 2500)
+    until(page, f"{name}: and it stands still, with its beams as they are", "!s.plays && s.film === 'off'")
+    hand.wheel(False)
+    hand.gas(True)
+    until(page, f"{name}: the person drives, with the laser still out", "s.word === 'DRIVER' && s.plays && s.loop === 'driver'")
+    hand.gas(False)
+    check(not errors, f"{name}: no errors, and nothing was sent", errors)
+    page.context.close()
+
+
+def nobody(browser, name):
+    errors = []
+    page = open_page(browser, (1440, 900), errors)
+    sit(page)
+    hand = Keys(page)
+    page.wait_for_timeout(1500)
+    to_auto(page, hand, f"{name}, nobody")
+    page.click("[data-id=laser]")
+    until(page, f"{name}, nobody: TAKE OVER", "s.word === 'TAKE OVER' && s.plays")
+    until(page, f"{name}, nobody: after four seconds it insists", "document.querySelector('#show').classList.contains('raised') && document.querySelector('.rc-screen').classList.contains('is-raised')")
+    until(page, f"{name}, nobody: ten seconds, and the amber clip brakes it", "s.word === 'DRIVER' && s.film === 'brake' && s.loop === 'takeover'", 12000)
+    until(page, f"{name}, nobody: it stands still, and the page says that nobody took over",
+          "s.film === 'off' && s.cause === 'Nobody took over' && s.more === 'Still there: a sensor is missing'")
+    check("is-off" in page.get_attribute(".rc-give", "class"), f"{name}, nobody: no way back to AUTO with the laser out")
+    page.click("#record")
+    words = page.eval_on_selector_all(".steps li b", "(all) => all.map((b) => b.textContent)")
+    check(words == ["AUTO", "TAKE OVER", "TAKE OVER", "DRIVER"], f"{name}, nobody: the record has the warning, the one that insists and the end", words)
+    with page.expect_download() as d:
+        page.click("[data-part=csv]")
+    rows = list(csv.DictReader(io.StringIO(open(d.value.path(), encoding="utf-8", newline="").read())))
+    said = [(r["decision"], r["reason"], r["seconds_left"], r["raised"], r["still_wrong"], r["wheels"]) for r in rows]
+    check(d.value.suggested_filename == "chaka-simulated.csv" and ("DRIVER", "driver took over", "", "", "", "by hand") in said and ("TAKEOVER", "sensor missing", "10", "", "", "") in said
+          and ("DRIVER", "nobody took over", "", "", "sensor missing", "") in said and {r["source"] for r in rows} == {"Simulated, driven by you"}, f"{name}, nobody: and so does its file", said)
+    page.click("[data-id=laser]")
+    page.wait_for_timeout(900)
+    page.click(".rc-give", force=True)  # it looks off: that press gives nothing back
+    page.wait_for_selector(".rc-give:not(.is-off)")
+    check(page.inner_text("#word") == "DRIVER", f"{name}, nobody: the first press only answers")
+    page.wait_for_timeout(1100)
+    page.click(".rc-give")
+    until(page, f"{name}, nobody: and the second one gives it back", "s.word === 'AUTO' && s.plays")
+    check(not errors, f"{name}, nobody: no errors", errors)
+    page.context.close()
+
+
+def breaks(browser):
+    """What each button does while the autopilot drives, and an obstacle for a person."""
+    errors = []
+    want = {"obstacle": ("STOP", "Obstacle ahead", []), "sensors": ("TAKE OVER", "The sensors disagree", []), "can": ("UNSURE", "CAN cable out", ["can"]),
+            "wifi": ("UNSURE", "No Wi-Fi", ["bridge"]), "qnx": ("UNSURE", "QNX lost", ["qnx"]), "nobody": ("TAKE OVER", "The pilot is not answering", [])}
+    for case, (word, cause, lost) in want.items():
+        page = open_page(browser, (1440, 900), errors, reduced_motion="reduce" if case == "can" else "no-preference")
+        sit(page)
+        hand = Keys(page)
+        hand.gear("d")
+        page.wait_for_selector(".rc-give:not(.is-off)")
+        page.click(".rc-give")
+        page.wait_for_function("() => document.querySelector('#word').textContent === 'AUTO'")
+        page.click(f"[data-id={case}]")
+        page.wait_for_timeout(2600)
+        s = page.evaluate(NOW)
+        tags = page.eval_on_selector_all(".chain .lost", "(all) => all.map((li) => li.dataset.node)")
+        check((s["word"], s["cause"], tags) == (word, cause, lost) and s["control"] == word and page.get_attribute(f"[data-id={case}]", "aria-pressed") == "true", f"breaks: {case} says {word}: {cause}", (s, tags))
+        check((s["film"] == "drive") == (word == "TAKE OVER"), f"breaks: {case}, the car {'goes on' if word == 'TAKE OVER' else 'stands still'}", s)
+        page.click(f"[data-id={case}]")
+        page.wait_for_timeout(1500)
+        back = page.inner_text("#word")
+        check(back == {"obstacle": "AUTO", "nobody": "TAKE OVER", "sensors": "TAKE OVER"}.get(case, "DRIVER"), f"breaks: {case} mended, {'it goes on by itself' if case == 'obstacle' else 'and no AUTO without a person'}", back)
+        page.context.close()
+    page = open_page(browser, (1440, 900), errors)
+    sit(page)
+    hand = Keys(page)
+    page.wait_for_timeout(2500)
+    hand.gear("d")
+    hand.gas(True)
+    until(page, "obstacle: a person drives", "s.loop === 'driver' && s.plays")
+    page.click("[data-id=obstacle]")
+    until(page, "obstacle: towards it the car stops dead, with the throttle down", "s.word === 'STOP' && s.film === 'off' && !s.plays", 1500)
+    hand.gas(False)
+    page.wait_for_timeout(600)
+    hand.gear("r")
+    hand.gas(True)
+    until(page, "obstacle: reverse gets it out, with the film backwards", "s.loop === 'back' && s.plays")
+    until(page, "obstacle: and then it is out of the way", "document.querySelector('[data-id=obstacle]').getAttribute('aria-pressed') === 'false' && s.word === 'DRIVER'")
+    hand.gas(False)
+    page.click("#chain [data-node=qnx] button")
+    until(page, "the path: its parts break here too", "s.word === 'UNSURE' && document.querySelector('[data-id=qnx]').getAttribute('aria-pressed') === 'true'")
+    check(not errors, "breaks: no errors", errors)
+    page.context.close()
+
+
+def pace(browser):
+    """The film goes as fast as the wheels, and each one comes only when it is needed."""
+    errors = []
+    page = open_page(browser, (1440, 900), errors)
+    page.wait_for_function("() => document.querySelector('#show .brake').readyState > 2")
+    page.wait_for_timeout(500)
+    got = [n for n, _ in page.evaluate(WEIGHT)]
+    check([n for n in got if n.startswith(FILMS)] == ["hero-loop.webm", "hero-brake.mp4"] and not {"car.wasm", "remote.css", "remote.js", "drive.js"} & set(got), "weight: before Drive it, only the film of the page", got)
+    sit(page)
+    page.wait_for_function("() => [...document.querySelectorAll('#show video')].every((v) => v.readyState > 1)", timeout=15000)
+    films = [(n, size) for n, size in page.evaluate(WEIGHT) if n.startswith(FILMS)]
+    check(len(films) == len(FILMS) and sum(n.endswith(".webm") for n, _ in films) == 5, "weight: the others come then, each one once and in one format", films)
+    print("     films of driving, KB:", {n: size // 1024 for n, size in films[2:]}, flush=True)
+    hand = Keys(page)
+    hand.gear("d")
+    rates = []
+    for level in "123":
+        page.keyboard.press(level)
+        hand.gas(True)
+        page.wait_for_timeout(700)
+        rates.append(page.evaluate(NOW)["rate"])
+        hand.gas(False)
+    check(rates == [1, 1.5, 2], "pace: the film goes as fast as the wheels, in each of the three speeds", rates)
+    check(not errors, "pace: no errors", errors)
+    page.context.close()
+
+
+def fits(browser, name, shots):
+    for size in SIZES:
+        errors = []
+        page = open_page(browser, size, errors, reduced_motion="reduce")
+        sit(page)
+        page.wait_for_timeout(400)
+        bad = page.evaluate(FITS)
+        Keys(page).gear("d")
+        page.wait_for_selector(".rc-give:not(.is-off)")
+        page.click(".rc-give")
+        page.wait_for_function("() => document.querySelector('#word').textContent === 'AUTO'")
+        page.click("[data-id=laser]")
+        page.wait_for_function("() => document.querySelector('#word').textContent === 'TAKE OVER'")
+        bad += page.evaluate(FITS)
+        still = page.evaluate("() => [...document.querySelectorAll('#show video')].every((v) => v.hidden) && document.querySelector('#show .film img').src.split('/').pop()")
+        check(not bad and not errors and still == "take-over-loop-poster.webp", f"{name} {size[0]}x{size[1]}: it fits while somebody drives, and with reduced motion the picture is still and amber", (bad, errors, still))
+        if shots and size in ((375, 812), (812, 375), (768, 1024)):
+            page.screenshot(path=os.path.join(shots, f"drive-{name}-{size[0]}.png"))
+        page.click("#leave")
+        check(page.inner_text("#word") == "AUTO" and page.is_visible(".transport") and not page.is_visible(".wheel") and page.locator(".rc-screen").count() == 0 and page.evaluate("document.activeElement.id") == "drive",
+              f"{name} {size[0]}x{size[1]}: and Replay goes back to the step where it was", page.evaluate(NOW))
+        page.context.close()
+
+
+def finger(browser, name):
+    """With a finger, on a phone: the brake and the lever need two, so here the browser gets two."""
+    errors = []
+    page = open_page(browser, (812, 375), errors, has_touch=True, is_mobile=True)
+    page.tap("#drive")
+    page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+    page.wait_for_timeout(1500)
+    client = page.context.new_cdp_session(page)
+
+    def at(selector, up=.5):
+        b = page.locator(selector).bounding_box()
+        return {"x": b["x"] + b["width"] / 2, "y": b["y"] + b["height"] * up}
+
+    def touch(kind, *points):
+        client.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": list(points)})
+
+    # When all leave at once the browser lifts them by their number: the lever first, and the brake after it.
+    brake, gear, gas = {**at(".rc-brake"), "id": 2}, {**at(".rc-gear[data-gear=D]"), "id": 1}, {**at(".rc-accel-well", .05), "id": 1}
+    touch("touchStart", brake)
+    page.wait_for_timeout(500)
+    touch("touchStart", brake, gear)
+    page.wait_for_timeout(60)
+    touch("touchEnd")
+    page.wait_for_timeout(150)
+    touch("touchStart", gas)
+    until(page, f"{name}: two thumbs put it in D and drive it", "s.word === 'DRIVER' && s.loop === 'driver' && s.plays")
+    touch("touchEnd")
+    until(page, f"{name}: and it stops", "!s.plays")
+    check(page.evaluate("scrollY") == 0 and not errors, f"{name}: the page does not move under them", errors)
+    page.context.close()
+
+
+def without(browser):
+    """A browser that cannot compile it, or a file that is missing: the replay goes on."""
+    for name, script, block in (("no WebAssembly", "delete window.WebAssembly", None), ("no car.wasm", "", "**/car.wasm")):
+        page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+        page.add_init_script(script)
+        if block:
+            page.route(block, lambda r: r.fulfill(status=404))
+        page.goto(VIEWER)
+        page.click("#drive")
+        expect(page.locator("#what")).to_contain_text("cannot run the car")
+        check(page.is_visible(".transport") and not page.is_visible(".wheel"), f"without: {name}, and the replay stays")
+        page.click("#next")
+        check(page.inner_text("#word") == "STOP", f"without: {name}, and it goes on")
+        page.context.close()
+    page = browser.new_context().new_page()
+    page.goto(URL + "viewer?mode=live&step=1")
+    page.wait_for_selector("#cases button")
+    check(not page.is_visible("#drive"), "live: nobody drives the recorded run")
+    page.context.close()
+
+
+def main():
+    shots = sys.argv[1] if len(sys.argv) > 1 else None
+    server = subprocess.Popen([sys.executable, os.path.join(HERE, "..", "live_server.py"), "--port", str(PORT)], stdout=subprocess.PIPE)
+    try:
+        if not server.stdout.readline():
+            sys.exit(f"check_drive: port {PORT} is taken, so nothing here would count")
+        with sync_playwright() as p:
+            chromium = p.chromium.launch()
+            thirty_seconds(chromium, "keys", shots)
+            thirty_seconds(chromium, "mouse", None, Mouse)
+            thirty_seconds(chromium, "phone upright", shots, Mouse, (375, 812))
+            nobody(chromium, "keys")
+            breaks(chromium)
+            pace(chromium)
+            finger(chromium, "fingers")
+            fits(chromium, "chromium", shots)
+            without(chromium)
+            chromium.close()
+            for name in ("firefox", "webkit"):
+                browser = getattr(p, name).launch()
+                thirty_seconds(browser, name, None)
+                fits(browser, name, None)
+                browser.close()
+    finally:
+        server.kill()
+        server.wait()
+    print(f"{len(failed)} failed" if failed else "all passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

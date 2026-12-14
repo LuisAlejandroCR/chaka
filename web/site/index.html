@@ -67,7 +67,7 @@
     <div class="player" id="player" data-tone="driver">
       <div class="view">
         <div class="picture" aria-hidden="true">
-          <div class="frame"><img class="table" src="assets/table.webp" alt="" width="2000" height="1125" loading="lazy"></div>
+          <div class="frame"><img class="table" src="assets/hero-rest.webp" alt="" width="1920" height="1080" loading="lazy"></div>
         </div>
         <p class="tag" id="tag">Simulated preview</p>
         <button type="button" class="play" id="play" aria-label="Play" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M9 6l9 6-9 6z"/><path class="i-pause" d="M9 6.5v11M15 6.5v11"/></svg></button>
@@ -156,19 +156,20 @@
           <h3>QNX</h3>
           <p class="kind" data-tag="Real"><span class="mark"></span>Real</p>
           <p class="says">The guard runs on QNX 8.0, in a virtual machine on a laptop.</p>
-          <p class="rest">The guard is a process on that QNX, and not in the car. These are its answers in a recorded run with the real boards. QNX, the boards and the answers are real. The distances were typed by hand.</p>
+          <p class="rest">The guard is a process on that QNX, and not in the car. These are its answers in a recorded run with the real boards. What happened to the car was typed by hand, and every answer is from QNX.</p>
         </section>
         <section class="leg" data-tag="Real">
           <div class="shot"><ul class="words">
             <li data-tone="auto"><img loading="lazy" src="assets/tour/auto.webp" width="320" height="240" alt=""><b>AUTO</b></li>
             <li data-tone="stop"><img loading="lazy" src="assets/tour/stop.webp" width="320" height="240" alt=""><b>STOP</b></li>
+            <li data-tone="takeover"><img loading="lazy" src="assets/tour/takeover.webp" width="320" height="240" alt=""><b>TAKE OVER</b></li>
             <li data-tone="driver"><img loading="lazy" src="assets/tour/driver.webp" width="320" height="240" alt=""><b>DRIVER</b></li>
             <li data-tone="unsure"><img loading="lazy" src="assets/tour/unsure.webp" width="320" height="240" alt=""><b>UNSURE</b> <span>no answer</span></li>
           </ul><p class="note" data-tag="Illustration">Illustration</p></div>
           <h3>Answer</h3>
           <p class="kind" data-tag="Real"><span class="mark"></span>Real</p>
-          <p class="says">QNX answers AUTO, STOP or DRIVER.</p>
-          <p class="rest">UNSURE means that no answer came from QNX. The screen of the car shows the word. The scenes behind the words are illustrations.</p>
+          <p class="says">QNX answers AUTO, STOP, TAKE OVER or DRIVER.</p>
+          <p class="rest">TAKE OVER means that something failed: the car goes on for ten seconds and asks for a person. UNSURE means that no answer came from QNX. The screen of the car shows the word. The scenes behind the words are illustrations.</p>
         </section>
         <section class="leg" data-tag="Simulated">
           <div class="shot"><picture><source media="(max-width: 639px)" srcset="assets/tour/demo-phone.webp"><img loading="lazy" src="assets/tour/demo.webp" width="1120" height="623" alt="The demo page: a drawing of the car in front of a wooden block, and the word STOP."></picture><p class="note" data-tag="Illustration">Illustration</p></div>

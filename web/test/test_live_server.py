@@ -38,6 +38,11 @@ def frame(request=0, flags=0x07):
     return f"120#84038E03{flags:02X}{request:02X}2A\n"
 
 
+def warned(reason="sensor missing", warning="7 s left", still="none", decision="TAKEOVER", car="fresh, laser missing, ultrasonic 910 mm"):
+    """The guard of this repository, with its two lines about the warning."""
+    return qnx(decision, reason, car).replace("bridge: open\n", f"bridge: open\nwarning: {warning}\nstill wrong: {still}\n")
+
+
 AUTO, STOP = qnx(), qnx("STOP", "obstacle ahead", "fresh, laser 200 mm, ultrasonic missing")
 SILENT = qnx("DRIVER", "car silent", "silent, laser 900 mm, ultrasonic 910 mm", "silent, confidence 90 %")
 
@@ -65,9 +70,22 @@ class Text(unittest.TestCase):
             self.assertEqual(read_answer(text)[0], "off", text)
 
     def test_cut_anywhere(self):
-        whole = AUTO.index("link: up") + len("link: up")
-        for end in range(len("qnx\n") + 1, whole):
-            self.assertEqual(read_answer(AUTO[:end])[0], "off", AUTO[:end])
+        for text in (AUTO, warned(), warned("nobody took over", "none", "sensor missing", "DRIVER")):
+            whole = text.index("link: up") + len("link: up")
+            for end in range(len("qnx\n") + 1, whole):
+                self.assertEqual(read_answer(text[:end])[0], "off", text[:end])
+
+    def test_the_warning(self):
+        new = ("left", "raised", "still")
+        for text, want in ((warned(), ("TAKEOVER", 7, None, None)), (warned(warning="6 s left, raised"), ("TAKEOVER", 6, True, None)),
+                           (warned("nobody took over", "none", "sensor missing", "DRIVER"), ("DRIVER", None, None, "sensor missing")),
+                           (warned("driver took over", "none", "pilot silent", "DRIVER"), ("DRIVER", None, None, "pilot silent")),
+                           (warned("path clear", "none", "none", "AUTO"), ("AUTO", None, None, None))):
+            state, step = read_answer(text)
+            self.assertEqual((state, step["decision"], *map(step.get, new)), ("live", *want), text)
+        self.assertFalse(set(new) & set(read_answer(AUTO)[1]), "a guard from before says nothing new, and neither do we")
+        for text in (warned(warning="none"), warned(decision="DRIVER"), warned("car silent"), warned("nobody took over"), qnx("TAKEOVER", "sensor missing")):
+            self.assertEqual(read_answer(text)[0], "off", text)
 
     def test_it_reads_what_the_guard_prints(self):
         def source(path):
@@ -78,7 +96,9 @@ class Text(unittest.TestCase):
         self.assertIn(r'"autopilot: %s, confidence %u %%\ndriver: %s\nbridge: %s\n"', guard)
         self.assertIn(r'"link: %s\nbus: %s\n', source("bridge/main.c"))
         names = re.findall(r'case REASON_\w+: return "(.+)";', source("takeover_guard/takeover_policy.c"))
-        self.assertEqual(sorted(names), sorted(live_server.REASONS))
+        self.assertEqual(sorted(names), sorted([*live_server.REASONS, "none"]))
+        self.assertIn(r'"warning: %s\nstill wrong: %s\n"', guard)
+        self.assertIn(r'"%u s left%s", app.verdict.seconds_left, app.verdict.raised ? ", raised" : ""', guard)
 
 
 def seen(live, after=0):
@@ -159,9 +179,9 @@ class Events(unittest.TestCase):
                               capture_output=True, encoding="utf-8", check=True)
         run = json.loads(done.stdout)
         self.assertEqual(run["source"], {"kind": "simulated", "label": "Simulated source"})
-        self.assertEqual([c["id"] for c in run["cases"]], [c["id"] for c in RUN["cases"]])
+        self.assertEqual([c["id"] for c in run["cases"]], [{"laser": "sensors", "nobody": "button"}.get(c["id"], c["id"]) for c in RUN["cases"]])
         for got, want in zip(run["cases"], RUN["cases"]):
-            for key in ("scene", "reason", "laser", "sound", "lost", "press"):
+            for key in ("scene", "reason", "laser", "sound", "lost", "press", "left", "raised", "still"):
                 if key != "reason" or got["id"] != "wifi":  # the demo tells it as the car sees it: no answer at all
                     self.assertEqual([s.get(key) for s in got["steps"]], [s.get(key) for s in want["steps"]], (got["id"], key))
 
@@ -171,7 +191,7 @@ class Events(unittest.TestCase):
         answers = [Live(made_up=False).answer(0)]
         live_server.simulate(live, times=1)
         answers.append(live.answer(0))
-        for text in ("", "qnx\n", AUTO, STOP, SILENT, SILENT.replace("link: up", "link: down")):
+        for text in ("", "qnx\n", AUTO, STOP, SILENT, SILENT.replace("link: up", "link: down"), warned(), warned("nobody took over", "none", "sensor missing", "DRIVER")):
             live.said(text)
             answers.append(live.answer())
         code = ("import { readFileSync } from 'node:fs'; import { isLive } from './site/js/connect.js';"

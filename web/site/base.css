@@ -8,13 +8,13 @@
   --night: #09090a; --panel: #131316; --drawer: #111114; --edge: #26262a; --rule: #222226; --rule-soft: #1e1e22;
   --ink: #f4f4f5; --soft: #8e8e93; --light: #fff; --bright: #e4e4e7; --mute: #a1a1aa; --dim: #3a3a40;
   --line: #ffffff2e; --wash: #ffffff12; --track: #ffffff24;
-  --auto: #22c55e; --stop: #ef4444; --driver: #3b82f6; --driver-fill: #2563eb; --unsure: #f5b800;
+  --auto: #22c55e; --stop: #ef4444; --driver: #3b82f6; --driver-fill: #2563eb; --unsure: #f5b800; --takeover: var(--unsure);
   color-scheme: dark;
 }
 [data-tone="auto"] { --tone: var(--auto); }
 [data-tone="stop"] { --tone: var(--stop); }
 [data-tone="driver"] { --tone: var(--driver); }
-[data-tone="unsure"] { --tone: var(--unsure); }
+[data-tone="unsure"], [data-tone="takeover"] { --tone: var(--unsure); }
 
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -58,8 +58,8 @@ code { font: 500 .875rem/1.5 ui-monospace, Consolas, Menlo, monospace; overflow-
 /* The film of the car that drives hides the still picture whole, with its beams. From one to the other there is always a
    crossfade: the car is not at the same pixel in both. The brake clip stays on top until nobody sees it. */
 .film > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.film[data-film="off"], .film .brake { opacity: 0; }
-.film[data-film="brake"] .brake { opacity: 1; }
+.film[data-film="off"], .film .brake, .film .loop:not(.on) { opacity: 0; }
+.film[data-film="brake"] .brake.on { opacity: 1; }
 .frame .pulse { position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen; background: radial-gradient(ellipse 30% 42% at 22% 64%, var(--tone), transparent 70%); }
 .beam.off, .lost.off { opacity: 0; }
 .halo { stroke: var(--tone); stroke-width: 13; stroke-linecap: round; opacity: .75; }
@@ -73,7 +73,7 @@ code { font: 500 .875rem/1.5 ui-monospace, Consolas, Menlo, monospace; overflow-
 .frame .lost { fill: none; stroke: var(--tone); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .screen rect { fill: var(--night); }
 .screen path { fill: none; stroke: var(--tone); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
-[data-tone="auto"] [data-icon="auto"], [data-tone="stop"] [data-icon="stop"], [data-tone="driver"] [data-icon="driver"], [data-tone="unsure"] [data-icon="unsure"] { opacity: 1; }
+[data-tone="auto"] [data-icon="auto"], [data-tone="stop"] [data-icon="stop"], [data-tone="driver"] [data-icon="driver"], [data-tone="unsure"] [data-icon="unsure"], [data-tone="takeover"] [data-icon="takeover"] { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) {
   .frame > .prop, .beam, .lost, .screen path { transition: opacity .35s ease-out; }
   .film { transition: opacity .4s linear; }

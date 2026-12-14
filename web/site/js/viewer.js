@@ -1,5 +1,5 @@
 // viewer.js: the viewer. It draws the state and moves the replay, event by event; at every press of the driver button it gives
-// the person time to be the driver, because that is the rule it tells, and then goes on. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
+// the person time to be the driver, because that is the rule it tells, and then goes on. Or the person drives: then drive.js has the car. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
 // reads; anywhere else it opens the card of connect.js, which leads to the recorded run, data/real-run.json, or to that server. The parts of the path that can fail are
 // buttons of the replay, as the cards are. What each state says is in state.js, the picture in scene.js, and the drawer with the record and its two files in panel.js.
 import { LOCAL, askLocal, createCard } from "./connect.js";
@@ -26,7 +26,7 @@ const getJson = async (path, options) => {
 
 // ---- the card ----
 
-let panel, drawScene, limits = { stop: 300, range: 1200 };
+let panel, drawScene, reel, limits = { stop: 300, range: 1200 };
 const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
 
 function drawMeter(id, mm) {
@@ -37,12 +37,16 @@ function drawMeter(id, mm) {
   m.querySelector("i").style.width = `${mm === null ? 0 : Math.min(mm / limits.range, 1) * 100}%`;
 }
 
-function draw(step) {
+function draw(step, pace) {
   const s = readState(step);
   $("show").dataset.tone = s.tone;
-  drawScene(s, step.scene ?? "clear");
+  drawScene(s, step.scene ?? "clear", pace);
   setText($("word"), s.word);
   setText($("cause"), s.cause);
+  const more = s.left !== null ? `${s.left} s to take over` : s.still ? `Still there: ${s.still[0].toLowerCase()}${s.still.slice(1)}` : "";
+  setText($("more"), more);
+  $("more").hidden = !more;
+  $("show").classList.toggle("raised", s.raised);
   drawMeter("laser", s.laser);
   drawMeter("sound", s.sound);
   for (const li of $("chain").children) {
@@ -81,9 +85,13 @@ function render(say = true) {
   if (say) $("live").textContent = `${step.what} ${s.word}: ${s.cause}.`;
 }
 
+/** The amber film comes with the case that has it, so that it is there when its step comes. */
+const announce = () => { if (run.cases[all[at].c].steps.some((s) => s.decision === "TAKEOVER")) reel.want(["takeover"]); };
+
 function go(to) {
   if (!all[to]) return;
   at = to;
+  announce();
   opening = all[to].s === 0;
   try { history.replaceState(null, "", `?mode=${mode}&step=${at + 1}`); } catch {}  // Safari refuses many in a row: the replay goes on
   render();
@@ -130,7 +138,7 @@ async function startReplay(file, asked = false) {
     const b = Object.assign(document.createElement("button"), { type: "button" });
     b.setAttribute("aria-label", `${li.textContent}: play ${run.cases[i].title}`);
     b.append(...li.childNodes);
-    b.addEventListener("click", () => play(i));
+    b.addEventListener("click", () => (hands ? smash(run.cases[i].id) : play(i)));
     li.append(b);
     $("break").hidden = false;
   }
@@ -149,7 +157,7 @@ async function startReplay(file, asked = false) {
     $("live").textContent = b.why;
   });
   $("show").addEventListener("keydown", (e) => {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (hands || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === "ArrowRight") move(1);
     else if (e.key === "ArrowLeft") move(-1);
   });
@@ -158,8 +166,69 @@ async function startReplay(file, asked = false) {
   playing = asked || !calm.matches && !params.has("step");
   calm.addEventListener("change", () => { if (calm.matches) stop(); });
   render(false);
+  announce();
   plan();
   $("show").hidden = false;
+  if (mode === "demo") $("drive").addEventListener("click", takeWheel);
+  else $("drive").hidden = true;  // nobody drives a run that already happened
+  $("leave").addEventListener("click", leaveWheel);
+}
+
+// ---- somebody drives: the control takes the place of the steps, and the buttons break things while the car goes on ----
+
+let hands = null, smash = () => {};
+
+async function takeWheel() {
+  stop();
+  $("drive").disabled = true;
+  reel.want(["driver", "takeover", "back"]);
+  try {
+    const { BREAKS, startDriving } = await import("./drive.js");
+    const { toRun } = await import("./data.js");
+    const mark = (id) => $("breaks").querySelector(`[data-id="${id}"]`)?.setAttribute("aria-pressed", String(hands.isBroken(id)));
+    if ($("breaks").children.length === 1) $("breaks").append(...Object.entries(BREAKS).map(([id, { title }]) => {
+      const b = Object.assign(document.createElement("button"), { type: "button" }), icon = el("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+      icon.append(el("use", { href: `#i-${id}` }));
+      b.append(icon, title);
+      b.dataset.id = id;
+      b.addEventListener("click", () => smash(id));
+      return b;
+    }));
+    smash = (id) => { hands.toggle(id); mark(id); };
+    $("wheel").hidden = $("breaks").hidden = false;
+    $("show").classList.add("driving");
+    $("show").classList.remove("your-turn");
+    let word = "";
+    hands = await startDriving($("wheel"), reel, {
+      told(line, pace, isNew) {
+        if (!isNew) return void (typeof pace === "number" && reel.drive(readState(line).tone, pace));
+        const s = draw(line, pace);
+        panel.now(line, run.source.label);
+        setText($("what"), $("wheel").querySelector(".rc-cause").textContent);  // on a phone, where that text is small
+        if (word !== `${s.word}: ${s.cause}.`) $("live").textContent = word = `${s.word}: ${s.cause}.`;
+      },
+      recorded: (recording) => panel.record(toRun(recording), false),
+      mended: mark,
+    });
+    for (const id of Object.keys(BREAKS)) mark(id);
+    $("wheel").querySelector("[role=slider]")?.focus({ preventScroll: true });
+    scrollTo({ top: 0, behavior: "instant" });  // the picture, the control and the buttons fit together
+  } catch (e) {
+    leaveWheel();
+    $("live").textContent = "This browser cannot run the car of the demo.";
+    setText($("what"), "This browser cannot run the car of the demo. The replay still works.");
+  }
+  $("drive").disabled = false;
+}
+
+function leaveWheel() {
+  hands?.end();
+  hands = null;
+  $("wheel").hidden = $("breaks").hidden = true;
+  $("show").classList.remove("driving");
+  panel.record(run);
+  render(false);
+  $("drive").focus({ preventScroll: true });
 }
 
 // ---- live, on the computer that runs QNX ----
@@ -203,7 +272,7 @@ if (mode === "live") {
   $("live-link").setAttribute("aria-current", "page");
 }
 addEventListener("popstate", () => location.reload());  // Back and Forward between the card and what it opened
-drawScene = buildScene($("frame"), await getJson("data/scene.json"));
+({ show: drawScene, reel } = buildScene($("frame"), await getJson("data/scene.json")));
 const REAL = "data/real-run.json";
 if (mode === "demo") startReplay("data/run.json");
 else if (params.has("step") || location.hash === "#run") startReplay(REAL);
