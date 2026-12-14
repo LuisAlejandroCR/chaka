@@ -145,9 +145,11 @@ def to_auto(page, hand, name):
     check("is-off" in page.get_attribute(".rc-give", "class"), f"{name}: it is not given back while it rolls")
     hand.gas(False)
     until(page, f"{name}: the throttle up, and it stands still where it was", "(!s.plays || !s.has) && s.film === 'drive' && s.loop === 'driver'")
-    page.wait_for_timeout(700)
-    page.click(".rc-give", force=True)
-    page.wait_for_timeout(100)
+    for _ in range(20):  # until the car could be given back, which a slow browser reaches later: without the brake it never is
+        page.click(".rc-give", force=True)
+        page.wait_for_timeout(100)
+        if page.inner_text(".rc-cause") == "Brake first" or page.inner_text("#word") != "DRIVER":
+            break
     check(page.inner_text(".rc-cause") == "Brake first" and page.inner_text("#word") == "DRIVER", f"{name}: without the brake it is not given: Brake first", page.inner_text(".rc-cause"))
     hold(page)
     page.wait_for_selector(".rc-give:not(.is-off)")
@@ -195,6 +197,9 @@ def opens(browser, name, shots):
     paddles = lambda: "is-off" not in page.get_attribute(".rc-plus", "class")  # noqa: E731
     page.click(".rc-brake")
     check(page.is_visible(".rc-hold.is-visible") and page.inner_text(".rc-cause") == "Choose a gear", f"{name}, opens: one tap on the brake leaves HOLD", page.inner_text(".rc-cause"))
+    page.evaluate("dispatchEvent(new Event('blur'))")  # the person looks at another window, as a phone does at a notification
+    page.wait_for_timeout(200)
+    check(page.is_visible(".rc-hold.is-visible"), f"{name}, opens: HOLD stays when the page loses the focus, as the auto hold of a real car")
     off = not paddles()
     page.keyboard.press("d")
     page.wait_for_function("document.querySelector('.rc-letter').textContent === 'D'")
@@ -208,8 +213,12 @@ def opens(browser, name, shots):
     page.keyboard.press(" ")
     until(page, f"{name}, opens: space stops it", "!s.plays", 1500)
     check(turned < -5 and page.evaluate("scrollY") == 0, f"{name}, opens: the left arrow turned the wheel, and no key moved the page", turned)
-    page.wait_for_timeout(4000)
-    check(not page.is_visible(".keys"), f"{name}, opens: the keys are gone after a few seconds")
+    try:  # they go 6 s after the controls open, however fast the steps above went
+        page.wait_for_selector(".keys", state="hidden", timeout=8000)
+        gone = True
+    except Exception:
+        gone = False
+    check(gone, f"{name}, opens: the keys are gone after a few seconds")
     page.click("#leave")
     check(page.is_visible(".transport") and page.is_visible("#cases"), f"{name}, opens: and the replay is one press away")
     check(not errors, f"{name}, opens: no errors", errors)

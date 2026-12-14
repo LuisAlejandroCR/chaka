@@ -640,7 +640,8 @@ def cards(browser):
         page.context.close()
 
     parts = {"CAN bus": "can", "Bridge": "wifi", "QNX guard": "qnx"}
-    for size, where, run in (((1440, 900), STORY, RUN), ((375, 812), STORY, RUN), ((1440, 900), LIVE.replace("127.0.0.1", "chaka.test"), REAL)):
+    # ?step= is the replay too; after #story it would be read as part of the hash, and the Demo would open with the controls
+    for size, where, run in (((1440, 900), VIEWER, RUN), ((375, 812), VIEWER, RUN), ((1440, 900), LIVE.replace("127.0.0.1", "chaka.test"), REAL)):
         page = browser.new_context(viewport=dict(zip(("width", "height"), size))).new_page()
         page.goto(where + "&step=1")
         page.wait_for_selector("#cases button")
