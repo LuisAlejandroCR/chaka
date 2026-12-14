@@ -5,12 +5,12 @@
     "firmware/lib/chaka_core/car_inputs.h": "df08f88c89f63b79027960db26b7e2377f9cfe6475291d3cc19fafded44fb5c2",
     "firmware/lib/chaka_core/chaka_wire.h": "fc15c00cb6a2d53699a8f3f11247ad8c4851168a3b5dab1064a6528c81eecd44",
     "firmware/lib/chaka_core/demo_frames.h": "aabfd13a8ad6404a363ea36d8e67063bb330ee436e99eb7f562004cf03bfe093",
-    "firmware/lib/chaka_core/manual_drive.cpp": "984c0ffc79f5457b77ab9cebe45e2e92e3fd326a0d2bb8b064f4f52118d86792",
-    "firmware/lib/chaka_core/manual_drive.h": "74834f3731986ef8b7cd544ec8cf2fe019727c46ea8d7720a99c5aaf2a0231e1",
-    "firmware/lib/chaka_core/motor_rule.cpp": "91c33d5f9cd2a0db3de9c3ed18b36699fd58ae1f7879dee4e68c3e77bb455bec",
-    "firmware/lib/chaka_core/motor_rule.h": "a5717d90a380bf704299a66486c8ff3072ceca48dc4496f522fb9f6ee59f77c9",
-    "firmware/lib/chaka_core/remote_link.cpp": "deff21754cdb4ddc096716e612ecbf0442d03e2a788aa56350947fedc40a65c1",
-    "firmware/lib/chaka_core/remote_link.h": "e5487429d16d62ba7e6c00f28e59d9166269539b65f25dff8f877687b1e4cc92",
+    "firmware/lib/chaka_core/manual_drive.cpp": "b759bb320872b4bfb3b65db32f652cd9875e7c0cadc7a6fb0c3fd2f8655ef57e",
+    "firmware/lib/chaka_core/manual_drive.h": "3c7a05a47ce15d9931b9c5b73306d488d4486ea68fa8b6d5e0659e74f0dcc5fe",
+    "firmware/lib/chaka_core/motor_rule.cpp": "c8bf26d4553a055be84ef97158efc331c3d271034438b62b2ab8e8f347c500c0",
+    "firmware/lib/chaka_core/motor_rule.h": "596a76280417f0c59a46eed195029ce4f45630bcaeb152b802e66f8affd11e68",
+    "firmware/lib/chaka_core/remote_link.cpp": "63afc5d918fcc69d525a5e2ae32441f0b8c9e49178218833ac781b740fbae741",
+    "firmware/lib/chaka_core/remote_link.h": "b4e2f7b8207451d00bc2e153aa9b7c1aa27c192594e8b2467ca003f0ab080237",
     "firmware/lib/chaka_core/takeover_frames.cpp": "10eaf9b554c329181c2894348f1925e6b7150aa9e4172f4f9b3fa333abdb0307",
     "firmware/lib/chaka_core/takeover_frames.h": "3992dd1de128a2ea61d424d036141deb74fec1ed64b0785350910668bfaa0cc4",
     "qnx/bridge/can_text.h": "ca5093985ec75cfdf48c255dd70ac959de9672cbcf97bfa7b1eb16c1f63d112a",
@@ -21,5 +21,5 @@
     "qnx/takeover_guard/takeover_policy.h": "0f589edd0d56fe1d8e4c25b9807677d8c75d4fc74f9412db4f5c0385ac591c45",
     "web/sim/car.cpp": "4d0c1a49996baac78606e4a0a9ec4a3de1c81697567e0852195fcff65d7d5091"
   },
-  "wasm": "7cd180d8d6e360e93b99b4fa4484808c93d6070e23d71c38661654ae22d689b8"
+  "wasm": "9ab29f5440604b5933a35005e77010fc872b61f4974b63caedafebcda035a9cd"
 }
