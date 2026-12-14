@@ -133,6 +133,7 @@ chaka::ClipInput input_of(const ScreenModel& m) {
   in.wifi_up = m.wifi_up;
   in.qnx_up = m.qnx_alive;
   chaka::read_decision(m.qnx_alive, m.decision_fresh, m.who_drives, in);
+  chaka::note_sensors(in, m.car_alive, m.car_flags);
   chaka::name_cause(in, m.decided_ever);
   return in;
 }

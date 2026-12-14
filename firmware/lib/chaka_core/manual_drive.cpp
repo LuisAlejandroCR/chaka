@@ -17,6 +17,31 @@ bool hand_on(const Controls& c) { return c.touched || c.throttle != 0; }
 
 char gear_letter(Gear g) { return "PRND"[static_cast<uint8_t>(g) & 3]; }
 
+Alone alone(const Distance& laser, const Distance& ultrasonic) {
+  if (!laser.valid && !ultrasonic.valid) return Alone::NoneAnswers;
+  if (!laser.valid) return Alone::LaserMissing;
+  if (!ultrasonic.valid) return Alone::UltrasonicMissing;
+  return (laser.mm < kObstacleMm) != (ultrasonic.mm < kObstacleMm) ? Alone::OnlyOneSees : Alone::No;
+}
+
+const char* alone_name(Alone a) {
+  switch (a) {
+    case Alone::No: return "both agree";
+    case Alone::LaserMissing: return "laser missing";
+    case Alone::UltrasonicMissing: return "ultrasonic missing";
+    case Alone::NoneAnswers: return "none answers";
+    case Alone::OnlyOneSees: return "only one sees it";
+  }
+  return "?";
+}
+
+bool ManualDrive::closed_case(AloneCase& out) {
+  if (told_) return false;
+  told_ = true;
+  out = done_;
+  return true;
+}
+
 void ManualDrive::controls(const Controls& c, uint32_t heard_ms) {
   late(c);
   c_ = c;
@@ -51,7 +76,7 @@ bool ManualDrive::hand() const { return hand_on(c_); }
 
 bool ManualDrive::start_giving(const MotorRule& autopilot, uint32_t now_ms) {
   if (!braked(now_ms) || c_.throttle != 0 || (c_.touched && !c_.foot) || !still() || autopilot_has_it_ || autopilot.sees_obstacle() ||
-      autopilot.silenced())
+      autopilot.silenced() || !autopilot.both_answer())
     return false;
   gear_ = Gear::D;
   giving_ = true;
@@ -65,7 +90,7 @@ bool ManualDrive::goes_on_giving(const MotorRule& autopilot, bool fine, uint32_t
   if (foot_ && c_.foot) giving_since_ = now_ms;  // the finger is still there, alone: the half second starts again when it leaves
   else foot_ = false;
   if (fine && braked(now_ms) && c_.throttle == 0 && gear_ == Gear::D && !hand_ && (foot_ || !c_.touched) && !autopilot.sees_obstacle() &&
-      !autopilot.silenced())
+      !autopilot.silenced() && autopilot.both_answer())
     return true;
   stop_giving(now_ms);
   return false;
@@ -78,7 +103,7 @@ void ManualDrive::stop_giving(uint32_t now_ms) {
 }
 
 uint8_t ManualDrive::level() const {
-  return gear_ != Gear::D || from_one_ ? 1 : static_cast<uint8_t>(clamp(c_.level, 1, kLevels));
+  return gear_ != Gear::D || from_one_ || slow_ ? 1 : static_cast<uint8_t>(clamp(c_.level, 1, kLevels));
 }
 
 bool ManualDrive::takes_the_car(const MotorRule& autopilot, const TakeoverDecision& last_heard, uint32_t now_ms) const {
@@ -119,13 +144,52 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
   was_in_ = gear_;
   state_ = autopilot.state();
 
-  if (autopilot.sees_obstacle() && !near_) ++cuts_;
-  near_ = autopilot.sees_obstacle();
+  const Alone was = alone_;
+  alone_ = chaka::alone(autopilot.laser(), autopilot.ultrasonic());
+  if (alone_ != was) {  // the record: one case ends, and maybe another one begins
+    if (was != Alone::No && (case_.presses > 0 || now_ms - case_.began_ms >= kAloneCaseMinMs)) {
+      case_.ended_ms = now_ms;
+      done_ = case_;
+      told_ = false;
+    }
+    case_ = AloneCase{};
+    if (alone_ != Alone::No) {
+      case_.kind = alone_;
+      case_.laser_first = autopilot.laser(), case_.ultrasonic_first = autopilot.ultrasonic();
+      case_.began_ms = now_ms;
+      case_.presses = one_press_ ? 1 : 0;
+    }
+  }
+  if (alone_ != Alone::No) case_.laser_last = autopilot.laser(), case_.ultrasonic_last = autopilot.ultrasonic();
+
+  const bool sees = autopilot.sees_obstacle();
+  // Row 11: both see it now, or only the one that answers, after only one did: a new cut, and the release before it counts
+  // for nothing.
+  const bool for_real = sees && alone_ != Alone::OnlyOneSees;
+  if (sees && (!near_ || (for_real && was == Alone::OnlyOneSees))) ++cuts_;
+  near_ = sees;
+  const bool in_d = gear_ == Gear::D && !autopilot_has_it_;
+  const bool released = heard_ && c_.throttle == 0 && c_.cuts_seen == cuts_;
   if (near_) release_first_ = true;
-  else if (heard_ && c_.throttle == 0 && c_.cuts_seen == cuts_) release_first_ = false;
-  const bool closed = gear_ == Gear::D && !autopilot_has_it_ && release_first_;
+  else if (released) release_first_ = false;
+  if (in_d && alone_ == Alone::OnlyOneSees) {
+    if (refused_ && released) permit_ = true;
+  } else {
+    if (permit_ && !near_) release_first_ = false;  // the press that goes on came after the release: nothing to repeat
+    permit_ = refused_ = false;
+  }
+  // Rows 10 to 12. Released by the phone that drives: the next press is a new one.
+  if (!heard_ || c_.throttle == 0) slow_ = one_press_ = capped_ = false;
+  const bool single = in_d && alone_ != Alone::No;
+  if (single) slow_ = true;
+  const bool closed = in_d && release_first_ && !permit_;
   const bool pressed =
       c_.throttle != 0 && !giving_ && !let_go_first_ && (gear_ == Gear::D || gear_ == Gear::R) && !autopilot_has_it_ && !autopilot.silenced();
+  if (closed && pressed && alone_ == Alone::OnlyOneSees) refused_ = true;
+  if (pressed && single && !closed) {
+    if (!one_press_) one_press_ = true, press_since_ = now_ms, ++case_.presses;
+    if (now_ms - press_since_ >= kOneSensorPressMs) capped_ = case_.capped = true;
+  }
 
   Turning out;
   if (brake || (autopilot.silenced() && !own.any())) {
@@ -133,10 +197,10 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
     autopilot.update(now_ms);  // what it says of itself after the cut
     state_ = autopilot.state();
     power_ = 0;
-  } else if (closed) {
+  } else if (closed || capped_) {
     autopilot.yield();
     power_ = 0;
-    state_ = MotorState::Obstacle;
+    state_ = closed ? MotorState::Obstacle : MotorState::OneSensorCap;
   } else if (autopilot_has_it_ || (own.any() && !pressed)) {  // the autopilot, or its own gentle stop
     power_ = 0;
     out.left = static_cast<int8_t>(own.left), out.right = static_cast<int8_t>(own.right);
@@ -152,6 +216,7 @@ Turning ManualDrive::update(MotorRule& autopilot, uint32_t now_ms) {
     if (power_ != 0) state_ = MotorState::ByHand;
   }
 
+  if (alone_ != Alone::No && in_d && power_ > 0 && out.any() && passed_ms <= kLoopLostMs) case_.forward_ms += passed_ms;
   if (moving_ && !out.any()) rolls_ = true, stopped_ms_ = now_ms;
   if (rolls_ && now_ms - stopped_ms_ >= kStandStillMs) rolls_ = false;
   moving_ = out.any();

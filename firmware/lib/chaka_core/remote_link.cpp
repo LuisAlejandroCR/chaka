@@ -110,7 +110,8 @@ void Phones::closed(int who, ManualDrive& drive) {
 
 CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const ManualDrive& drive, uint32_t now_ms) {
   CarView v = {takeover_name(d.decision), takeover_reason_name(d.reason), "", d.seconds_left, d.raised,
-               drive.gear(),              drive.moving(),                 false, drive.giving(), drive.near(), drive.cuts(), now_ms};
+               drive.gear(),              drive.moving(),                 false, drive.giving(), drive.near(), drive.cuts(), now_ms,
+               alone_text(drive.alone(), drive.lets_one_sensor(), drive.capped())};
   if (!fresh) {
     v.state = ever_heard ? "UNSURE" : takeover_name(Takeover::Driver);
     v.why = ever_heard ? "no fresh decision" : "waiting for QNX";
@@ -129,10 +130,22 @@ CarView car_view(const TakeoverDecision& d, bool fresh, bool ever_heard, const M
   return v;
 }
 
+const char* alone_text(Alone a, bool lets_go, bool capped) {
+  if (capped) return "One sensor only \xC2\xB7 release, then press again";
+  switch (a) {
+    case Alone::LaserMissing: return "Laser does not answer \xC2\xB7 speed 1";
+    case Alone::UltrasonicMissing: return "Ultrasonic does not answer \xC2\xB7 speed 1";
+    case Alone::NoneAnswers: return "No sensor answers \xC2\xB7 speed 1";
+    case Alone::OnlyOneSees: return lets_go ? "Only one sensor sees it \xC2\xB7 go slowly" : "";  // before: STOP
+    default: return "";
+  }
+}
+
 void write_view(char* out, size_t size, const CarView& v) {
-  snprintf(out, size, "{\"s\":\"%s\",\"w\":\"%s\",\"f\":\"%s\",\"t\":%u,\"r\":%u,\"g\":\"%c\",\"m\":%u,\"b\":%u,\"k\":%u,\"n\":%lu}",
+  snprintf(out, size,
+           "{\"s\":\"%s\",\"w\":\"%s\",\"f\":\"%s\",\"t\":%u,\"r\":%u,\"g\":\"%c\",\"m\":%u,\"b\":%u,\"k\":%u,\"n\":%lu,\"a\":\"%s\"}",
            v.state, v.why, v.still_wrong, v.seconds_left, v.raised, gear_letter(v.gear), v.moving, v.giving ? 2 : v.near ? 3 : v.gives_back, v.cuts,
-           static_cast<unsigned long>(v.said_ms));
+           static_cast<unsigned long>(v.said_ms), v.alone ? v.alone : "");
 }
 
 bool is_own_page(const char* origin, const char* address_of_the_car) {

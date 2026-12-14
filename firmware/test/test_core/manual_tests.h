@@ -752,22 +752,22 @@ void test_what_the_phone_shows() {
     write_view(text, sizeof(text), car_view(c.qnx, fresh, true, c.manual, 4294967295u));
     TEST_ASSERT_EQUAL_STRING(expected, text);
   };
-  shows(true, "{\"s\":\"DRIVER\",\"w\":\"driver took over\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":1,\"k\":0,\"n\":4294967295}");
+  shows(true, "{\"s\":\"DRIVER\",\"w\":\"driver took over\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":1,\"k\":0,\"n\":4294967295,\"a\":\"\"}");
   c.qnx.still_wrong = TakeoverReason::SensorsDisagree;
-  shows(true, "{\"s\":\"DRIVER\",\"w\":\"driver took over\",\"f\":\"sensors disagree\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0,\"n\":4294967295}");
-  shows(false, "{\"s\":\"UNSURE\",\"w\":\"no fresh decision\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0,\"n\":4294967295}");
+  shows(true, "{\"s\":\"DRIVER\",\"w\":\"driver took over\",\"f\":\"sensors disagree\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0,\"n\":4294967295,\"a\":\"\"}");
+  shows(false, "{\"s\":\"UNSURE\",\"w\":\"no fresh decision\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0,\"n\":4294967295,\"a\":\"\"}");
   write_view(text, sizeof(text), car_view(c.qnx, false, false, c.manual, 0));  // QNX never spoke: not a loss
-  TEST_ASSERT_EQUAL_STRING("{\"s\":\"DRIVER\",\"w\":\"waiting for QNX\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0,\"n\":0}", text);
+  TEST_ASSERT_EQUAL_STRING("{\"s\":\"DRIVER\",\"w\":\"waiting for QNX\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0,\"n\":0,\"a\":\"\"}", text);
   c.qnx = TakeoverDecision{};
   c.qnx.decision = Takeover::TakeOver, c.qnx.reason = TakeoverReason::SensorMissing;
   c.qnx.seconds_left = 6, c.qnx.raised = true;
-  shows(true, "{\"s\":\"TAKEOVER\",\"w\":\"sensor missing\",\"f\":\"\",\"t\":6,\"r\":1,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0,\"n\":4294967295}");
+  shows(true, "{\"s\":\"TAKEOVER\",\"w\":\"sensor missing\",\"f\":\"\",\"t\":6,\"r\":1,\"g\":\"P\",\"m\":0,\"b\":0,\"k\":0,\"n\":4294967295,\"a\":\"\"}");
 
   c.says(Takeover::Driver, TakeoverReason::DriverTook);  // by hand, in front of something: STOP, whatever QNX calls it
   c.put_in(Gear::D);
   c.laser.mm = 100;
   c.run(50);
-  shows(true, "{\"s\":\"STOP\",\"w\":\"obstacle ahead\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"D\",\"m\":0,\"b\":3,\"k\":1,\"n\":4294967295}");
+  shows(true, "{\"s\":\"STOP\",\"w\":\"obstacle ahead\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"D\",\"m\":0,\"b\":3,\"k\":1,\"n\":4294967295,\"a\":\"\"}");
   c.put_in(Gear::R);
   c.run(50);
   TEST_ASSERT_EQUAL_STRING("DRIVER", car_view(c.qnx, true, true, c.manual, 0).state);
@@ -785,7 +785,284 @@ void test_what_the_phone_shows() {
   c.run(kStandStillMs);
   TEST_ASSERT_TRUE(c.manual.start_giving(c.autopilot, c.now));
   c.qnx.seconds_left = 0, c.qnx.raised = false;
-  shows(true, "{\"s\":\"DRIVER\",\"w\":\"driver took over\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"D\",\"m\":0,\"b\":2,\"k\":1,\"n\":4294967295}");
+  shows(true, "{\"s\":\"DRIVER\",\"w\":\"driver took over\",\"f\":\"\",\"t\":0,\"r\":0,\"g\":\"D\",\"m\":0,\"b\":2,\"k\":1,\"n\":4294967295,\"a\":\"\"}");
+}
+
+// Row 10: with a sensor that does not answer the car still drives, but at speed 1, whatever the paddles say. R as always.
+void test_row_10_a_silent_sensor_leaves_speed_1() {
+  for (int which = 0; which < 3; ++which) {  // the laser, the ultrasonic one, or both
+    HandCar c;
+    c.put_in(Gear::D);
+    if (which != 1) c.laser = Distance{};
+    if (which != 0) c.ultrasonic = Distance{};
+    c.run(100);
+    c.throttle(100, 0, 1);
+    c.throttle(100, 0, 3);
+    TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+    TEST_ASSERT_EQUAL(which == 2 ? Alone::NoneAnswers : which == 0 ? Alone::LaserMissing : Alone::UltrasonicMissing, c.manual.alone());
+    c.put_in(Gear::R);
+    c.throttle(100);
+    TEST_ASSERT_TRUE(c.is(-kLevelMaxPct[0], -kLevelMaxPct[0]));
+  }
+  HandCar c;  // the same press with both sensors: the top speed
+  c.put_in(Gear::D);
+  c.throttle(100, 0, 1);
+  c.throttle(100, 0, 3);
+  TEST_ASSERT_TRUE(c.is(kLevelMaxPct[2], kLevelMaxPct[2]));
+}
+
+// Row 10 and S3, point 3: the one that is left sees something, and nothing lets the car go forward. R gets out.
+void test_row_10_the_sensor_left_still_stops_the_car() {
+  for (const bool laser_left : {true, false}) {
+    HandCar c;
+    c.put_in(Gear::D);
+    (laser_left ? c.ultrasonic : c.laser) = Distance{};
+    (laser_left ? c.laser : c.ultrasonic).mm = 100;
+    c.run(100);
+    for (int i = 0; i < 3; ++i) {  // released and pressed again: it is not a disagreement
+      c.throttle(100);
+      c.run(500);
+      TEST_ASSERT_TRUE(c.still());
+      c.throttle(0);
+      c.run(200);
+    }
+    c.put_in(Gear::R);
+    c.throttle(100);
+    TEST_ASSERT_TRUE(c.is(-kLevelMaxPct[0], -kLevelMaxPct[0]));
+  }
+}
+
+// Row 11 (S3): only one of the two sees it. The first time it cuts; released and pressed again, it goes on slowly.
+void test_row_11_only_one_sees_it() {
+  for (const bool by_laser : {true, false}) {
+    HandCar c;
+    c.put_in(Gear::D);
+    c.throttle(100, 0, 1);
+    c.throttle(100, 0, 3);
+    (by_laser ? c.laser : c.ultrasonic).mm = 100;  // a damaged laser, or a glass that only the sound sees
+    c.run(60);
+    TEST_ASSERT_TRUE(c.still() && c.manual.blocked());
+    c.run(1000);  // however long it stays pressed
+    TEST_ASSERT_TRUE(c.still());
+    c.throttle(0);
+    c.run(100);
+    TEST_ASSERT_TRUE(c.manual.lets_one_sensor());
+    c.throttle(100, 0, 3);
+    TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));  // slowly, whatever the paddles say
+    TEST_ASSERT_TRUE(c.manual.state() == MotorState::ByHand && !c.manual.blocked());
+  }
+  HandCar standing;  // it appears with the throttle already released: the first press is the one that is cut
+  standing.put_in(Gear::D);
+  standing.ultrasonic.mm = 100;
+  standing.run(200);
+  TEST_ASSERT_FALSE(standing.manual.lets_one_sensor());
+  standing.throttle(100);
+  standing.run(200);
+  TEST_ASSERT_TRUE(standing.still());
+}
+
+// Row 11: both see it, and it is a new cut that nothing lets go. The gear ends it too. And a phone that does not know of the
+// cut lets nothing go.
+void test_row_11_ends_with_both_with_the_gear_and_for_a_late_phone() {
+  HandCar c;
+  c.put_in(Gear::D);
+  c.ultrasonic.mm = 100;
+  c.run(60);
+  const auto release_and_press = [&] {
+    c.throttle(0);
+    c.run(100);
+    c.throttle(100);
+  };
+  c.throttle(100);
+  TEST_ASSERT_TRUE(c.still());
+  release_and_press();
+  TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+  const uint8_t cuts = c.manual.cuts();
+  c.laser.mm = 150;  // now both see it
+  c.run(60);
+  TEST_ASSERT_TRUE(c.still());
+  TEST_ASSERT_EQUAL_UINT8(cuts + 1, c.manual.cuts());
+  for (int i = 0; i < 2; ++i) {
+    release_and_press();
+    c.run(300);
+    TEST_ASSERT_TRUE(c.still());
+  }
+  c.laser.mm = 900;  // only one again: it starts over, and the press that is down is the one that is cut
+  c.run(200);
+  TEST_ASSERT_TRUE(c.still());
+  release_and_press();
+  TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+  c.put_in(Gear::R);  // the gear ends it: back in D, the first press is cut again
+  c.put_in(Gear::D);
+  c.throttle(100);
+  TEST_ASSERT_TRUE(c.still());
+  release_and_press();
+  TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+
+  HandCar late;
+  late.put_in(Gear::D);
+  late.phone_is_late = true;
+  late.ultrasonic.mm = 100;
+  late.run(60);
+  late.throttle(100);
+  late.throttle(0);
+  late.run(100);
+  late.throttle(100);
+  late.run(200);
+  TEST_ASSERT_TRUE(late.still() && !late.manual.lets_one_sensor());
+}
+
+// Row 12: a press with one sensor alone moves the car for kOneSensorPressMs at most. Released, the next one moves it again:
+// the car is never stuck, and it never goes on blind unless the person asks again.
+void test_row_12_one_press_with_one_sensor_is_short() {
+  for (const bool fault : {true, false}) {
+    HandCar c;
+    c.put_in(Gear::D);
+    if (fault) {
+      c.laser = Distance{};
+      c.run(100);
+    } else {
+      c.ultrasonic.mm = 100;
+      c.run(60);
+      c.throttle(100);
+      c.throttle(0);
+      c.run(100);
+    }
+    c.throttle(100);
+    c.run(kOneSensorPressMs - 100);
+    TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+    c.run(100);
+    TEST_ASSERT_TRUE(c.still() && c.manual.capped());
+    TEST_ASSERT_EQUAL(MotorState::OneSensorCap, c.manual.state());
+    c.run(5000);
+    TEST_ASSERT_TRUE(c.still());
+    c.throttle(0);
+    c.run(100);
+    TEST_ASSERT_FALSE(c.manual.capped());
+    c.throttle(100);
+    TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+  }
+}
+
+// Row 12: the sensor answers again with the throttle down, and nothing speeds up by itself until it is released.
+void test_row_12_speed_1_until_the_throttle_is_released() {
+  HandCar c;
+  c.put_in(Gear::D);
+  c.laser = Distance{};
+  c.run(100);
+  c.throttle(100, 0, 1);
+  c.throttle(100, 0, 3);
+  TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+  c.laser = Distance{900, true};
+  c.run(500);
+  TEST_ASSERT_TRUE(c.is(kLevelMaxPct[0], kLevelMaxPct[0]));
+  c.throttle(0);
+  c.run(100);
+  c.throttle(100, 0, 3);
+  TEST_ASSERT_TRUE(c.is(kLevelMaxPct[2], kLevelMaxPct[2]));
+}
+
+// Every case leaves a record: what each sensor saw, the presses and how long it had power forward.
+void test_every_case_is_written_down() {
+  HandCar c;
+  c.put_in(Gear::D);
+  AloneCase k;
+  TEST_ASSERT_FALSE(c.manual.closed_case(k));
+  c.laser = Distance{};
+  c.run(100);
+  for (int i = 0; i < 2; ++i) {
+    c.throttle(100);
+    c.run(440);  // half a second pressed, and then it slows down by itself
+    c.throttle(0);
+    c.run(2000);
+  }
+  c.laser = Distance{900, true};
+  c.run(40);
+  TEST_ASSERT_TRUE(c.manual.closed_case(k));
+  TEST_ASSERT_FALSE(c.manual.closed_case(k));  // once
+  TEST_ASSERT_EQUAL(Alone::LaserMissing, k.kind);
+  TEST_ASSERT_FALSE(k.laser_first.valid || k.laser_last.valid);
+  TEST_ASSERT_TRUE(k.ultrasonic_first.valid && k.ultrasonic_first.mm == 900 && k.ultrasonic_last.mm == 900);
+  TEST_ASSERT_EQUAL_UINT16(2, k.presses);
+  TEST_ASSERT_FALSE(k.capped);
+  // Each press: 500 ms at speed 1 and some 750 ms of the gentle stop.
+  TEST_ASSERT_UINT32_WITHIN(150, 2500, k.forward_ms);
+  TEST_ASSERT_UINT32_WITHIN(40, 5220, k.ended_ms - k.began_ms);  // 100 + 2 x (60 + 440 + 60 + 2000)
+
+  c.ultrasonic.mm = 120;  // a disagreement with no press
+  c.run(300);
+  c.ultrasonic.mm = 900;
+  c.run(40);
+  TEST_ASSERT_TRUE(c.manual.closed_case(k));
+  TEST_ASSERT_EQUAL(Alone::OnlyOneSees, k.kind);
+  TEST_ASSERT_TRUE(k.ultrasonic_first.mm == 120 && k.laser_first.mm == 900 && k.presses == 0 && k.forward_ms == 0);
+
+  c.laser.mm = 100;  // a hand that reaches one sensor first is no case
+  c.run(40);
+  c.laser.mm = 900;
+  c.run(200);
+  TEST_ASSERT_FALSE(c.manual.closed_case(k));
+}
+
+// Never AUTO with one sensor: a press with one silent gives nothing, and neither does one that goes silent before the first AUTO.
+void test_the_autopilot_never_starts_with_one_sensor() {
+  for (const bool before : {true, false}) {
+    HandCar c;
+    if (before) c.ultrasonic = Distance{}, c.run(40);
+    c.autopilot.driver(DriverRequest::GiveBack);
+    if (!before) c.ultrasonic = Distance{}, c.run(40);
+    c.says(Takeover::Auto, TakeoverReason::PathClear);  // a QNX that would say AUTO all the same
+    c.run(2000);
+    TEST_ASSERT_TRUE(c.still() && !c.autopilot.has_the_car());
+    c.ultrasonic = Distance{900, true};  // back, and that moves nothing either: a person does
+    c.run(1000);
+    TEST_ASSERT_TRUE(c.still());
+  }
+  HandCar c;  // once the autopilot drives, a sensor that fails is a warning: it goes on, as before
+  c.drive_alone();
+  c.ultrasonic = Distance{};
+  c.says(Takeover::TakeOver, TakeoverReason::SensorMissing);
+  c.run(1000);
+  TEST_ASSERT_EQUAL(MotorState::Running, c.manual.state());
+
+  HandCar phone;  // and the button of the phone does not even start giving it
+  phone.put_in(Gear::D);
+  phone.ultrasonic = Distance{};
+  phone.phone = Controls{};
+  phone.phone.brake = true;
+  phone.run(500);
+  TEST_ASSERT_FALSE(phone.manual.start_giving(phone.autopilot, phone.now));
+}
+
+// What the phone says meanwhile, fixed for as long as each case lasts.
+void test_the_phone_says_why_it_goes_slowly() {
+  HandCar c;
+  const auto says = [&](const char* expected) {
+    TEST_ASSERT_EQUAL_STRING(expected, car_view(c.qnx, true, true, c.manual, c.now).alone);
+  };
+  c.put_in(Gear::D);
+  says("");
+  c.laser = Distance{};
+  c.run(40);
+  says("Laser does not answer \xC2\xB7 speed 1");
+  c.put_in(Gear::P);  // in any gear
+  says("Laser does not answer \xC2\xB7 speed 1");
+  c.ultrasonic = Distance{};
+  c.run(40);
+  says("No sensor answers \xC2\xB7 speed 1");
+  c.laser = c.ultrasonic = Distance{900, true};
+  c.put_in(Gear::D);
+  c.ultrasonic.mm = 100;
+  c.run(40);
+  c.throttle(100);
+  says("");  // the first time it is STOP
+  TEST_ASSERT_EQUAL_STRING("STOP", car_view(c.qnx, true, true, c.manual, c.now).state);
+  c.throttle(0);
+  c.run(100);
+  says("Only one sensor sees it \xC2\xB7 go slowly");
+  c.throttle(100);
+  c.run(kOneSensorPressMs);
+  says("One sensor only \xC2\xB7 release, then press again");
 }
 
 // Everything a phone says after the car spoke at one moment, and when it arrives.
@@ -923,9 +1200,14 @@ void test_the_longest_view_fits() {
   ManualDrive drive;
   char text[kViewSize + 40];
   for (int why = 0; why <= 9; ++why) {
-    CarView v = {"TAKEOVER", takeover_reason_name(static_cast<TakeoverReason>(why)), "sensors disagree", 127, true, Gear::D, true, true, true, true, 255, 4294967295u};
-    write_view(text, sizeof(text), v);
-    TEST_ASSERT_LESS_THAN(kViewSize, strlen(text));
+    for (int alone = 0; alone <= static_cast<int>(Alone::OnlyOneSees); ++alone) {
+      for (int how = 0; how < 4; ++how) {
+        CarView v = {"TAKEOVER", takeover_reason_name(static_cast<TakeoverReason>(why)), "sensors disagree", 127, true, Gear::D, true, true,
+                     true, true, 255, 4294967295u, alone_text(static_cast<Alone>(alone), how & 1, how & 2)};
+        write_view(text, sizeof(text), v);
+        TEST_ASSERT_LESS_THAN(kViewSize, strlen(text));
+      }
+    }
   }
 }
 
@@ -966,6 +1248,15 @@ void run_manual_tests() {
   RUN_TEST(test_phone_messages);
   RUN_TEST(test_one_phone_drives_and_the_others_watch);
   RUN_TEST(test_what_the_phone_shows);
+  RUN_TEST(test_row_10_a_silent_sensor_leaves_speed_1);
+  RUN_TEST(test_row_10_the_sensor_left_still_stops_the_car);
+  RUN_TEST(test_row_11_only_one_sees_it);
+  RUN_TEST(test_row_11_ends_with_both_with_the_gear_and_for_a_late_phone);
+  RUN_TEST(test_row_12_one_press_with_one_sensor_is_short);
+  RUN_TEST(test_row_12_speed_1_until_the_throttle_is_released);
+  RUN_TEST(test_every_case_is_written_down);
+  RUN_TEST(test_the_autopilot_never_starts_with_one_sensor);
+  RUN_TEST(test_the_phone_says_why_it_goes_slowly);
   RUN_TEST(test_an_order_from_before_a_gap_does_nothing);
   RUN_TEST(test_a_gap_ends_what_came_before_it);
   RUN_TEST(test_a_late_brake_and_a_late_hand_still_count);

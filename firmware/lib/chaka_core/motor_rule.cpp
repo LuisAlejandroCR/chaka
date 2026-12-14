@@ -22,6 +22,7 @@ const char* motor_state_name(MotorState s) {
     case MotorState::SlowingDown: return "slowing down";
     case MotorState::Obstacle: return "stopped, obstacle ahead";
     case MotorState::ByHand: return "driven by hand";
+    case MotorState::OneSensorCap: return "stopped, one sensor alone: release the throttle, then press again";
   }
   return "?";
 }
@@ -62,9 +63,9 @@ void MotorRule::decision(const TakeoverDecision& d, uint32_t now_ms) {
 
 void MotorRule::driver(DriverRequest r) {
   stop_test();
-  handed_over_ = r == DriverRequest::GiveBack;
+  handed_over_ = r == DriverRequest::GiveBack;  // with one sensor silent, update() forgets it: never AUTO with one sensor
   if (!handed_over_) allowed_ = false;  // moving again takes a new AUTO, not the one from before the press
-  drove_ = unanswered_ = warned_ = false;
+  drove_ = unanswered_ = warned_ = ran_ = false;
 }
 
 void MotorRule::silence(bool silenced) {
@@ -75,6 +76,7 @@ void MotorRule::silence(bool silenced) {
 
 bool MotorRule::sees(const Distance& laser, const Distance& ultrasonic) {
   const bool open = !near_ && !blind_, was_near = near_;
+  laser_ = laser, ultrasonic_ = ultrasonic;
   blind_ = !laser.valid && !ultrasonic.valid;
   near_ = (laser.valid && laser.mm < kObstacleMm) || (ultrasonic.valid && ultrasonic.mm < kObstacleMm);
   if (near_) {
@@ -108,6 +110,7 @@ Speeds MotorRule::update(uint32_t now_ms) {
   notice_loss(now_ms);
   // Nobody watches the road. As with the decisions, sensors that come back do not move the car again: a person does.
   if (blind_) allowed_ = handed_over_ = false;
+  if (!ran_ && !both_answer()) handed_over_ = false;  // gone silent between the press and the first AUTO
   if (warned_ && now_ms - warned_since_ >= kWarningMaxMs) allowed_ = handed_over_ = false;
   const bool fresh = fresh_.alive(now_ms);
   if (drove_ && (!fresh || blind_ || last_ == Takeover::Driver || last_ == Takeover::TakeOver)) unanswered_ = true;
@@ -115,6 +118,7 @@ Speeds MotorRule::update(uint32_t now_ms) {
   if (fresh && allowed_ && handed_over_ && !silenced_) {
     turning_ = speed_;
     slowing_ = false;
+    ran_ = true;
     state_ = MotorState::Running;
     return speed_;
   }

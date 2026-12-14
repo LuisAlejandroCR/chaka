@@ -68,6 +68,7 @@ void note_frame(const chaka::CanFrame& f, uint32_t now) {
   chaka::BmsStatus s;
   if (chaka::unpack(f, c)) {
     car_seen.seen(now);
+    model.car_flags = c.flags;
   } else if (chaka::unpack(f, w)) {
     model.who_drives = w;
     decision_seen.seen(now);

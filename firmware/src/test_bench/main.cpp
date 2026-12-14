@@ -355,6 +355,20 @@ void print_distance(const char* name, uint16_t mm, uint8_t valid) {
   else Serial.printf(" %s missing", name);
 }
 
+// The record of each case of one sensor alone (rows 10 to 12 of manual_drive.h), when it ends: what each sensor saw at the
+// start and at the end, the presses that moved the car, and how long it had power forward. With no encoder, that time and
+// how much nearer the sensor that sees it got are how far the car went.
+void print_case(const chaka::AloneCase& k) {
+  Serial.printf("at %lu one sensor: %s for %lu ms, from", (unsigned long)k.ended_ms, chaka::alone_name(k.kind),
+                (unsigned long)(k.ended_ms - k.began_ms));
+  print_distance("laser", k.laser_first.mm, k.laser_first.valid);
+  print_distance("ultrasonic", k.ultrasonic_first.mm, k.ultrasonic_first.valid);
+  Serial.printf(" to");
+  print_distance("laser", k.laser_last.mm, k.laser_last.valid);
+  print_distance("ultrasonic", k.ultrasonic_last.mm, k.ultrasonic_last.valid);
+  Serial.printf(", %u presses, %lu ms forward%s\n", k.presses, (unsigned long)k.forward_ms, k.capped ? ", capped" : "");
+}
+
 }  // namespace
 
 void setup() {
@@ -411,6 +425,8 @@ void loop() {
     last_gear = manual.gear();
     Serial.printf("at %lu gear %c\n", (unsigned long)now, chaka::gear_letter(last_gear));
   }
+  chaka::AloneCase alone_case;
+  if (manual.closed_case(alone_case)) print_case(alone_case);
 
   if (now - last_frame >= kFrameMs) {
     last_frame = now;

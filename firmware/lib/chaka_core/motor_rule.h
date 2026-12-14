@@ -42,6 +42,7 @@ enum class MotorState : uint8_t {
   SlowingDown = 6,      // on the way to one of the others
   Obstacle = 7,         // the sensors of the car saw it, whatever QNX says
   ByHand = 8,           // a person drives from the phone: ManualDrive says so, never this rule
+  OneSensorCap = 9,     // by hand, one press with one sensor alone ran out of time: ManualDrive says so too
 };
 
 const char* motor_state_name(MotorState s);
@@ -63,6 +64,10 @@ const char* motor_state_name(MotorState s);
 // And a warning that goes on for longer than kWarningMaxMs ends the same way, whatever QNX says: only a press starts
 // another one.
 //
+// The hand-over needs both sensors: a press with one of them silent gives nothing, and neither does one that goes silent
+// before the autopilot first turns the wheels. So AUTO never starts with one sensor. Once it drives, a sensor that fails is
+// a warning of QNX, TAKEOVER, as before: the autopilot goes on while the person is told.
+//
 // The one exception is the wheel test: one side at a time with the wheels in the air, for kWheelTestMs. It exists
 // only until the first decision heard from QNX; from then on, and until the next reset, only the rule above counts.
 class MotorRule {
@@ -76,6 +81,9 @@ class MotorRule {
   // Each reading of the car's own sensors. True when the road has just closed: an obstacle, or no sensor left. QNX has
   // to hear that now, not in the next period.
   bool sees(const Distance& laser, const Distance& ultrasonic);
+  const Distance& laser() const { return laser_; }  // what sees() got last
+  const Distance& ultrasonic() const { return ultrasonic_; }
+  bool both_answer() const { return laser_.valid && ultrasonic_.valid; }
   // For each CarStatus that leaves, with its counter. True: it has to say kObstacleCut.
   bool tells_obstacle(uint8_t car_counter);
 
@@ -119,6 +127,8 @@ class MotorRule {
   bool silenced_ = false;
   bool near_ = false;        // the sensors of the car see an obstacle
   bool blind_ = true;        // none of them answers, or nobody asked them yet
+  Distance laser_, ultrasonic_;
+  bool ran_ = false;         // the autopilot turned the wheels since the last press
   bool met_obstacle_ = false;  // since the last AUTO: no TAKEOVER moves the car after that
   bool warned_ = false;        // since the last press, for the first time at warned_since_
   uint32_t warned_since_ = 0;

@@ -146,6 +146,11 @@ later, because the car stays with you if the phone is gone by then. The brake al
 phone is locked, leaves the page or loses the network; and for an obstacle while it goes forward, and then only `R` moves it. What
 the phone sent before the network came back moves nothing. One phone drives and one more can watch.
 
+With one sensor that does not answer, `D` goes at 40 % only and the box and the page say so; the other one still stops the car.
+If only one of the two sees something, the first press stops, and after releasing the throttle the next one goes on at 40 %. Each
+press with one sensor alone lasts 2 s at most, and the autopilot never takes the car with one sensor. The serial port of the car
+writes down each case: what each sensor saw, the presses and how long it went forward.
+
 To try the page with no board, run `python3 tools/host/fake_remote.py` in WSL2 and open `http://localhost:8090`.
 `python tools/remote/cut_pieces.py FOLDER` makes the pictures of the wheel, the lever and the pedals again from new photos.
 
