@@ -124,3 +124,19 @@ test("it opens the server of this computer when it answers, before the desk", as
   await parts.connect.on.click();
   assert.deepEqual(opened, [["own", "Connected."]]);
 });
+
+const flush = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+
+test("a car on the air opens at once, while the browser still asks the person about this computer", async () => {
+  for (const [first, which] of [["desk", "live"], ["local", "own"]]) {
+    const { parts, root } = fakeCard(), opened = [], never = () => new Promise(() => {});
+    createCard(root, {
+      local: first === "local" ? async () => answer : never, desk: first === "desk" ? async () => desk("live") : never, allowed: async () => "prompt",
+      live: (a) => opened.push(["live", a.note]), own: (a) => opened.push(["own", a.note]), recorded: async () => {},
+    });
+    parts.connect.on.click();
+    await flush();
+    assert.deepEqual(opened, [[which, which === "live" ? "desk live" : "Connected."]], `${first} first`);
+    assert.equal(parts.connect.textContent, "Connect live");
+  }
+});

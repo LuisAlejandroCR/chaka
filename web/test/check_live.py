@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """check_live.py: Live in two clicks, in three real browsers: the public page with its receiver on this computer (pages.py) and the
 real sender with a simulated QNX. L1 the car is on, L2 it is off, L3 it stops while somebody looks, L4 your own QNX.
-W2: with nothing on, the card stays and says in three rows what is missing. W3: live, the page is the box in big.
+W2: with nothing on, the card stays and says in three rows what is missing; a car on the air opens while the browser still asks.
+W3: live, the page is the box in big.
 Run: python web/test/check_live.py [folder for screenshots]   Differs from check_page.py, which has no receiver.
 """
 import contextlib
@@ -291,6 +292,25 @@ def real(browser, name, shot):
         send({"session": 7, "end": True})
 
 
+def asking(browser, name):
+    """W2: the browser asks the person about this computer and nobody answers yet. The car of the author opens all the same, at once."""
+    with beating(lambda: REAL):
+        v, held = Visitor(browser), []
+        v.page.route("http://127.0.0.1:8013/**", lambda r: held.append(r))  # the question stays open: no answer, no refusal
+        page = v.open()
+        at = time.time()
+        page.click("[data-part=connect]")
+        with contextlib.suppress(Error):
+            page.wait_for_selector("#show.live:not([hidden])", timeout=5000)
+        got = (page.is_visible("#show"), page.inner_text("#source"))
+        check(got == (True, "Live from the author's desk"), f"{name} W2: with the question of the browser open, the car of the author opens at once", (got, round(time.time() - at, 1)))
+        for route in held:
+            with contextlib.suppress(Error):
+                route.abort()
+        v.close()
+    send({"session": 7, "end": True})
+
+
 def hidden(browser, name):
     """A tab that nobody looks at asks nothing: each question counts for what is free in a day."""
     with beating(lambda: REAL):
@@ -356,6 +376,7 @@ def main():
             own(browser, name, shot)
             on(browser, name, shot)
             real(browser, name, shot)
+            asking(browser, name)
             hidden(browser, name)
             browser.close()
     print(f"{len(failed)} failed" if failed else "all passed")

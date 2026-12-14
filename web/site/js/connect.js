@@ -1,5 +1,5 @@
-// connect.js: the card of Live on the public page. One button, Connect live, looks first for live_server.py on this computer and
-// then for the car of the author (desk.js). When neither shows a car it stays on the card and says, in three rows, what answers and
+// connect.js: the card of Live on the public page. One button, Connect live, looks at once for live_server.py on this computer and
+// for the car of the author (desk.js), and opens the first with a car. When neither shows one it stays and says, in three rows, what answers and
 // what is missing; a button apart plays the last recorded run. It only reads, from fixed addresses; _headers allows no other and
 // the server answers no other page. What it gets is checked whole before anything is shown. Differs from viewer.js, which draws it.
 
@@ -89,20 +89,28 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
     }
   }
 
-  /** One look at both, the rows filling as each answers. Returns what to open, or null. */
-  async function look() {
+  /** One look at both, the rows filling as each answers. It returns what to open as soon as one side has a car: a browser may keep
+   *  this computer waiting for the person, and the car of the author does not wait for that. Null when neither has one. */
+  function look() {
     const now = { local: "asking", desk: "asking", allowed: null };
     const draw = () => here() && show(rows(now));
+    const pick = () => {
+      const which = choose(typeof now.local === "object" ? now.local : null, now.desk === "asking" ? null : now.desk.answer);
+      return which && { which, answer: which === "own" ? now.local : now.desk.answer };
+    };
     draw();
-    await Promise.all([
-      allowed().then((a) => { now.allowed = a; draw(); }, () => {}),
-      local().then((a) => a, () => "none").then((a) => { now.local = a; draw(); }),
-      desk().catch(() => ({ reached: false, answer: null })).then((d) => { now.desk = d; draw(); }),
-    ]);
-    now.allowed = await allowed().catch(() => null);  // after its question the browser may have changed its mind
-    draw();
-    const which = choose(typeof now.local === "object" ? now.local : null, now.desk.answer);
-    return which && { which, answer: which === "own" ? now.local : now.desk.answer };
+    return new Promise((done) => {
+      const heard = () => { draw(); const found = pick(); if (found) done(found); };
+      Promise.all([
+        allowed().then((a) => { now.allowed = a; draw(); }, () => {}),
+        local().then((a) => a, () => "none").then((a) => { now.local = a; heard(); }),
+        desk().catch(() => ({ reached: false, answer: null })).then((d) => { now.desk = d; heard(); }),
+      ]).then(async () => {
+        now.allowed = await allowed().catch(() => null);  // after its question the browser may have changed its mind
+        draw();
+        done(pick());
+      });
+    });
   }
 
   function rest(word = "Connect live") {
