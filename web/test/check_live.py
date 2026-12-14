@@ -2,7 +2,7 @@
 """check_live.py: Live in two clicks, in three real browsers: the public page with its receiver on this computer (pages.py) and the
 real sender with a simulated QNX. L1 the car is on, L2 it is off, L3 it stops while somebody looks, L4 your own QNX.
 W2: with nothing on, the card stays and says in three rows what is missing; a car on the air opens while the browser still asks.
-W3: live, the page is the box in big.
+W3: live, the page is the box in big, and its LIVE is red only for a real source.
 Run: python web/test/check_live.py [folder for screenshots]   Differs from check_page.py, which has no receiver.
 """
 import contextlib
@@ -24,7 +24,7 @@ failed = []
 ROWS = "() => ['page', 'server', 'qnx'].map((n) => document.querySelector(`[data-part=${n}]`).dataset.tone)"
 # W3: the box in big, and nothing of the scene of the Demo.
 BOX = """() => { const c = document.querySelector('#box canvas'), seen = (e) => e && e.getBoundingClientRect().height > 0;
-  return { box: seen(c), scene: seen(document.querySelector('.scene')), word: c?.dataset.word, fresh: document.querySelector('#onair').classList.contains('fresh'),
+  return { box: seen(c), scene: seen(document.querySelector('.scene')), word: c?.dataset.word, fresh: document.querySelector('#onair').classList.contains('fresh'), air: document.querySelector('#onair b').textContent,
            wheels: document.querySelector('#wheels').textContent }; }"""
 
 # What must be empty in every state: small targets, sideways scroll, and one thing over another.
@@ -223,6 +223,7 @@ def on(browser, name, shot):
             check((v.page.inner_text("#source"), v.page.is_visible("#connect"), v.page.is_visible("#notice")) == ("Simulated source, not the car", False, False), f"{name} L1: it is live, and it says that it is simulated", v.page.inner_text("#source"))
             box = v.page.evaluate(BOX)
             check(box["box"] and not box["scene"] and box["word"] == v.page.inner_text("#word"), f"{name} W3: the box in big, the same word as the card, and no scene", box)
+            check((box["fresh"], box["air"]) == (False, "SIMULATED"), f"{name} W3: a simulated source is never a red LIVE, and says so", box)
         same = 0
         for _ in range(12):
             same += len({v.page.inner_text("#word") + v.page.inner_text("#cause") for v in readers}) == 1
@@ -267,7 +268,7 @@ def real(browser, name, shot):
             check(got == ("AUTO", "Path clear", "Live from the author's desk", "This page only watches. It sends nothing to the car."), f"{name} L1 {size[0]}: live from the author's desk", got)
             check(page.evaluate(FITS) == [], f"{name} L1 {size[0]}: it fits", page.evaluate(FITS))
             box = page.evaluate(BOX)
-            check(box == {"box": True, "scene": False, "word": "AUTO", "fresh": True, "wheels": "Wheels turning"} and "LIVE" in page.inner_text("#onair"), f"{name} W3 {size[0]}: the box in big, a fresh LIVE, and the wheels", box)
+            check(box == {"box": True, "scene": False, "word": "AUTO", "fresh": True, "air": "LIVE", "wheels": "Wheels turning"}, f"{name} W3 {size[0]}: the box in big, a fresh LIVE, and the wheels", box)
             page.wait_for_timeout(600)
             shot(page, "L1-live", size)
             stopped = {**STEP, "scene": "block", "decision": "STOP", "reason": "obstacle ahead", "laser": 210}

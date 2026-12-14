@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { AGAIN, LOCAL, TRIES, choose, createCard, isLive, permission, rows } from "../site/js/connect.js";
+import { AGAIN, LOCAL, TRIES, choose, createCard, isLive, onAir, permission, rows } from "../site/js/connect.js";
 
 const read = (path) => readFileSync(new URL(`../site/${path}`, import.meta.url), "utf8");
 const source = { kind: "simulated", label: "Simulated source" };
@@ -181,4 +181,16 @@ test("a look that was left opens nothing, and does not hold the button", async (
   waiting[1](answer);
   await flush();
   assert.deepEqual([opened, parts.connect.textContent], [["own"], "Connect live"]);
+});
+
+test("LIVE is said only of what the car measures while QNX decides, and a simulated source says so", () => {
+  const real = { ...answer, source: { kind: "recorded", label: "Recorded from QNX" } };
+  assert.equal(onAir(real), "live");
+  assert.equal(onAir({ ...real, state: "no can" }), "live", "QNX decides, and says that the car is silent");
+  for (const state of ["off", "no guard", "no bridge", "no wifi"]) assert.equal(onAir({ ...real, state }), "", state);
+  assert.equal(onAir({ ...real, source: null }), "", "nobody knows yet where the distances come from");
+  assert.equal(onAir(answer), "simulated");
+  assert.equal(onAir({ ...answer, source: { kind: "simulated", label: "Real QNX, simulated distances" } }), "simulated");
+  assert.equal(onAir({ ...answer, state: "off" }), "simulated");
+  assert.equal(onAir(null), "");
 });

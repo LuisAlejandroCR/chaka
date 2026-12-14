@@ -48,6 +48,13 @@ export function choose(local, desk) {
   return null;
 }
 
+/** What the LIVE mark may say of an answer: "live" when the car measures and QNX decides, "simulated" when the distances or all of
+ *  it are made up (--simulate, or a made-up source sent to the desk), and "" when nothing is live or the source is not known yet. */
+export function onAir(answer) {
+  if (answer?.source?.kind === "simulated") return "simulated";
+  return answer?.source?.kind === "recorded" && DECIDES.includes(answer.state) ? "live" : "";
+}
+
 /** The three rows of the card, each a tone ("ok", "wait", "idle" or "bad") and a text.
  *  local: an answer, "asking" while there is none yet, or "none". desk: { reached, answer }, or "asking". allowed: from permission(). */
 export function rows({ local, desk, allowed }) {

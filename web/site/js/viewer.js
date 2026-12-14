@@ -1,9 +1,10 @@
 // viewer.js: the viewer. It draws the state and moves the replay, event by event; at every press of the driver button it gives
 // the person time to be the driver, because that is the rule it tells, and then goes on. Or the person drives: then drive.js has the car. With ?mode=live, on the computer that runs QNX, it reads live_server.py instead, and only
 // reads; anywhere else it opens the card of connect.js, which leads to that server, to the car of the author, or to the recorded run, data/real-run.json. Live
-// shows no scene: it is the small screen of the box in big (screen.js), its two distances, the wheels and the age of the data. The parts of the path that can fail are
+// shows no scene: it is the small screen of the box in big (screen.js), its two distances, the wheels and the age of the data, with a LIVE that is red only
+// for a real source (onAir of connect.js) and says SIMULATED for a made-up one. The parts of the path that can fail are
 // buttons of the replay, as the cards are. What each state says is in state.js, the picture in scene.js, and the drawer with the record and its two files in panel.js.
-import { LOCAL, askLocal, createCard } from "./connect.js";
+import { LOCAL, askLocal, createCard, onAir } from "./connect.js";
 import { SILENT, createDesk } from "./desk.js";
 import { addEvents, isOther, newRecording, toRun } from "./data.js";
 import { createPanel } from "./panel.js";
@@ -266,9 +267,11 @@ function buildBox() {
       canvas.setAttribute("aria-label", `The screen of the box: ${s.word}, ${s.cause}`);
       setText(wheels, s.drives ? "Wheels turning" : s.word === "STOP" ? "Wheels stopped" : s.answered && s.word === "DRIVER" ? "Wheels: in the hands of the driver" : "Wheels: no word from QNX");
     },
-    /** @param age ms since the last answer, or null before the first one. @param on if that answer says that QNX decides. */
-    age(age, on) {
-      air.classList.toggle("fresh", on && age !== null && age < FRESH);
+    /** @param age ms since the last answer, or null before the first one. @param said what onAir() says of it: red only for a real
+     *  source that is fresh, and SIMULATED in its place for a made-up one. */
+    age(age, said) {
+      air.classList.toggle("fresh", said === "live" && age !== null && age < FRESH);
+      setText(air.querySelector("b"), said === "simulated" ? "SIMULATED" : "LIVE");
       setText(air.querySelector("span"), age === null ? "no data yet" : `${(age / 1000).toFixed(1)} s ago`);
     },
   };
@@ -283,25 +286,27 @@ async function watch(ask, silent = "The page gets no answer from the server on t
   $("press").setAttribute("aria-disabled", "true");
   setText($("press"), "Use the button on the car");
   setText($("hint"), "This page only watches. It sends nothing to the car.");
-  let before = "", decided = false, lost = 0, got = null, recording = newRecording();
+  let before = "", decided = false, lost = 0, got = null, said = "", recording = newRecording();
   panel = createPanel($("drawer"), $("record"));
   panel.record(toRun(recording));
   for (;;) {
     let step = { decision: null, lost: ["qnx"] };
     let note = silent, label = "Live: no connection", state = "gone";
+    if (said === "live") said = "";  // no answer is never red; a made-up source keeps its name
     try {
       let answer = await ask(`?after=${recording.last}`, 1000);  // an old AUTO must not stay
       if (isOther(recording, answer)) answer = await ask("?after=0", 1000);
       step = answer.step;
       got = performance.now();
       ({ note, label, state } = answer);
+      said = onAir(answer);
       recording = addEvents(recording, answer);
       if (answer.events.length) panel.record(toRun(recording));
     } catch {}  // what it already recorded stays, and can be downloaded
     decided ||= readState(step).answered;
     step = { ...step, waiting: !decided };
     const s = draw(step);
-    box.age(got === null ? null : performance.now() - got, state === "live");
+    box.age(got === null ? null : performance.now() - got, said);
     setText($("source"), label);
     setText($("count"), label);
     panel.now(step, label, state);
