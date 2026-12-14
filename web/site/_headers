@@ -1,8 +1,9 @@
 # _headers: what Cloudflare Pages sends with every file. live_server.py sends the same, so a test here is a test there.
 # script-src: 'wasm-unsafe-eval' lets the Demo compile assets/car.wasm, the rule of QNX and of the board. It allows no eval of text.
+# frame-src and frame-ancestors: on a phone the Demo runs inside a frame of this same page, drawn lying down (viewer.js, turn), and nobody else.
 # connect-src: the tab Live of the public page asks live_server.py on the computer of whoever looks at it, and nobody else.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; media-src 'self' blob:; font-src 'self'; connect-src 'self' http://127.0.0.1:8013; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; media-src 'self' blob:; font-src 'self'; frame-src 'self'; connect-src 'self' http://127.0.0.1:8013; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=(), serial=(), usb=(), bluetooth=()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """check_drive.py: somebody drives the car of the demo, in a real browser: the thirty seconds of the plan with the keys, with the
 mouse and with a finger, the same when nobody answers, what each thing that breaks does, every screen, the films that go with it,
-the record, and a browser that cannot run it. Starts and stops its own server. Differs from check_page.py, which has the rest of
+the record, a phone held upright (it is drawn lying down, and driven with real touches), and a browser that cannot run it. Starts and stops its own server. Differs from check_page.py, which has the rest of
 the pages, and from drive.test.mjs, which checks the rule without a page.
 Run: python web/test/check_drive.py [folder for screenshots]   Needs Playwright with Chromium, Firefox and WebKit.
 """
@@ -47,7 +47,7 @@ def check(ok, name, why=""):
         failed.append(name)
 
 
-def open_page(browser, size, errors, url=VIEWER, **context):
+def open_page(browser, size, errors, url=VIEWER, ready="#cases button", **context):
     page = browser.new_context(viewport=dict(zip(("width", "height"), size)), **context).new_page()
     # WebKit reports a size that changes again in the next frame, as any layout may do, as an error. It is not one.
     note = lambda text: None if "ResizeObserver loop" in text else errors.append(text)  # noqa: E731
@@ -56,7 +56,7 @@ def open_page(browser, size, errors, url=VIEWER, **context):
     page.on("request", lambda r: None if r.url.startswith((URL, "blob:")) and r.method == "GET" else errors.append(f"the page sent {r.method} {r.url}"))
     page.on("websocket", lambda w: errors.append("the page opened " + w.url))
     page.goto(url)
-    page.wait_for_selector("#cases button", state="attached")
+    page.wait_for_selector(ready, state="attached")
     return page
 
 
@@ -444,12 +444,13 @@ def mouse_then_enter(browser):
 def finger(browser, name):
     """With a finger, on a phone: the brake and the lever need two, so here the browser gets two."""
     errors = []
-    page = open_page(browser, (812, 375), errors, has_touch=True, is_mobile=True)
+    top = open_page(browser, (812, 375), errors, ready=".turn iframe", has_touch=True, is_mobile=True)
+    page = demo(top)  # on a phone the Demo is in its frame, here lying down as the phone is
     page.tap("#drive")
     page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
     check(not page.is_visible(".keys"), f"{name}: a phone has no keys, and none is drawn")
     page.wait_for_timeout(1500)
-    client = page.context.new_cdp_session(page)
+    client = top.context.new_cdp_session(top)
 
     def at(selector, up=.5):
         b = page.locator(selector).bounding_box()
@@ -471,7 +472,189 @@ def finger(browser, name):
     touch("touchEnd")
     until(page, f"{name}: and it stops", "!s.plays")
     check(page.evaluate("scrollY") == 0 and not errors, f"{name}: the page does not move under them", errors)
-    page.context.close()
+    top.context.close()
+
+
+def demo(top):
+    """On a phone the Demo is a frame of the page (viewer.js, turn): what it shows and what it is told are in there."""
+    frame = top.query_selector(".turn iframe").content_frame()
+    frame.wait_for_selector("#cases button", state="attached")
+    return frame
+
+
+# Where a point of the Demo, as the person who holds the phone sideways sees it, is on the glass of the phone.
+ON_GLASS = """([x, y]) => { const f = document.querySelector('.turn iframe'), t = getComputedStyle(f).transform;
+  const p = new DOMMatrix(t === 'none' ? undefined : t).transformPoint(new DOMPoint(x, y)); return [p.x + f.offsetLeft, p.y + f.offsetTop]; }"""
+NOTE = "() => { const n = document.querySelector('.turn p'); return getComputedStyle(n).visibility === 'visible' ? n.textContent : ''; }"
+TURNED = "() => getComputedStyle(document.querySelector('.turn iframe')).transform"
+# How big the frame is drawn on the glass, and what of it a finger presses that is smaller than 44 px there.
+SCALE = "() => { const f = document.querySelector('.turn iframe'), b = f.getBoundingClientRect(); return Math.min(b.width, b.height) / Math.min(f.offsetWidth, f.offsetHeight); }"
+TAPS = """(k) => [...document.querySelectorAll('.breaks button, .top a, .top button, .transport button, .press, .chain button')]
+  .filter((e) => { const b = e.getBoundingClientRect(); return b.width * b.height > 0 && b.height * k < 43.5; }).map((e) => `${e.id || e.textContent.trim()} ${Math.round(e.getBoundingClientRect().height * k)}`)"""
+
+
+class Thumbs:
+    """Real touches of the browser on the glass, aimed at the Demo as it is seen lying down: the browser turns them back itself."""
+    def __init__(self, top, page):
+        self.top, self.page, self.cdp = top, page, top.context.new_cdp_session(top)
+
+    def at(self, selector, x=.5, y=.5):
+        b = self.page.eval_on_selector(selector, "(e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; }")
+        return self.glass(b[0] + b[2] * x, b[1] + b[3] * y)
+
+    def glass(self, x, y):
+        return self.top.evaluate(ON_GLASS, [x, y])
+
+    def send(self, kind, *points):
+        self.cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": 1} for x, y in points]})
+
+    def tap(self, selector, x=.5, y=.5):
+        self.send("touchStart", self.at(selector, x, y))
+        self.page.wait_for_timeout(90)
+        self.send("touchEnd")
+        self.page.wait_for_timeout(150)
+
+    def drag(self, selector, x, y, by, steps=10):
+        """Down at a point of the control, and along the Demo by (dx, dy) as the person sees it. The finger stays down."""
+        b = self.page.eval_on_selector(selector, "(e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; }")
+        x, y = b[0] + b[2] * x, b[1] + b[3] * y
+        self.send("touchStart", self.glass(x, y))
+        for i in range(1, steps + 1):
+            self.page.wait_for_timeout(16)
+            self.send("touchMove", self.glass(x + by[0] * i / steps, y + by[1] * i / steps))
+        return lambda: self.send("touchEnd")
+
+
+def turned(browser, shots):
+    """J5: on a phone the Demo is always lying down. Held upright it is drawn turned a quarter, with a notice that stands upright
+    for two seconds, and it is driven by touch as if the screen had turned: the browser turns each finger back."""
+    for size in ((390, 844), (375, 667)):
+        where, errors = f"turned {size[0]}x{size[1]}", []
+        top = open_page(browser, size, errors, url=URL + "viewer?mode=demo", ready=".turn iframe", has_touch=True, is_mobile=True, device_scale_factor=2)
+        check(top.evaluate(NOTE) == "Turn your phone", f"{where}: the notice says Turn your phone at once", top.evaluate(NOTE))
+        seen = top.evaluate("performance.now()")
+        page = demo(top)
+        page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+        note = top.eval_on_selector(".turn p", "(n) => { const b = n.getBoundingClientRect(); return [b.width, b.height, n.parentElement.className]; }")
+        check(note[0] > note[1] and note[2] == "turn", f"{where}: and it stands upright, over the frame and not in it", note)
+        if shots and size == (390, 844):
+            top.wait_for_timeout(700)
+            top.screenshot(path=os.path.join(shots, "turned-390x844-notice.png"))
+        wide = page.evaluate("[innerWidth, innerHeight]")
+        corners = [top.evaluate(ON_GLASS, point) for point in ([0, 0], wide)]
+        check(wide == [size[1], size[0]] and [[round(v) for v in c] for c in corners] == [[size[0], 0], [0, size[1]]],
+              f"{where}: the Demo is the phone lying down, {wide[0]}x{wide[1]}, turned a quarter to the right: its top is the right edge of the glass", (wide, corners))
+        top.wait_for_function(f"() => !({NOTE})()", timeout=4000)
+        gone = (top.evaluate("performance.now()") - seen) / 1000
+        check(1.6 < gone < 2.8, f"{where}: the notice goes after two seconds", f"{gone:.2f} s")
+        bad = page.evaluate(FITS)
+        box = top.eval_on_selector(".turn iframe", "(f) => { const b = f.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); }")
+        check(not bad and box == [0, 0, size[0], size[1]], f"{where}: the controls fit, and nothing is cut", (bad, box))
+        if shots and size == (390, 844):
+            top.screenshot(path=os.path.join(shots, "turned-390x844.png"))
+        if shots and size == (375, 667):
+            top.screenshot(path=os.path.join(shots, "turned-375x667.png"))
+        t = Thumbs(top, page)
+        t.tap(".rc-brake")
+        page.wait_for_selector(".rc-hold.is-visible", timeout=2000)
+        check(page.inner_text(".rc-cause") == "Choose a gear", f"{where}: a touch on the brake gives HOLD", page.inner_text(".rc-cause"))
+        letters = []
+        for letter in "RD":
+            t.tap(f".rc-gear[data-gear={letter}]")
+            page.wait_for_timeout(250)
+            letters.append(page.text_content(".rc-letter"))
+        check(letters == ["R", "D"], f"{where}: a tap on a letter of P R N D moves the lever there", letters)
+        page.wait_for_selector(".rc-give:not(.is-off)")
+        t.tap(".rc-give")
+        until(page, f"{where}: a tap on the button gives it to the autopilot", "s.word === 'AUTO' && s.plays")
+        t.tap("[data-id=laser]")
+        until(page, f"{where}: a tap on Laser out breaks it: TAKE OVER", "s.word === 'TAKE OVER' && document.querySelector('[data-id=laser]').getAttribute('aria-pressed') === 'true'", 2000)
+        if shots and size == (390, 844):
+            page.wait_for_timeout(1200)
+            top.screenshot(path=os.path.join(shots, "turned-390x844-take-over.png"))
+        check(page.is_visible("#record"), f"{where}: while it drives, Record is there")
+        if page.is_visible("#record"):
+            t.tap("#record")
+            page.wait_for_selector(".steps li", timeout=2000)
+            words = page.eval_on_selector_all(".steps li b", "(all) => all.map((b) => b.textContent)")
+            with top.expect_download() as d:
+                t.tap("[data-part=csv]")
+            sources = {r["source"] for r in csv.DictReader(io.StringIO(open(d.value.path(), encoding="utf-8", newline="").read()))}
+            check(words[-2:] == ["AUTO", "TAKE OVER"] and sources == {"Simulated, driven by you"}, f"{where}: while it drives, Record opens the record of this drive, and its file", (words, sources))
+            t.tap("[data-part=close]")
+            page.wait_for_selector(".drawer", state="hidden")
+        # Along the top of the wheel, to the right as the person sees it: on the glass that is downwards. Of what does not turn.
+        start, end = (t.at(".rc-wheel", x, .12) for x in (.5, .5 + 70 / page.eval_on_selector(".rc-wheel", "(e) => e.getBoundingClientRect().width")))
+        lift = t.drag(".rc-wheel", .5, .12, (70, 0))
+        right = float(page.get_attribute(".rc-rotor", "aria-valuenow"))
+        until(page, f"{where}: a hand on the wheel takes it: DRIVER", "s.word === 'DRIVER'", 2000)
+        lift()
+        lift = t.drag(".rc-wheel", .5, .12, (-140, 0), 16)
+        left = float(page.get_attribute(".rc-rotor", "aria-valuenow"))
+        lift()
+        check(right > 5 and left < right - 10 and end[1] > start[1] + 50 and abs(end[0] - start[0]) < 2,
+              f"{where}: a real drag along the top of the wheel turns it to the right, and back to the left, as seen sideways", (right, left, start, end))
+        lift = t.drag(".rc-accel-well", .5, .05, (0, 4), 2)
+        until(page, f"{where}: a thumb on the throttle drives it", "s.word === 'DRIVER' && s.plays && s.loop === 'driver'")
+        lift()
+        until(page, f"{where}: and it stops when the thumb leaves", "!s.plays")
+        check(page.evaluate("scrollY") == 0 and top.evaluate("scrollY") == 0, f"{where}: nothing moved the page under the thumbs")
+        if size == (390, 844):  # the screen turns by itself: the frame only stops being turned, and the car goes on
+            page.evaluate("window.same = true")
+            top.set_viewport_size({"width": 844, "height": 390})
+            top.wait_for_timeout(400)
+            check(top.evaluate(TURNED) == "none" and page.evaluate("[innerWidth, innerHeight, window.same]") == [844, 390, True] and not top.evaluate(NOTE),
+                  f"{where}: when the screen turns by itself, nothing is turned and the same car goes on, without a notice", (top.evaluate(TURNED), page.evaluate("[innerWidth, innerHeight, window.same]")))
+            top.set_viewport_size({"width": 390, "height": 844})
+            top.wait_for_timeout(200)
+            check(top.evaluate(NOTE) == "Turn your phone" and top.evaluate(TURNED) != "none", f"{where}: and upright again, turned again with its notice")
+        check(not errors, f"{where}: no errors, and nothing was sent", errors)
+        top.context.close()
+    for size in ((844, 390), (667, 375)):
+        where, errors = f"lying {size[0]}x{size[1]}", []
+        top = open_page(browser, size, errors, url=URL + "viewer?mode=demo", ready=".turn iframe", has_touch=True, is_mobile=True, device_scale_factor=2)
+        page = demo(top)
+        page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+        top.wait_for_timeout(300)
+        bad = page.evaluate(FITS)
+        check(top.evaluate(TURNED) == "none" and not top.evaluate(NOTE) and page.evaluate("[innerWidth, innerHeight]") == list(size) and not bad,
+              f"{where}: a phone that is already lying down: nothing is turned, no notice, and the layout of a phone lying down", (top.evaluate(TURNED), bad))
+        t = Thumbs(top, page)
+        t.tap(".rc-brake")
+        page.wait_for_selector(".rc-hold.is-visible", timeout=2000)
+        lift = t.drag(".rc-wheel", .5, .12, (70, 0))
+        check(float(page.get_attribute(".rc-rotor", "aria-valuenow")) > 5, f"{where}: and the wheel turns to the right")
+        lift()
+        if shots and size == (844, 390):
+            top.screenshot(path=os.path.join(shots, "lying-844x390.png"))
+        check(not errors, f"{where}: no errors", errors)
+        top.context.close()
+    # Smaller phones, and an iPhone SE with the bars of Safari: the Demo gets the room of the smallest phone lying down, scaled.
+    for size in ((360, 740), (375, 553), (320, 568)):
+        where, errors = f"turned {size[0]}x{size[1]}", []
+        top = open_page(browser, size, errors, url=URL + "viewer?mode=demo", ready=".turn iframe", has_touch=True, is_mobile=True)
+        page = demo(top)
+        page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+        top.wait_for_timeout(300)
+        bad, wide = page.evaluate(FITS), page.evaluate("[innerWidth, innerHeight]")
+        box = top.eval_on_selector(".turn iframe", "(f) => { const b = f.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); }")
+        check(not bad and wide[0] >= 667 and box == [0, 0, size[0], size[1]] and not errors, f"{where}: it fits, at least 667 px wide inside, and it fills the glass", (bad, wide, box, errors))
+        k = top.evaluate(SCALE)
+        small = page.evaluate(TAPS, k)
+        page.click("#leave")
+        page.wait_for_timeout(300)
+        small += page.evaluate(TAPS, k)
+        check(not small, f"{where}: drawn {k:.2f} as big, what a finger presses is still 44 px on the glass, driving and in the replay", small)
+        top.context.close()
+    # Not a phone: a computer, a tablet, or a narrow window with a mouse. Nothing changes there.
+    for size, touch in (((1440, 900), False), ((1024, 768), False), ((768, 1024), True), ((390, 844), False)):
+        errors = []
+        page = open_page(browser, size, errors, url=URL + "viewer?mode=demo", ready=".rc-screen", **({"has_touch": True, "is_mobile": True} if touch else {}))
+        check(page.locator(".turn").count() == 0 and page.is_visible(".wheel") and not errors, f"not turned {size[0]}x{size[1]}{' with touch' if touch else ''}: no frame, the page as it was", (page.locator(".turn").count(), page.is_visible(".wheel"), errors))
+        if shots and size == (1440, 900):
+            page.wait_for_timeout(600)
+            page.screenshot(path=os.path.join(shots, "desktop-1440x900.png"))
+        page.context.close()
 
 
 def without(browser):
@@ -513,6 +696,7 @@ def main():
             finger(chromium, "fingers")
             fits(chromium, "chromium", shots)
             mouse_then_enter(chromium)
+            turned(chromium, shots)
             without(chromium)
             chromium.close()
             for name in ("firefox", "webkit"):

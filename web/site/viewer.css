@@ -1,7 +1,8 @@
 /* viewer.css: the layout of the viewer: the bar, the stage with the card, the controls and the drawer with the record. Phone
    first: picture, what happens, card, controls, and the record is a sheet at the bottom. Where the page leaves 660 px beside the
    drawer, the stage is the whole 16:9 picture with the card on it, sized in --u (1 % of its width) so that it looks the same on
-   any screen, and everything fits without scrolling. Colours, pills, the chain and the picture are in base.css. */
+   any screen, and everything fits without scrolling. On a phone the Demo is this same page in a frame, always lying down (.turn).
+   Colours, pills, the chain and the picture are in base.css. */
 :root { --bar: 57px; --side: 0px; }
 .top { display: flex; align-items: center; justify-content: space-between; height: var(--bar); padding: 0 16px; border-bottom: 1px solid var(--rule); }
 .home { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; font-size: 1.125rem; letter-spacing: -.01em; text-decoration: none; }
@@ -311,7 +312,15 @@ main { container: main / inline-size; margin-right: var(--side); }
 
 /* A phone on its side, or a low window: the control from thumb to thumb, and over it the car and the buttons. */
 @media (max-height: 680px) and (min-width: 660px) {
-  body:has(.driving) .top { display: none; }
+  /* Of the bar only Record stays, over the corner of the picture: it is the way to the record of this drive. */
+  body:has(.driving) { --bar: 0px; }
+  body:has(.driving) .top { position: fixed; z-index: 2; top: 6px; left: calc(50% - var(--side) / 2 - 12px); height: auto; padding: 0; border: 0; background: none; transform: translateX(-100%); }
+  body:has(.driving) .top :is(.home, .modes) { display: none; }
+  body:has(.driving) .top .pill { background: color-mix(in srgb, var(--night) 70%, transparent); }
+  @media (max-width: 1019px) {  /* beside the drawer the control would not fit: there the record is a sheet over it */
+    .recording:has(.driving) { --side: 0px; }
+    body:has(.driving) .drawer { inset: auto 0 0; width: auto; height: clamp(330px, 58svh, 520px); border: 0; border-top: 1px solid var(--edge); border-radius: 18px 18px 0 0; }
+  }
   .show.driving { grid-template: minmax(0, 37svh) minmax(0, 1fr) / 1fr 1fr; gap: 0 8px; min-height: 0; height: 100svh; padding: 0; }
   .driving .hall { grid-area: 1 / 1; }
   .driving .stage { width: 100%; height: 100%; aspect-ratio: auto; }
@@ -323,8 +332,24 @@ main { container: main / inline-size; margin-right: var(--side); }
   .breaks button { flex-direction: column; justify-content: center; gap: 2px; min-height: 60px; padding: 2px; text-align: center; font-size: .75rem; }
 }
 
+/* ---- the Demo on a phone: this same page in a frame, always lying down. viewer.js (turn) sizes it and turns it while the phone
+   stands upright; then the notice stands upright over it for two seconds. Nothing else of this page is drawn ---- */
+.turns, .turns body { height: 100%; overflow: hidden; }
+.turns body > :not(.turn) { display: none; }
+.turn { position: fixed; left: 0; top: 0; width: 100%; height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.turn iframe { position: absolute; left: env(safe-area-inset-left); top: env(safe-area-inset-top); display: block; border: 0; transform-origin: 0 0; background: var(--night); }
+.turn p { position: absolute; z-index: 1; left: 50%; top: 50%; display: grid; justify-items: center; gap: 10px; padding: 20px 30px 22px; transform: translate(-50%, -50%); border: 1px solid var(--edge); border-radius: 18px; background: var(--panel); box-shadow: 0 12px 40px color-mix(in srgb, var(--screen) 80%, transparent); font-weight: 800; font-size: 1.375rem; letter-spacing: -.01em; white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; }
+.turn p.on { opacity: 1; visibility: visible; }
+.turn svg { width: 76px; height: 76px; fill: var(--night); stroke: var(--soft); stroke-width: 2.5; stroke-linecap: round; }
+/* In the frame of a phone smaller than the layout everything is drawn smaller (viewer.js, turn), and --tap is 44 px as big again. */
+.scaled :is(.home, .modes a, .tools .pill, .transport button, .press, .chain button) { min-height: var(--tap); }
+
 /* Movement only when the state changes, and none for who asked for none. */
 @media (prefers-reduced-motion: no-preference) {
+  .turn p { transition: opacity .3s, visibility 0s .3s; }
+  .turn p.on { transition: opacity .2s; }
+  .turn .on svg { animation: turn-it 1.1s cubic-bezier(.22, 1, .36, 1) .3s both; }  /* the way to turn it: its top to the left */
+  @keyframes turn-it { to { transform: rotate(-90deg); } }
   .light { transition: opacity .35s ease-out; }
   .bar i { transition: width .35s ease-out; }
   .word, .press { transition: color .2s, background-color .2s; }

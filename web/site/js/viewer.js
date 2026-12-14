@@ -19,6 +19,9 @@ const BREAKS = { can: "can", bridge: "wifi", qnx: "qnx" };  // the case where ea
 const STEP_PAUSE = 4200, PRESS_PAUSE = 8000, OPENING = 600, OFFER = 3000;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const params = new URLSearchParams(location.search);
+// On a phone the Demo runs inside a frame of this same page (turn). own: this is that frame, so its links and its address are of the page.
+const own = (() => { try { return parent !== window && parent.document.documentElement.classList.contains("turns"); } catch { return false; } })();
+if (own) document.head.append(Object.assign(document.createElement("base"), { target: "_top" }));
 let entered = false;  // through the card
 const mode = params.get("mode") === "live" ? "live" : "demo";
 const atHome = ["localhost", "127.0.0.1"].includes(location.hostname);  // served by live_server.py
@@ -99,7 +102,7 @@ function go(to) {
   at = to;
   announce();
   opening = all[to].s === 0;
-  try { history.replaceState(null, "", `?mode=${mode}&step=${at + 1}`); } catch {}  // Safari refuses many in a row: the replay goes on
+  try { (own ? parent : window).history.replaceState(null, "", `?mode=${mode}&step=${at + 1}`); } catch {}  // Safari refuses many in a row: the replay goes on
   render();
   plan();
 }
@@ -249,6 +252,53 @@ function arrive() {
   $("show").focus({ preventScroll: true });
 }
 
+// ---- on a phone the Demo is always drawn lying down: there is no upright way to drive it ----
+
+const WIDE = 667;        // px: the smallest phone lying down that the layout is made for, an iPhone SE. A smaller one gets it scaled
+const NOTE_MS = 2000;    // of the notice, each time the phone stands upright
+// A phone: a finger is the pointer, and its screen is too narrow for the stage while it stands. Not a tablet, and not a narrow window.
+const isPhone = () => matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 660;
+
+/** The page becomes a frame of itself, as big as the screen lying down. While the phone stands upright, the frame is drawn turned a
+ *  quarter to the right, so that whoever turns the phone by hand sees it straight, also with the rotation of the screen locked: a
+ *  notice that waited for the screen to turn would leave those people outside. When the screen turns by itself, the frame only
+ *  stops being turned, and the car goes on. Inside, the page is the one of a phone lying down: its layout, its touches and its
+ *  scrolling are the browser's own, so nothing there knows that it is turned. */
+function turn() {
+  document.documentElement.classList.add("turns");
+  const holder = Object.assign(document.createElement("div"), { className: "turn" });
+  const frame = Object.assign(document.createElement("iframe"), { src: location.href, title: "The Demo, lying down" });
+  const note = Object.assign(document.createElement("p"), { innerHTML: '<svg viewBox="0 0 96 96" aria-hidden="true"><rect x="31" y="14" width="34" height="68" rx="8"/><path d="M43 21h10"/></svg><b>Turn your phone</b>' });
+  note.setAttribute("role", "status");
+  holder.append(frame, note);
+  document.body.append(holder);
+  let upright = false, timer = 0, k = 1;
+  // Drawn smaller than it is, the frame gets its buttons taller by as much, so that a finger still has 44 px of the glass (viewer.css).
+  const tap = () => {
+    const page = frame.contentDocument?.documentElement;
+    page?.classList.toggle("scaled", k < 1);
+    page?.style.setProperty("--tap", `${44 / k}px`);
+  };
+  frame.addEventListener("load", tap);
+  const fit = () => {
+    const pad = getComputedStyle(holder), w = holder.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+    const h = holder.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom), stands = h > w;
+    const long = Math.max(w, h), short = Math.min(w, h);
+    k = Math.min(1, long / WIDE);
+    tap();
+    Object.assign(frame.style, { width: `${long / k}px`, height: `${short / k}px`,
+      transform: stands ? `translateX(${w}px) rotate(90deg) scale(${k})` : k < 1 ? `scale(${k})` : "" });
+    if (stands && !upright) {
+      note.classList.add("on");
+      clearTimeout(timer);
+      timer = setTimeout(() => note.classList.remove("on"), NOTE_MS);
+    } else if (!stands) note.classList.remove("on");
+    upright = stands;
+  };
+  new ResizeObserver(fit).observe(holder);
+  fit();
+}
+
 // ---- live: the box in big ----
 
 const FRESH = 2000;  // ms: an answer older than this is not called live any more
@@ -332,7 +382,8 @@ if (mode === "live") {
 addEventListener("popstate", () => location.reload());  // Back and Forward between the card and what it opened
 ({ show: drawScene, reel } = buildScene($("frame"), await getJson("data/scene.json")));
 const REAL = "data/real-run.json";
-if (mode === "demo") startReplay("data/run.json");
+if (mode === "demo" && !own && window === top && isPhone()) turn();
+else if (mode === "demo") startReplay("data/run.json");
 else if (params.has("step") || location.hash === "#run") startReplay(REAL);
 else if (atHome && await fetch("live.json?after=0").then((r) => r.status !== 404, () => true)) watch((query, wait) => getJson(`live.json${query}`, { signal: AbortSignal.timeout(wait) }));
 else {
