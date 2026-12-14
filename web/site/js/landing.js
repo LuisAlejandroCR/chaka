@@ -2,7 +2,7 @@
 // buttons, or shows the film of the real car there.
 // Without it the page still reads whole. What each state says is in state.js, the picture in scene.js, its film in film.js and the
 // loop of the states in player.js.
-import { createFilm } from "./film.js";
+import { createFilm, STORY } from "./film.js";
 import { createPlayer, drawn } from "./player.js";
 import { buildScene } from "./scene.js";
 import { readState, recordLine } from "./state.js";
@@ -22,9 +22,29 @@ notes.addEventListener("close", () => { if (location.hash === "#honesty") histor
 addEventListener("hashchange", atHash);
 atHash();
 
-// ---- the first screen: the film of the car that drives, which says AUTO in the HTML ----
+// ---- the first screen: the story of the states, whose words change with the film. Without it the HTML says AUTO, as the poster ----
 
-const hold = $("hold"), drives = createFilm($("film"), { changed: () => { hold.hidden = !drives.plays; } });
+const MOMENTS = [  // second, tone, word, cause
+  [0, "auto", "AUTO", "Path clear"], [2.5, "stop", "STOP", "Obstacle ahead"], [5.25, "auto", "AUTO", "Path clear"],
+  [7, "unsure", "TAKE OVER", "A sensor is missing"], [8.5, "unsure", "TAKE OVER", "Slowing down"], [10, "driver", "DRIVER", "You are driving"],
+  [13.8, "auto", "AUTO", "Path clear"],
+];
+const BEHIND = [9.8, 14.7];  // the camera goes round the car and comes back: the line from the car to the words has nothing to point at
+let moment = MOMENTS[0];
+function tell(second) {
+  $("photo").classList.toggle("behind", second > BEHIND[0] && second < BEHIND[1]);
+  const now = MOMENTS.findLast(([from]) => second >= from);
+  if (now === moment) return;
+  moment = now;
+  const [, tone, word, cause] = now;
+  $("photo").dataset.tone = $("word").className = tone;
+  $("word").textContent = word;
+  $("cause").textContent = cause;
+}
+const hold = $("hold"), drives = createFilm($("film"), { film: STORY, told: tell, changed: () => {
+  hold.hidden = !drives.plays;
+  if (!drives.plays) tell(0);  // back to the poster
+} });
 hold.addEventListener("click", () => {
   const on = hold.classList.toggle("on");
   drives.hold(!on);
