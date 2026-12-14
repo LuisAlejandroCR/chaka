@@ -140,3 +140,45 @@ test("a car on the air opens at once, while the browser still asks the person ab
     assert.equal(parts.connect.textContent, "Connect live");
   }
 });
+
+test("the recorded run stops the looking, and when it fails the card is at rest", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { parts, root } = fakeCard(), opened = [];
+  let asked = 0;
+  createCard(root, {
+    local: async () => { asked++; throw new TypeError("refused"); }, desk: async () => ({ reached: true, answer: null }), allowed: async () => "granted",
+    live: () => opened.push("live"), own: () => opened.push("own"), recorded: async () => { throw new Error("no network"); },
+  });
+  parts.connect.on.click();
+  await flush();
+  assert.equal(parts.connect.textContent, "Look again now");
+  await parts.recorded.on.click();
+  t.mock.timers.tick(AGAIN * 2);
+  await flush();
+  assert.deepEqual([parts.connect.textContent, parts.connect.getAttribute("aria-busy"), asked], ["Connect live", null, 1]);
+  assert.equal(parts.status.textContent, "No connection. Try again.");
+  parts.connect.on.click();
+  await flush();
+  assert.equal(asked, 2, "and Connect live looks again");
+});
+
+test("a look that was left opens nothing, and does not hold the button", async () => {
+  const { parts, root } = fakeCard(), opened = [], waiting = [];
+  createCard(root, {
+    local: () => new Promise((r) => waiting.push(r)), desk: async () => ({ reached: true, answer: null }), allowed: async () => "prompt",
+    live: () => opened.push("live"), own: () => opened.push("own"), recorded: async () => { throw new Error("no network"); },
+  });
+  parts.connect.on.click();
+  await flush();
+  await parts.recorded.on.click();
+  assert.equal(parts.connect.textContent, "Connect live");
+  parts.connect.on.click();
+  await flush();
+  assert.equal(waiting.length, 2, "Connect live looks again at once");
+  waiting[0](answer);
+  await flush();
+  assert.deepEqual([opened, parts.connect.textContent], [[], "Connecting"], "the look that was left opens nothing, and the new one goes on");
+  waiting[1](answer);
+  await flush();
+  assert.deepEqual([opened, parts.connect.textContent], [["own"], "Connect live"]);
+});

@@ -91,9 +91,9 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
 
   /** One look at both, the rows filling as each answers. It returns what to open as soon as one side has a car: a browser may keep
    *  this computer waiting for the person, and the car of the author does not wait for that. Null when neither has one. */
-  function look() {
+  function look(mine) {
     const now = { local: "asking", desk: "asking", allowed: null };
-    const draw = () => here() && show(rows(now));
+    const draw = () => here() && mine === turn && show(rows(now));  // a look that was left draws nothing
     const pick = () => {
       const which = choose(typeof now.local === "object" ? now.local : null, now.desk === "asking" ? null : now.desk.answer);
       return which && { which, answer: which === "own" ? now.local : now.desk.answer };
@@ -118,33 +118,38 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
     $("connect").textContent = word;
   }
 
+  /** Stops the looking at once: a look that still answers opens nothing, and the button is at rest. */
+  function cancel() {
+    turn++;
+    hurry();
+    hurry = () => {};
+    looking = false;
+    rest();
+  }
+
   /** The button says it is working at once. Then it looks again and again, while the card is there, until something is live. */
   async function connect() {
     if (looking) return hurry();
     const mine = ++turn;
     looking = true;
-    $("connect").setAttribute("aria-busy", "true");
-    $("connect").textContent = "Connecting";
     say("Looking for the car");
     let found = null;
     for (let tries = 0; tries < TRIES && here() && mine === turn; tries++) {
-      found = await look();
+      $("connect").setAttribute("aria-busy", "true");
+      $("connect").textContent = "Connecting";
+      found = await look(mine);
       if (found || !here() || mine !== turn) break;
       rest("Look again now");
       say(`Nothing live yet. It looks again every ${AGAIN / 1000} s.`, "unsure");
       if ($("server").dataset.tone === "bad") open(true);
       await new Promise((r) => { hurry = r; setTimeout(r, AGAIN); });
-      $("connect").setAttribute("aria-busy", "true");
-      $("connect").textContent = "Connecting";
     }
+    if (mine !== turn) return;  // cancel() left the button at rest, and a newer look may be on
     looking = false;
     hurry = () => {};
-    if (mine !== turn || !here()) return;
-    if (!found) {
-      rest();
-      return say("It stopped looking. Press Connect live to look again.", "unsure");
-    }
     rest();
+    if (!here()) return;
+    if (!found) return say("It stopped looking. Press Connect live to look again.", "unsure");
     say("");
     found.which === "own" ? own(found.answer) : live(found.answer);
   }
@@ -157,8 +162,7 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
   $("connect").addEventListener("click", connect);
   $("mine").addEventListener("click", () => open($("own").hidden));
   $("recorded").addEventListener("click", async () => {
-    turn++;
-    rest();
+    cancel();
     try {
       await recorded();
     } catch {
@@ -175,5 +179,5 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
     }
   });
   root.hidden = false;
-  return { stop() { turn++; hurry(); } };
+  return { stop: cancel };
 }

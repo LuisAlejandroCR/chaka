@@ -195,6 +195,9 @@ def offline(browser, name):
     page.click("[data-part=recorded]")
     expect(page.locator(".status")).to_have_text("No connection. Try again.", timeout=4000)
     check((page.inner_text("[data-part=connect]"), page.is_visible("#show")) == ("Connect live", False), f"{name} offline: the card stays, and says why")
+    page.wait_for_timeout(3500)  # longer than the pause between two looks
+    got = (page.inner_text("[data-part=connect]"), page.get_attribute("[data-part=connect]", "aria-busy"), page.inner_text(".status"))
+    check(got == ("Connect live", None, "No connection. Try again."), f"{name} offline: and the looking from before does not come back", got)
     page.unroute("**/real-run.json")
     page.click("[data-part=recorded]")
     page.wait_for_selector("#cases button", timeout=4000)
