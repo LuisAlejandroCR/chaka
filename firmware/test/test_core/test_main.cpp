@@ -1,4 +1,4 @@
-// test_main.cpp: host unit tests of lib/chaka_core (wire format, frames of both demos, bench inputs, motor rule, announced state, screen clips). Run: pio test -e native
+// test_main.cpp: host unit tests of lib/chaka_core (wire format, frames of both demos, bench inputs, motor rule, announced state, sounds, screen clips). Run: pio test -e native
 #include <string.h>
 
 #include <initializer_list>
@@ -12,6 +12,7 @@
 #include "demo_frames.h"
 #include "chaka_wire.h"
 #include "motor_rule.h"
+#include "sounds.h"
 #include "strip.h"
 #include "takeover_frames.h"
 
@@ -1044,10 +1045,9 @@ using chaka::Alarm;
 using chaka::AlarmBeat;
 using chaka::AlarmRule;
 
-// The box as loop() runs it: one look every 100 ms, with the same debounce, and a speaker that plays what is due.
+// The box as loop() runs it: one look every 100 ms, and a speaker that plays what is due.
 struct AlarmBox {
   AlarmRule rule;
-  AnnounceDebounce settled{300};
   AlarmBeat beat;
   uint32_t ms = 0;
   int tones = 0;
@@ -1056,10 +1056,14 @@ struct AlarmBox {
     TakeoverDecision d;
     d.reason = why;
     d.raised = raised;
-    Announce out;
-    settled.update(a, ms, out);
-    if (beat.due(rule.update(a, settled.current(), d, ms), ms)) ++tones, last_tone_ms = ms;
+    if (beat.due(rule.update(a, d, ms), ms)) ++tones, last_tone_ms = ms;
     ms += 100;
+  }
+  void car(DriverRequest r, uint8_t flags = 0) {
+    chaka::CarStatus c;
+    c.driver = r;
+    c.flags = flags;
+    rule.car_says(c, ms);
   }
   // How many tones sound in that time.
   int run(uint32_t for_ms, Announce a, TakeoverReason why = TakeoverReason::None, bool raised = false) {
@@ -1103,7 +1107,7 @@ static void test_it_insists_until_a_person_answers() {
   b.drive();
   b.run(500, Announce::TakeOver, TakeoverReason::PilotSilent);
   b.run(4000, Announce::Driver, TakeoverReason::NobodyTook);
-  b.rule.pressed(b.ms);
+  b.rule.pressed();
   TEST_ASSERT_EQUAL(0, b.run(20000, Announce::Driver, TakeoverReason::NobodyTook));
   // A box that was reset finds that nobody answered yet.
   AlarmBox fresh;
@@ -1121,11 +1125,11 @@ static void test_a_severe_failure_insists() {
     b.drive();
     b.run(500, e.a, e.why);
     TEST_ASSERT_EQUAL(1, b.tones);
-    TEST_ASSERT_EQUAL(Alarm::Insist, b.rule.level());
+    TEST_ASSERT_EQUAL(e.why == TakeoverReason::SensorMissing ? Alarm::Insist : Alarm::Lost, b.rule.level());
     // The failure went away. QNX says that a driver took over, because a car that lost it asks for that by itself.
-    b.rule.car_asks(DriverRequest::Take, b.ms);
+    b.car(DriverRequest::Take, chaka::kAsksByItself);
     TEST_ASSERT_EQUAL(3, b.run(9000, Announce::Driver, TakeoverReason::DriverTook));
-    b.rule.car_asks(DriverRequest::GiveBack, b.ms);  // that one is always a finger
+    b.car(DriverRequest::GiveBack);  // that one is always a finger
     TEST_ASSERT_EQUAL(Alarm::Quiet, b.rule.level());
     TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Driver, TakeoverReason::DriverTook));
   }
@@ -1137,18 +1141,105 @@ static void test_the_alarm_stays_quiet_when_a_person_drives() {
   TEST_ASSERT_EQUAL(0, b.run(300, Announce::Unsure));                                   // one late decision
   TEST_ASSERT_EQUAL(0, b.run(1000, Announce::Auto, TakeoverReason::PathClear));
   TEST_ASSERT_EQUAL(0, b.run(5000, Announce::Stop, TakeoverReason::Obstacle));
-  b.rule.car_asks(DriverRequest::Take, b.ms);                                           // a press, while the sensors disagree
+  b.car(DriverRequest::Take);                                                           // a press, while the sensors disagree
   TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Driver, TakeoverReason::SensorsDisagree));
   TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Lost));                                    // the person has the car: nothing to insist on
   b.drive();
   TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Driver, TakeoverReason::DriverTook));
 }
 
+// The car stops when it no longer hears QNX, and asks for the driver by itself: no person did, whatever QNX makes of it.
+static void test_the_car_that_asks_by_itself_is_no_person() {
+  // How long after that request QNX still says AUTO here: a car that is deaf, or a link that comes back.
+  for (const uint32_t late : {0u, 100u, 400u}) {
+    AlarmBox b;
+    b.drive();
+    b.car(DriverRequest::Take, chaka::kAsksByItself);
+    TEST_ASSERT_EQUAL(late > 0, b.run(late, Announce::Auto, TakeoverReason::PathClear));
+    b.look(Announce::Driver, TakeoverReason::DriverTook);
+    TEST_ASSERT_EQUAL(Alarm::Insist, b.rule.level());
+    b.run(9000, Announce::Driver, TakeoverReason::DriverTook);
+    TEST_ASSERT_EQUAL(Alarm::Insist, b.rule.level());
+    b.car(DriverRequest::Take);  // the button of the car, while it still hears nothing
+    TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Driver, TakeoverReason::DriverTook));
+  }
+  // It asks the same way when a person has the car: nobody is missing.
+  AlarmBox b;
+  b.run(1000, Announce::Driver, TakeoverReason::DriverTook);
+  b.car(DriverRequest::Take, chaka::kAsksByItself);
+  TEST_ASSERT_EQUAL(0, b.run(5000, Announce::Lost));
+  TEST_ASSERT_EQUAL(0, b.run(5000, Announce::Driver, TakeoverReason::DriverTook));
+  // And a box that was reset does not know who had it, not even when QNX already says that the car was silent.
+  for (const bool told : {false, true}) {
+    AlarmBox fresh;
+    if (told) fresh.run(1000, Announce::Driver, TakeoverReason::CarSilent);
+    fresh.car(DriverRequest::Take, chaka::kAsksByItself);
+    TEST_ASSERT_EQUAL(1, fresh.run(1000, Announce::Unsure));
+    TEST_ASSERT_EQUAL(Alarm::Lost, fresh.rule.level());
+    TEST_ASSERT_EQUAL(3, fresh.run(9000, Announce::Driver, TakeoverReason::DriverTook));
+    fresh.rule.pressed();
+    fresh.car(DriverRequest::Take, chaka::kAsksByItself);  // it goes on asking: somebody has already come
+    TEST_ASSERT_EQUAL(0, fresh.run(9000, Announce::Driver, TakeoverReason::DriverTook));
+  }
+}
+
+// A press answers what has happened, and not what comes after it.
+static void test_a_press_before_a_failure_is_no_answer() {
+  const struct { Announce a; TakeoverReason why; } ends[] = {{Announce::Lost, TakeoverReason::None}, {Announce::Driver, TakeoverReason::SensorMissing},
+      {Announce::Driver, TakeoverReason::CarSilent}, {Announce::Driver, TakeoverReason::NobodyTook}};
+  for (const auto& e : ends) {
+    AlarmBox b;
+    b.drive();
+    b.rule.pressed();
+    b.look(e.a, e.why);
+    TEST_ASSERT_EQUAL(3, b.run(9000, e.a, e.why));
+    b.drive();
+    b.car(DriverRequest::GiveBack);  // it gave the car away
+    b.look(Announce::Auto, TakeoverReason::PathClear);
+    TEST_ASSERT_GREATER_THAN(2, b.run(9000, e.a, e.why));
+    // Who took the car is there, also when QNX never heard of it: the car has already obeyed.
+    b.drive();
+    b.car(DriverRequest::Take);
+    b.look(Announce::Auto, TakeoverReason::PathClear);
+    if (e.why != TakeoverReason::NobodyTook) TEST_ASSERT_EQUAL(0, b.run(400, e.a, e.why));
+  }
+}
+
+// What the box shows is what QNX says, except where the car knows better.
+static void test_the_box_shows_what_the_car_knows() {
+  const auto shown = [](const AlarmBox& b, Takeover t, TakeoverReason r) {
+    TakeoverDecision d;
+    d.decision = t;
+    d.reason = r;
+    return b.rule.shows(d, b.ms) ? static_cast<int>(d.decision) * 16 + static_cast<int>(d.reason) : -1;
+  };
+  const auto is = [](Takeover t, TakeoverReason r) { return static_cast<int>(t) * 16 + static_cast<int>(r); };
+  const int stop = is(Takeover::Stop, TakeoverReason::Obstacle);
+  AlarmBox b;
+  b.run(1000, Announce::Driver, TakeoverReason::DriverTook);
+  b.car(DriverRequest::None, chaka::kBlockedByHand);
+  for (TakeoverReason r : {TakeoverReason::DriverTook, TakeoverReason::SensorsDisagree, TakeoverReason::PilotSilent})
+    TEST_ASSERT_EQUAL(stop, shown(b, Takeover::Driver, r));
+  for (TakeoverReason r : {TakeoverReason::NobodyTook, TakeoverReason::CarSilent}) TEST_ASSERT_EQUAL(is(Takeover::Driver, r), shown(b, Takeover::Driver, r));
+  TEST_ASSERT_EQUAL(is(Takeover::TakeOver, TakeoverReason::LowConfidence), shown(b, Takeover::TakeOver, TakeoverReason::LowConfidence));
+  TEST_ASSERT_EQUAL(0, b.run(3000, Announce::Driver, TakeoverReason::DriverTook));                   // that STOP calls nobody
+  TEST_ASSERT_EQUAL(is(Takeover::Driver, TakeoverReason::DriverTook), shown(b, Takeover::Driver, TakeoverReason::DriverTook));  // an old frame
+  b.drive();
+  TEST_ASSERT_EQUAL(is(Takeover::Auto, TakeoverReason::PathClear), shown(b, Takeover::Auto, TakeoverReason::PathClear));
+  b.car(DriverRequest::Take, chaka::kAsksByItself | chaka::kBlockedByHand);
+  for (Takeover t : {Takeover::Auto, Takeover::Stop, Takeover::TakeOver}) TEST_ASSERT_EQUAL(-1, shown(b, t, TakeoverReason::None));  // it has stopped
+  b.look(Announce::Driver, TakeoverReason::DriverTook);
+  TEST_ASSERT_EQUAL(is(Takeover::Driver, TakeoverReason::NobodyTook), shown(b, Takeover::Driver, TakeoverReason::DriverTook));
+  TEST_ASSERT_EQUAL(is(Takeover::Driver, TakeoverReason::SensorMissing), shown(b, Takeover::Driver, TakeoverReason::SensorMissing));
+  b.car(DriverRequest::GiveBack);
+  TEST_ASSERT_EQUAL(is(Takeover::Driver, TakeoverReason::DriverTook), shown(b, Takeover::Driver, TakeoverReason::DriverTook));
+}
+
 static void test_a_button_does_not_silence_the_warning() {
   AlarmBox b;
   b.drive();
   b.run(5000, Announce::TakeOver, TakeoverReason::LowConfidence, true);
-  b.rule.pressed(b.ms);
+  b.rule.pressed();
   TEST_ASSERT_EQUAL(Alarm::Harder, b.rule.level());  // the autopilot still drives, until QNX says otherwise
   TEST_ASSERT_EQUAL(4, b.run(4000, Announce::TakeOver, TakeoverReason::LowConfidence, true));
 }
@@ -1163,6 +1254,206 @@ static void test_two_tones_never_run_together() {
   TEST_ASSERT_FALSE(b.due(Alarm::Quiet, 6700));   // muted, or answered
   TEST_ASSERT_TRUE(b.due(Alarm::Insist, 6800));   // a new alarm does not wait
   TEST_ASSERT_TRUE(b.due(Alarm::Insist, 9800));
+}
+
+// ---- The sounds of the box: which notes, which phrase, and what it plays while it starts.
+
+static uint32_t length_ms(Sound s) {
+  uint32_t ms = 0;
+  for (uint8_t i = 0; i < tune_of(s).count; ++i) ms += tune_of(s).notes[i].ms;
+  return ms;
+}
+
+static bool same_notes(Sound s, std::initializer_list<Note> want) {
+  const Tune t = tune_of(s);
+  if (t.count != want.size()) return false;
+  const Note* n = t.notes;
+  for (const Note& w : want) {
+    if (n->hz != w.hz || n->ms != w.ms) return false;
+    ++n;
+  }
+  return true;
+}
+
+// Somebody who is not looking tells "wait" from "act": the first ones are soft, low or single; the others loud and in groups.
+static void test_waiting_never_sounds_like_acting() {
+  const Sound starts[] = {Sound::Piece1, Sound::Piece2, Sound::Piece3, Sound::Wait, Sound::Link1, Sound::Link2, Sound::Link3};
+  for (Sound s : starts) TEST_ASSERT_TRUE(tune_of(s).soft);
+  for (Sound s : {Sound::Auto, Sound::Stop, Sound::Driver, Sound::TakeOver, Sound::Harder, Sound::Unsure}) TEST_ASSERT_FALSE(tune_of(s).soft);
+  for (Sound s : starts) TEST_ASSERT_EQUAL(s == Sound::Wait ? 3 : 1, tune_of(s).count);
+  auto hz = [](Sound s, uint8_t i = 0) { return tune_of(s).notes[i].hz; };
+  TEST_ASSERT_TRUE(hz(Sound::Piece1) < hz(Sound::Piece2) && hz(Sound::Piece2) < hz(Sound::Piece3));
+  TEST_ASSERT_TRUE(hz(Sound::Link1) < hz(Sound::Link2) && hz(Sound::Link2) < hz(Sound::Link3));
+  TEST_ASSERT_TRUE(hz(Sound::Piece3) < hz(Sound::Link1));  // not one more note of the animation
+  TEST_ASSERT_TRUE(hz(Sound::Wait) < hz(Sound::Piece1) && hz(Sound::Wait, 2) < hz(Sound::Piece1));
+  TEST_ASSERT_TRUE(tune_of(Sound::Wait).notes[1].hz == 0 && tune_of(Sound::Wait).notes[1].ms >= kPaintGapMs);  // the picture moves between its notes
+  TEST_ASSERT_TRUE(hz(Sound::Unsure) > hz(Sound::Unsure, 2) && hz(Sound::Unsure, 2) > hz(Sound::Unsure, 4));
+  TEST_ASSERT_EQUAL(5, tune_of(Sound::Unsure).count);
+  for (Sound s : {Sound::Piece1, Sound::Piece2, Sound::Piece3}) TEST_ASSERT_TRUE(length_ms(s) <= 50);  // about one frame of the animation
+  TEST_ASSERT_EQUAL(0, tune_of(Sound::None).count);
+}
+
+// These were heard and chosen: another change must not move them.
+static void test_the_tones_of_before_stay() {
+  TEST_ASSERT_TRUE(same_notes(Sound::Auto, {{660, 80}, {0, 25}, {990, 120}}));
+  TEST_ASSERT_TRUE(same_notes(Sound::Stop, {{330, 260}}));
+  TEST_ASSERT_TRUE(same_notes(Sound::Driver, {{770, 110}, {0, 60}, {770, 110}}));
+  TEST_ASSERT_TRUE(same_notes(Sound::TakeOver, {{1047, 70}, {0, 30}, {1047, 70}, {0, 30}, {1047, 70}}));
+  TEST_ASSERT_TRUE(same_notes(Sound::Harder, {{1568, 45}, {0, 25}, {1568, 45}, {0, 25}, {1568, 45}, {0, 25}, {1568, 45}}));
+}
+
+static void test_a_note_starts_and_ends_in_silence() {
+  for (bool soft : {false, true}) {
+    float top = 0;
+    for (uint32_t i = 0; i < 720; ++i) {
+      const float v = note_level(soft, i, 720, 16000);
+      TEST_ASSERT_TRUE(v >= 0 && v <= 1);
+      if (v > top) top = v;
+    }
+    TEST_ASSERT_TRUE(top > 0.95f);
+    TEST_ASSERT_TRUE(note_level(soft, 0, 720, 16000) < 0.02f && note_level(soft, 719, 720, 16000) < 0.02f);
+  }
+  TEST_ASSERT_TRUE(note_level(true, 400, 720, 16000) < 0.5f * note_level(false, 400, 720, 16000));  // a soft one fades all along
+}
+
+static void test_each_alarm_and_state_has_its_sound_and_phrase() {
+  TEST_ASSERT_EQUAL(Sound::TakeOver, sound_of(Alarm::Warn));
+  TEST_ASSERT_EQUAL(Sound::Harder, sound_of(Alarm::Harder));
+  TEST_ASSERT_EQUAL(Sound::Harder, sound_of(Alarm::Insist));
+  TEST_ASSERT_EQUAL(Sound::Unsure, sound_of(Alarm::Lost));
+  TEST_ASSERT_EQUAL(Sound::None, sound_of(Alarm::Quiet));
+  TEST_ASSERT_EQUAL(Sound::Unsure, sound_of(Announce::Unsure));
+  TEST_ASSERT_EQUAL(Sound::Unsure, sound_of(Announce::Lost));
+  TEST_ASSERT_EQUAL(Sound::Auto, sound_of(Announce::Auto));
+  // By themselves.
+  TEST_ASSERT_EQUAL(Phrase::TakeOver, phrase_after(Alarm::Warn, 0));
+  TEST_ASSERT_EQUAL(Phrase::None, phrase_after(Alarm::Warn, 1));
+  TEST_ASSERT_EQUAL(Phrase::TakeOver, phrase_after(Alarm::Harder, 0));
+  TEST_ASSERT_EQUAL(Phrase::ConnectionLost, phrase_after(Alarm::Lost, 0));
+  TEST_ASSERT_EQUAL(Phrase::TakeOver, phrase_after(Alarm::Lost, 1));
+  TEST_ASSERT_EQUAL(Phrase::None, phrase_after(Alarm::Lost, 2));
+  TEST_ASSERT_EQUAL(Phrase::None, phrase_after(Alarm::Insist, 0));
+  TEST_ASSERT_EQUAL(Phrase::None, phrase_after(Alarm::Quiet, 0));
+  // With the button.
+  TEST_ASSERT_EQUAL(Phrase::AutopilotOn, phrase_of(Announce::Auto));
+  TEST_ASSERT_EQUAL(Phrase::Stopped, phrase_of(Announce::Stop));
+  TEST_ASSERT_EQUAL(Phrase::YouAreDriving, phrase_of(Announce::Driver));
+  TEST_ASSERT_EQUAL(Phrase::TakeOver, phrase_of(Announce::TakeOver));
+  TEST_ASSERT_EQUAL(Phrase::ConnectionLost, phrase_of(Announce::Unsure));
+}
+
+// The names go to the serial port and come back in "demo <name>": each one belongs to one sound.
+static void test_every_sound_is_found_by_its_name() {
+  for (uint8_t i = 1; i < kSoundCount; ++i) TEST_ASSERT_EQUAL(i, sound_named(sound_name(static_cast<Sound>(i))));
+  for (uint8_t i = 1; i < kPhraseCount; ++i) {
+    TEST_ASSERT_EQUAL(i, phrase_named(phrase_name(static_cast<Phrase>(i))));
+    TEST_ASSERT_EQUAL(Sound::None, sound_named(phrase_name(static_cast<Phrase>(i))));
+  }
+  TEST_ASSERT_EQUAL(Sound::None, sound_named("5"));
+}
+
+// The start as loop() runs it: one look every 5 ms, 192 frames of animation at 24 per second.
+struct StartBox {
+  StartSounds rule;
+  StartView v;
+  uint32_t ms = 0, intro_ms = 0;
+  Sound heard[24] = {};
+  uint32_t at[24] = {};
+  int n = 0;
+  void run_to(uint32_t end_ms) {
+    for (; ms < end_ms; ms += 5) {
+      const uint32_t frame = (ms - intro_ms) * 24 / 1000;
+      v.intro_frame = frame < 192 ? static_cast<int>(frame) : -1;
+      const Sound s = rule.next(v, ms);
+      if (s != Sound::None && n < 24) at[n] = ms, heard[n++] = s;
+    }
+  }
+  void expect(std::initializer_list<Sound> want) {
+    TEST_ASSERT_EQUAL(want.size(), n);
+    int i = 0;
+    for (Sound s : want) TEST_ASSERT_EQUAL(s, heard[i++]);
+    for (i = 1; i < n; ++i) TEST_ASSERT_TRUE(at[i] - at[i - 1] >= 500);  // never two together
+  }
+};
+
+static void test_the_pieces_of_the_animation_have_their_notes() {
+  StartBox b;
+  b.v.can_up = b.v.wifi_up = b.v.qnx_up = false;
+  b.run_to(7900);
+  b.expect({Sound::Piece1, Sound::Piece2, Sound::Piece3});
+  const uint32_t lands[] = {1130, 1730, 2330};  // when planks 2, 5 and 8 land, in the clip
+  for (int i = 0; i < 3; ++i) TEST_ASSERT_TRUE(b.at[i] + 25 >= lands[i] && b.at[i] <= lands[i] + 45);
+  // The animation plays again, from the serial port: so do its notes, and the one for waiting does not come back.
+  b.run_to(9000);
+  b.intro_ms = b.ms;
+  b.run_to(20000);
+  b.expect({Sound::Piece1, Sound::Piece2, Sound::Piece3, Sound::Wait, Sound::Piece1, Sound::Piece2, Sound::Piece3});
+}
+
+static void test_waiting_sounds_once_and_each_link_higher() {
+  StartBox b;
+  b.run_to(600);
+  b.v.can_up = true;        // before the notes of the pieces: it waits for them to end
+  b.run_to(10000);
+  b.v.wifi_up = true;
+  b.run_to(12000);
+  b.v.wifi_up = false;      // it drops and comes back: that is not a new arrival
+  b.run_to(13000);
+  b.v.wifi_up = true;
+  b.run_to(14000);
+  b.v.qnx_up = true;
+  b.run_to(60000);
+  b.expect({Sound::Piece1, Sound::Piece2, Sound::Piece3, Sound::Link1, Sound::Wait, Sound::Link2, Sound::Link3});
+  TEST_ASSERT_TRUE(b.at[4] >= 8000 && b.at[4] < 8100);  // with the words that say the same
+
+  StartBox all;             // everything is there when the animation ends: nothing to wait for
+  all.v.can_up = all.v.wifi_up = true;
+  all.run_to(5000);
+  all.v.qnx_up = true;
+  all.run_to(30000);
+  all.expect({Sound::Piece1, Sound::Piece2, Sound::Piece3, Sound::Link1, Sound::Link2, Sound::Link3});
+}
+
+static void test_an_alarm_silences_the_start() {
+  StartBox b;
+  b.run_to(5000);
+  b.v.alarm = true;         // TAKE OVER: the box was reset while the car drove
+  b.v.can_up = b.v.wifi_up = true;
+  b.run_to(15000);
+  b.v.alarm = false;
+  b.run_to(20000);
+  b.v.qnx_up = true;
+  b.run_to(30000);
+  b.expect({Sound::Piece1, Sound::Piece2, Sound::Piece3, Sound::Link3});
+}
+
+static void test_a_lost_link_calls_with_its_own_sound() {
+  AlarmBox b;
+  b.drive();
+  b.run(500, Announce::Lost);
+  TEST_ASSERT_EQUAL(Alarm::Lost, b.rule.level());
+  TEST_ASSERT_TRUE(b.beat.first());
+  TEST_ASSERT_EQUAL(3, b.run(9000, Announce::Lost));  // every three seconds
+  TEST_ASSERT_FALSE(b.beat.first());                  // the phrases do not repeat
+  b.rule.pressed();
+  TEST_ASSERT_EQUAL(0, b.run(9000, Announce::Lost));
+  // Nobody took the car after a warning: that is not a lost link, until one is lost.
+  b.drive();
+  b.run(3000, Announce::TakeOver, TakeoverReason::LowConfidence);
+  b.run(3000, Announce::Driver, TakeoverReason::NobodyTook);
+  TEST_ASSERT_EQUAL(Alarm::Insist, b.rule.level());
+  b.run(1000, Announce::Unsure);
+  TEST_ASSERT_EQUAL(Alarm::Lost, b.rule.level());
+}
+
+static void test_the_phrase_follows_the_first_tone_alone() {
+  AlarmBeat b;
+  TEST_ASSERT_TRUE(b.due(Alarm::Warn, 1000) && b.first());
+  TEST_ASSERT_FALSE(b.due(Alarm::Warn, 3000));
+  TEST_ASSERT_TRUE(b.due(Alarm::Warn, 3200) && !b.first());
+  TEST_ASSERT_TRUE(b.due(Alarm::Harder, 5000) && b.first());   // once more when it gets harder
+  TEST_ASSERT_TRUE(b.due(Alarm::Harder, 6150) && !b.first());  // the phrase made it a little late
+  TEST_ASSERT_TRUE(b.due(Alarm::Harder, 7150) && !b.first());
 }
 
 // ---- Screen clips: a small pack with the real clip lengths at 24 fps and 4-byte "JPEGs".
@@ -1342,8 +1633,9 @@ static void test_the_words_wait_for_the_end_of_the_intro() {
   ClipPack p;
   p.open(t.bytes, t.len);
   ClipPlayer player(p);
-  ClipInput in = heard(Takeover::Driver, TakeoverReason::CarSilent);
-  in.can_up = false;  // the car is silent, and QNX says so: the intro goes on
+  ClipInput in;
+  in.can_up = in.wifi_up = in.qnx_up = true;  // every link is up, and QNX has not decided: the intro goes on
+  name_cause(in, false);
   Shot s;
   for (int i = 0; i < p.count(ClipId::Intro); ++i) {
     s = player.next(in);
@@ -1351,7 +1643,7 @@ static void test_the_words_wait_for_the_end_of_the_intro() {
   }
   s = player.next(in);
   TEST_ASSERT_TRUE(s.word);
-  TEST_ASSERT_EQUAL(Caption::CarSilent, s.caption);
+  TEST_ASSERT_EQUAL(Caption::WaitQnx, s.caption);
 }
 
 static void test_clip_routes() {
@@ -1512,17 +1804,24 @@ static void test_the_warning_never_looks_like_auto() {
   }
 }
 
-static void test_the_warning_cuts_the_intro() {
+static void test_any_decision_ends_the_intro() {
   static TestPack t;
   ClipPack p;
   p.open(t.bytes, t.len);
-  for (int at = 0; at < 100; at += 33) {  // the box was reset while QNX was asking
-    ClipPlayer player(p);
-    Shot s;
-    for (int i = 0; i < at; ++i) s = player.next(kAuto);
-    TEST_ASSERT_FALSE(may_wait(s, warned(8, false)));
-    s = player.next(warned(8, false));
-    TEST_ASSERT_TRUE(s.word && s.take_over && s.seconds == 8 && s.amber && s.clip == ClipId::AutoLoop);
+  ClipInput called;  // no decision, but an alarm sounds
+  called.ends_intro = true;
+  const struct { ClipInput in; ClipId clip; } ends[] = {{warned(8, false), ClipId::AutoLoop}, {kAuto, ClipId::AutoLoop}, {kStop, ClipId::StopLoop},
+      {kButton, ClipId::HomeLoop}, {heard(Takeover::Driver, TakeoverReason::CarSilent), ClipId::HomeLoop}, {called, ClipId::UnsureLoop}};
+  for (const auto& e : ends) {
+    for (int at = 0; at < 100; at += 33) {  // the box was reset while QNX was deciding
+      ClipPlayer player(p);
+      Shot s;
+      for (int i = 0; i < at; ++i) s = player.next(ClipInput());
+      TEST_ASSERT_TRUE(may_wait(s, ClipInput()));  // a note of the intro holds it
+      TEST_ASSERT_FALSE(may_wait(s, e.in));
+      s = player.next(e.in);
+      TEST_ASSERT_TRUE(s.word && s.caption == e.in.caption && s.seconds == e.in.seconds && s.clip == e.clip);
+    }
   }
 }
 
@@ -1724,8 +2023,8 @@ static void test_the_picture_waits_for_a_sound_but_the_words_do_not() {
   TEST_ASSERT_TRUE(chaka::may_wait(shown, kAuto));
   TEST_ASSERT_FALSE(chaka::may_wait(shown, kStop));
   TEST_ASSERT_FALSE(chaka::may_wait(shown, ClipInput()));  // the guard went silent
-  shown.word = false;                                     // the intro: no state on screen that could be old
-  TEST_ASSERT_TRUE(chaka::may_wait(shown, kStop));
+  shown.word = false;                                     // the intro says nothing that could be old, but it covers the words
+  TEST_ASSERT_FALSE(chaka::may_wait(shown, kStop));
 }
 
 // Without clips to play, the box still says who drives and why.
@@ -1826,7 +2125,9 @@ static void test_the_intro_has_no_icons() {
   static TestPack t;
   ClipPack p;
   p.open(t.bytes, t.len);
-  for (const ClipInput& in : {ClipInput(), kAuto}) {
+  ClipInput linked;
+  linked.can_up = linked.wifi_up = linked.qnx_up = true;
+  for (const ClipInput& in : {ClipInput(), linked}) {
     ClipPlayer player(p);
     const int n = p.count(ClipId::Intro);
     for (int i = 0; i < n; ++i) {
@@ -1912,8 +2213,21 @@ int main(int, char**) {
   RUN_TEST(test_it_insists_until_a_person_answers);
   RUN_TEST(test_a_severe_failure_insists);
   RUN_TEST(test_the_alarm_stays_quiet_when_a_person_drives);
+  RUN_TEST(test_the_car_that_asks_by_itself_is_no_person);
+  RUN_TEST(test_a_press_before_a_failure_is_no_answer);
+  RUN_TEST(test_the_box_shows_what_the_car_knows);
   RUN_TEST(test_a_button_does_not_silence_the_warning);
   RUN_TEST(test_two_tones_never_run_together);
+  RUN_TEST(test_waiting_never_sounds_like_acting);
+  RUN_TEST(test_the_tones_of_before_stay);
+  RUN_TEST(test_a_note_starts_and_ends_in_silence);
+  RUN_TEST(test_each_alarm_and_state_has_its_sound_and_phrase);
+  RUN_TEST(test_every_sound_is_found_by_its_name);
+  RUN_TEST(test_the_pieces_of_the_animation_have_their_notes);
+  RUN_TEST(test_waiting_sounds_once_and_each_link_higher);
+  RUN_TEST(test_an_alarm_silences_the_start);
+  RUN_TEST(test_a_lost_link_calls_with_its_own_sound);
+  RUN_TEST(test_the_phrase_follows_the_first_tone_alone);
   RUN_TEST(test_clip_pack_reads_frames);
   RUN_TEST(test_clip_pack_refuses_damage);
   RUN_TEST(test_intro_never_stops);
@@ -1930,7 +2244,7 @@ int main(int, char**) {
   RUN_TEST(test_the_warning_has_its_word_and_its_cause);
   RUN_TEST(test_the_warning_counts_down);
   RUN_TEST(test_the_warning_never_looks_like_auto);
-  RUN_TEST(test_the_warning_cuts_the_intro);
+  RUN_TEST(test_any_decision_ends_the_intro);
   RUN_TEST(test_the_pulse_of_the_warning);
   RUN_TEST(test_without_a_decision_the_box_is_unsure);
   RUN_TEST(test_strip_packs_and_clips_a_block);

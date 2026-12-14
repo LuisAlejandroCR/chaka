@@ -4,7 +4,7 @@
 // blackout. TAKE OVER plays the road of AUTO in amber under its countdown, because the car goes on driving.
 // The person starts at the wheel: DRIVER, waiting for QNX. Once QNX has decided, losing its answer is UNSURE.
 // The link icons keep one rule: steady is connected; blinking (CAN, QNX) or filling up (Wi-Fi) is waiting or down. The
-// intro plays with the name of the project alone: no icons and no state until its last frame.
+// intro plays with the name of the project alone, no icons and no state, until its last frame or the first decision.
 #pragma once
 
 #include <stdint.h>
@@ -32,6 +32,7 @@ struct ClipInput {
   bool raised = false;     // nobody answered for a while: it asks harder
   bool flash = false;      // the strong half of the pulse, see Pulse
   Caption caption = Caption::GuardSilent;
+  bool ends_intro = false;  // QNX has decided, or an alarm sounds: the start animation covers neither
 };
 
 // The scene and the cause of a decision, only while the link and the decision are fresh.
@@ -106,7 +107,7 @@ class ClipPlayer {
  public:
   explicit ClipPlayer(const ClipPack& pack) : pack_(pack) {}
   void restart();                   // plays the intro again
-  void skip_intro();                // straight to the scene of the next input. TAKE OVER does it by itself
+  void skip_intro();                // straight to the scene of the next input
   Shot next(const ClipInput& in);   // one call per frame period (1 / pack fps)
 
  private:

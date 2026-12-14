@@ -9,7 +9,8 @@
 #include "chaka_wire.h"
 #include "takeover_frames.h"
 
-// What the screen shows. The gateway never decides: this is the decision QNX sent, and whether it is still fresh.
+// What the screen shows. The gateway never decides: this is the decision QNX sent, with what the car says about itself (see
+// AlarmRule::shows), and whether it is still fresh.
 struct ScreenModel {
   bool car_alive = false;       // its frames arrive on the bus
   chaka::BusState bus = chaka::BusState::Stopped;
@@ -19,6 +20,7 @@ struct ScreenModel {
   bool decided_ever = false;    // QNX gave a decision since power-on: until then the person is at the wheel, waiting for it
   bool decision_fresh = false;
   chaka::TakeoverDecision who_drives;
+  bool alarm = false;           // it sounds: the start animation does not go on under it
 };
 
 namespace screen_task {
@@ -32,6 +34,7 @@ struct Stats {
   uint32_t decode_us = 0;   // decoding and painting
   uint32_t send_us = 0;     // waiting for the display bus, on top of decode_us
   uint32_t worst_us = 0;    // the slowest frame, both parts together
+  uint32_t gap_us = 0;      // the longest time from one drawn frame to the next: what the eye sees as a stop
 };
 
 bool begin();
@@ -47,6 +50,9 @@ void set_hold(bool on);     // whether the picture stands still while the speake
 void replay_intro();
 
 bool sending();  // a frame is on its way to the panel
+
+// The frame of the start animation on the screen, from 0, also before the first one. -1: it is over, or there are no clips.
+int intro_frame();
 
 Stats take_stats();
 

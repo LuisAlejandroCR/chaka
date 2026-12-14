@@ -23,6 +23,9 @@ constexpr uint8_t kObstacleCut = 0x08;
 // The car asks for the driver by itself, because it lost the decisions: it is not the answer of a person to a warning.
 // A guard that does not know this bit takes it for a press, and a car that does not send it is always a person.
 constexpr uint8_t kAsksByItself = 0x10;
+// A person drives and the car holds the wheels for an obstacle: only R gets out. It is for who shows the state, so that the
+// box and the phone say the same STOP; nobody decides with it. A version that does not know it goes on showing DRIVER.
+constexpr uint8_t kBlockedByHand = 0x20;
 
 // What the driver last asked for. It repeats in several frames, so a lost one loses nothing (DriverRequests in
 // car_inputs.h); None after a reset changes nothing, so a car that restarts never hands the control back by accident.
