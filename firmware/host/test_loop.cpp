@@ -508,6 +508,24 @@ static void a_thumb_on_the_wheel_with_hold_is_not_waited_for() {
   }
 }
 
+// The phone that drives in D is quiet for 450 ms, and keeps its seat. The button of the car asks it for the brake all the same,
+// and when it comes back without one the autopilot does not start.
+static void the_button_of_the_car_asks_a_quiet_phone_for_the_brake() {
+  in_gear('D');
+  phone_talks("c 0 0 0 0 1", 700);
+  says(chaka::Takeover::Driver, chaka::TakeoverReason::DriverTook);
+  turn();
+  turn(450);  // a Wi-Fi stall: nothing arrives
+  CHECK(phones.driver() != chaka::Phones::kNobody && !manual.here(clock_ms));
+  typed = "driver\n";
+  bool given, set_off, waits;
+  after_a_press([](int) { return "c 0 0 0 0 1"; }, 800, 0, given, set_off, waits);  // back, with no brake and no finger
+  CHECK(!given && !set_off);
+  typed = "laser 900\nultra 900\ndriver\n";
+  turn(1600);
+  phone_leaves();
+}
+
 // Given with HOLD, a STOP comes before AUTO, the brake is let go during the STOP and then QNX says AUTO by itself: the car is taken
 // back, because the brake has to stay until AUTO, and a STOP is not AUTO.
 static void a_stop_before_auto_still_needs_the_brake() {
@@ -569,6 +587,7 @@ int main() {
   a_finger_that_lifts_in_a_burst_still_gives();
   a_hand_while_the_brake_finger_is_waited_for_keeps_the_car();
   a_thumb_on_the_wheel_with_hold_is_not_waited_for();
+  the_button_of_the_car_asks_a_quiet_phone_for_the_brake();
   a_stop_before_auto_still_needs_the_brake();
   the_answer_to_nobody_took_is_not_withdrawn();
   the_lever_goes_to_d_before_the_car_is_given();

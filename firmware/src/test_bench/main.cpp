@@ -142,7 +142,8 @@ void press_driver_button(uint32_t now, bool by_phone = false) {
   // A car that still rolls is never given back: that press is the late answer to the warning, or to whatever stopped it.
   const bool gives = (qnx_says_driver(now) || wheels_wait()) && manual.still();
   const bool answers = decision.reason == chaka::TakeoverReason::NobodyTook;  // that press gives nothing
-  const bool with_phone = by_phone || manual.here(now);
+  // A phone that keeps its seat is at the controls, also while the Wi-Fi is quiet for a moment: it is asked for the brake too.
+  const bool with_phone = by_phone || phones.driver() != chaka::Phones::kNobody;
   if (gives && !answers && with_phone) {  // row 8 of manual_drive.h
     const bool braked = manual.braked(now), in_steps = manual.gear() != chaka::Gear::D || manual.hand();
     const bool starts = braked && in_steps && qnx_can_obey() && manual.start_giving(motor_rule, now);
