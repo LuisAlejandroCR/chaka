@@ -131,7 +131,8 @@ void press_driver_button() {
   }
   const chaka::DriverRequest asked = car.requests.press(gives, qnx_can_obey(), now);
   car.rule.driver(asked);
-  car.given = asked == chaka::DriverRequest::GiveBack;
+  // As given_braked of main.cpp: a press that answers "nobody took over" gives nothing, and QNX must be able to obey it.
+  car.given = asked == chaka::DriverRequest::GiveBack && car.decision.reason != chaka::TakeoverReason::NobodyTook && qnx_can_obey();
   send_car();
 }
 

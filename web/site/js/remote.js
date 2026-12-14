@@ -461,7 +461,8 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     keysUp();
     hand.brake = onBrake && drives();
     // HOLD stays, as the auto hold of a real car when the driver lets go of everything: only the throttle, a car that this phone
-    // no longer drives, or AUTO end it (holds), so a phone that looks away does not call off the handing over.
+    // no longer drives, AUTO or TAKE OVER (holds), or a P that nobody asked for end it, so a phone that looks away does not call off
+    // the handing over.
     centre();
     tell();
   }
