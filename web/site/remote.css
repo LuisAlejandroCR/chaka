@@ -21,7 +21,7 @@
 .rc:focus-visible .rc-screen { outline-offset: -2px; }
 
 /* The stage is as big as the place it gets. Where that is too small for two thumbs, remote.js lays it out bigger and scales it. */
-.rc-stage { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; container-type: inline-size; }
+.rc-stage { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; container-type: size; }
 .rc-screen {
   position: relative; isolation: isolate; width: 100%; height: 100%; background: var(--bg); overflow: hidden; display: grid;
   grid-template-columns: 34% 32% 34%; grid-template-rows: 26% 52% 22%;
@@ -31,7 +31,7 @@
 .rc-screen[data-mode="TAKEOVER"], .rc-screen[data-mode="UNSURE"] { --c: 245 184 0; }
 .rc-screen[data-mode="STOP"] { --c: 239 68 68; }
 .rc-screen[data-mode=""] { --c: 142 142 147; }
-.rc-screen { --state: rgb(var(--c)); }
+.rc-screen { --state: rgb(var(--c)); --brake: clamp(100px, 18cqw - 20px, 120px); } /* the width of the brake, as the phone allows */
 
 /* Every glow that beats is two still shadows, and only their opacity changes: nothing is painted again in each frame. */
 .rc-screen::before, .rc-screen::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0; }
@@ -79,7 +79,7 @@
 /* The left thumb: the wheel, and the paddles behind it. */
 .rc-left {
   grid-column: 1; grid-row: 1 / 4; display: flex; align-items: center; justify-content: center; padding-left: 14px;
-  position: relative;
+  position: relative; z-index: 2;
 }
 .rc-wheel {
   position: relative; width: min(100%, 232px); aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center;
@@ -88,23 +88,25 @@
 .rc-screen[data-mode="AUTO"] :is(.rc-wheel, .rc-pedals), .rc-screen:not([data-link="connected"]) :is(.rc-wheel, .rc-pedals, .rc-shifter) {
   opacity: 0.34;
 }
+/* They are in the rotor, so they turn with it, and behind the drawing of the wheel. */
 .rc .rc-paddle {
   position: absolute; top: 48%; transform: translateY(-50%); width: 34px; height: 54px; border-radius: 10px;
   background: linear-gradient(180deg, #27272E, #16161B); border: 1px solid #35353E; color: #D4D4D8; font-size: 17px; font-weight: 700;
-  display: flex; align-items: center; justify-content: center; z-index: 1; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+  display: flex; align-items: center; justify-content: center; z-index: -1; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
   transition: transform 90ms ease, border-color 140ms ease, color 140ms ease;
 }
-.rc .rc-minus { left: -6px; padding-right: 10px; }
-.rc .rc-plus { right: -6px; padding-left: 10px; }
+.rc .rc-minus { left: -20px; padding-right: 10px; }
+.rc .rc-plus { right: -20px; padding-left: 10px; }
 .rc-paddle::before { content: ""; position: absolute; inset: -14px 0 -14px -20px; } /* what a thumb can hit */
 .rc-plus::before { inset: -14px -20px -14px 0; }
 .rc .rc-paddle.is-hit { transform: translateY(-50%) scale(0.93); border-color: var(--state); color: var(--state); }
+.rc .rc-paddle.is-off { color: #3F3F46; border-color: #202026; background: #101014; box-shadow: none; cursor: not-allowed; } /* out of D */
 .rc-rotor {
   width: 88%; height: 88%; position: relative; z-index: 2; border-radius: 50%; cursor: grab; will-change: transform;
-  transition: transform 260ms cubic-bezier(.22, 1, .36, 1);
 }
-.rc-rotor.is-held { cursor: grabbing; transition: none; }
-.rc-rotor svg { width: 100%; height: 100%; display: block; overflow: visible; filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.72)); }
+.rc-rotor.is-held { cursor: grabbing; }
+.is-mirror .rc-rotor { transition: transform 70ms linear; } /* between one message and the next */
+.rc-rotor svg { pointer-events: none; width: 100%; height: 100%; display: block; overflow: visible; filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.72)); }
 .rc-mark { fill: var(--state); }
 .rc-ring {
   position: absolute; inset: 4%; border-radius: 50%; border: 2px solid transparent; pointer-events: none; z-index: 3;
@@ -114,34 +116,43 @@
   border-color: var(--warn); box-shadow: 0 0 24px rgba(245, 184, 0, 0.45), inset 0 0 18px rgba(245, 184, 0, 0.25);
 }
 .rc-screen[data-mode="STOP"] .rc-ring { border-color: rgba(239, 68, 68, 0.55); }
-.rc-hub { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 4; }
 .rc-level {
+  position: absolute; left: 50%; top: 50.9%; width: 2em; margin: -0.5em 0 0 -1em; text-align: center; pointer-events: none;
   font-size: clamp(24px, 3cqw, 30px); font-weight: 800; color: var(--text); line-height: 1; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
 }
 
-/* The centre: the lever, or the ten seconds. One at a time, and it never moves the wheel or the pedals. */
-.rc-centre { grid-column: 2; grid-row: 2; display: flex; align-items: center; justify-content: center; position: relative; }
+/* The centre: the lever, or the ten seconds. One at a time, and it never moves the wheel or the pedals. The lever stands at the
+   same distance from the pedals in every phone, as near to the right thumb as the brake allows; a wheel is never under it. */
+.rc-centre {
+  grid-column: 2 / 4; grid-row: 1 / 4; display: flex; align-items: center; justify-content: flex-end; position: relative;
+  padding: 56px calc(113px + var(--brake)) 52px 0; pointer-events: none;
+}
 .rc-shifter {
-  position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 12px 6px; border-radius: 22px;
-  background: radial-gradient(circle at 50% 60%, #151519, #0D0D10 75%); border: 1px solid #222227;
+  position: relative; display: flex; align-items: stretch; gap: 2px; pointer-events: auto;
+  --tall: clamp(176px, min(29cqw, 100cqh - 132px), 212px); height: var(--tall);
   transition: opacity 280ms cubic-bezier(.22, 1, .36, 1), transform 280ms cubic-bezier(.22, 1, .36, 1);
 }
+.rc-lever { position: relative; width: calc(var(--tall) * 0.5794); cursor: ns-resize; } /* as the photo: 365 by 630 */
 .rc-screen .rc-shifter.is-hidden {
   opacity: 0; visibility: hidden; transform: scale(0.9) translateY(10px); pointer-events: none;
   transition: opacity 280ms cubic-bezier(.22, 1, .36, 1), transform 280ms cubic-bezier(.22, 1, .36, 1), visibility 0s 280ms;
 }
+/* After shifting to D it goes by itself, slowly: first faint, then gone. With the throttle it goes at once. */
+.rc-screen .rc-shifter.is-hidden.is-fading {
+  transition: opacity 1000ms cubic-bezier(.3, .6, .5, 1), transform 1000ms ease-in, visibility 0s 1000ms;
+}
 .rc-shifter.is-refused { animation: rc-no 360ms; }
 @keyframes rc-no { 20%, 60% { transform: translateX(-9px); } 40%, 80% { transform: translateX(9px); } }
-.rc-shifter svg { width: 78px; height: 142px; display: block; filter: drop-shadow(0 12px 16px rgba(0, 0, 0, 0.78)); cursor: ns-resize; }
+.rc-shifter svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 12px 16px rgba(0, 0, 0, 0.78)); }
 .rc-knob { transition: transform 200ms cubic-bezier(.22, 1, .36, 1); }
 .rc-knob text { text-anchor: middle; font-size: 9.5px; font-weight: 800; fill: #63636E; }
 .rc-knob text:first-of-type { font-size: 9px; }
 .rc-knob text.is-suggested { fill: #FCA5A5; }
 .rc-knob text.is-active { fill: var(--state); }
-.rc-slots { display: flex; flex-direction: column; gap: 5px; }
+.rc-slots { display: flex; flex-direction: column; padding: 0 7px; } /* the margin is also the letter next to it */
 .rc .rc-gear {
-  position: relative; width: 32px; height: 29px; border-radius: 8px; border: 1px solid transparent; background: transparent;
-  color: #52525B; display: flex; align-items: center; justify-content: center;
+  position: relative; width: 50px; flex: 1; border-radius: 11px; border: 1px solid transparent; background: transparent;
+  color: #71717A; font-size: 18px; font-weight: 600; display: flex; align-items: center; justify-content: center;
   transition: color 140ms ease, background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 .rc .rc-gear.is-asked { color: #A1A1AA; background: #1A1A20; }
@@ -149,12 +160,16 @@
   color: var(--state); background: rgba(255, 255, 255, 0.05); border-color: rgb(var(--c) / 0.55); box-shadow: 0 0 12px rgb(var(--c) / 0.26);
 }
 .rc .rc-gear.is-suggested { color: #FCA5A5; border-color: rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.08); }
+/* In STOP the gear that gets the car out is the one to see, not the one that is engaged. */
+.rc .rc-gear.is-active.is-behind { color: #71717A; border-color: #33333B; background: transparent; box-shadow: none; }
+.rc-knob text.is-active.is-behind { fill: #63636E; }
 .rc-gear.is-suggested::after {
-  content: ""; position: absolute; inset: -1px; border-radius: 8px; background: rgba(239, 68, 68, 0.15);
+  content: ""; position: absolute; inset: -1px; border-radius: 11px; background: rgba(239, 68, 68, 0.15);
   box-shadow: 0 0 14px rgba(239, 68, 68, 0.45); animation: rc-in 1.2s ease-in-out infinite;
 }
 .rc-count {
-  position: absolute; display: flex; align-items: center; justify-content: center; width: 112px; height: 112px; opacity: 0;
+  position: absolute; left: calc(24.24% - 56px); top: calc(52% - 56px); /* the middle of the screen */
+  display: flex; align-items: center; justify-content: center; width: 112px; height: 112px; opacity: 0;
   visibility: hidden; transform: scale(0.86); pointer-events: none;
   transition: opacity 220ms ease, transform 220ms ease, visibility 0s 220ms;
 }
@@ -185,7 +200,7 @@
   justify-content: center; gap: 8px; cursor: pointer;
   transition: transform 80ms ease, background 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
 }
-.rc-brake::before { content: ""; position: absolute; inset: -24px -12px -28px -24px; } /* what a thumb can hit */
+.rc-brake::before { content: ""; position: absolute; inset: -24px 0 -28px calc(76px - var(--brake)); } /* what a thumb can hit */
 .rc-rib {
   width: 58%; height: 5px; border-radius: 99px; background: rgba(255, 255, 255, 0.09); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
   transition: background 140ms ease;
@@ -197,11 +212,20 @@
   box-shadow: 0 1px 0 #450A0A, 0 0 22px rgba(239, 68, 68, 0.55);
 }
 .is-pressed .rc-rib { background: rgba(255, 255, 255, 0.45); }
+/* HOLD: the brake is pressed by itself. */
+.rc-hold {
+  position: absolute; left: 50%; bottom: calc(100% + 5px); width: 60px; margin-left: -30px; height: 22px; border-radius: 999px;
+  border: 1px solid rgba(34, 197, 94, 0.7); background: #0C1710; color: var(--auto); font-size: 11.5px; font-weight: 800;
+  letter-spacing: 0.06em; line-height: 20px; text-align: center; pointer-events: none; opacity: 0; transform: translateY(5px);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+.rc-hold.is-visible { opacity: 1; transform: none; }
+.rc-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .rc-accel-well {
   position: relative; width: 78px; height: 214px; padding: 6px; border-radius: 20px; background: #0D0D10; border: 1px solid var(--border);
   box-shadow: inset 0 8px 18px rgba(0, 0, 0, 0.9); display: flex;
 }
-.rc-accel-well::before { content: ""; position: absolute; inset: -14px -24px -22px 0; } /* what a thumb can hit */
+.rc-accel-well::before { content: ""; position: absolute; inset: -14px -24px -22px -20px; } /* what a thumb can hit */
 .rc-accel {
   position: relative; isolation: isolate; flex: 1; border-radius: 14px; border: 1px solid #2D2D34;
   background: linear-gradient(180deg, #1E1E24, #141418); overflow: hidden; cursor: ns-resize;
@@ -211,6 +235,7 @@
 .rc-accel-ribs span {
   width: 4px; height: 100%; border-radius: 99px; background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
 }
+.rc-rubber { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .rc-fill, .rc-glow { position: absolute; inset: 0; z-index: 2; pointer-events: none; will-change: transform; transition: transform 70ms linear; }
 .rc-fill { background: linear-gradient(180deg, #60A5FA, var(--driver)); transform: scaleY(0); transform-origin: 0 100%; }
 .rc-glow { box-shadow: 0 -2px 16px rgba(59, 130, 246, 0.5); opacity: 0; transform: translateY(100%); }
@@ -230,6 +255,70 @@
 .rc-screen[data-mode="STOP"] .rc-accel { border-color: rgba(239, 68, 68, 0.65); cursor: not-allowed; }
 .rc-screen[data-mode="STOP"] .rc-lock { opacity: 1; }
 
+/* The photos of the pieces, each one in the place of its drawing. They are dark and switched off: every light is put here.
+   The shapes over the pedals are what tools/remote/cut_pieces.py measured in them. */
+.rc-photo { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.rc-foot, .rc-stick, .rc-light, .has-wheel .rc-rotor svg, .has-lever .rc-lever > svg, .has-brake .rc-rib, .has-accelerator .rc-accel-ribs {
+  display: none;
+}
+.has-lever :is(.rc-foot, .rc-stick), .has-brake .rc-light { display: block; }
+
+.has-wheel .rc-rotor { width: 100%; height: 100%; }
+.has-wheel .rc-level { top: 52%; }
+.has-wheel .rc-ring { inset: 0; }
+/* From the hub to the rim: 56 by 93 px, and 47 by 78 in the smallest phone. */
+.has-wheel .rc-paddle {
+  top: 50%; width: 24%; height: 40%; padding: 0; border-color: transparent; background: none; box-shadow: none; color: transparent; z-index: 1;
+}
+.has-wheel .rc-paddle::before { display: none; }
+.has-wheel .rc-minus { left: 9%; }
+.has-wheel .rc-plus { right: 9%; }
+.has-wheel .rc-paddle::after {
+  content: ""; position: absolute; inset: 0; border-radius: 45%; opacity: 0; transition: opacity 140ms ease;
+  background: radial-gradient(closest-side, rgb(var(--c) / 0.55), transparent);
+}
+.rc.has-wheel .rc-paddle.is-hit { color: transparent; border-color: transparent; transform: translateY(-50%); }
+.has-wheel .rc-paddle.is-hit::after { opacity: 1; }
+.rc.has-wheel .rc-paddle.is-off { color: transparent; border-color: transparent; background: none; }
+.has-wheel .rc-paddle.is-off::after { opacity: 1; background: radial-gradient(closest-side, rgb(9 9 11 / 0.82) 55%, transparent); }
+
+/* One picture twice, cut where the lever comes out of its boot: the upper part gets shorter or taller over that line. */
+.rc-foot, .rc-stick { position: absolute; inset: 0; pointer-events: none; }
+.rc-foot { clip-path: inset(70.8% 0 0 0); }
+.rc-stick { clip-path: inset(0 0 29% 0); transform-origin: 50% 71%; transition: transform 200ms cubic-bezier(.22, 1, .36, 1); }
+.rc-head {
+  position: absolute; left: 51.5%; top: 12.5%; width: 2em; margin: -0.5em 0 0 -1em; text-align: center; font-size: 15px; font-weight: 700;
+  line-height: 1; color: var(--state); text-shadow: 0 0 9px rgb(var(--c) / 0.8); transform: rotate(6deg);
+}
+
+.has-brake .rc-brake-well, .has-accelerator .rc-accel-well { background: none; border-color: transparent; box-shadow: none; }
+.has-brake .rc-brake-well::before, .has-brake .rc-brake-well::after { content: none; }
+.has-brake .rc-brake, .has-accelerator .rc-accel { border-color: transparent !important; background: none; box-shadow: none; overflow: visible; }
+.has-brake .rc-brake.is-pressed { transform: translateY(3px) scale(0.965); }
+.rc-brake .rc-photo, .rc-light { left: auto; top: auto; right: 4px; bottom: 2px; width: var(--brake); height: auto; aspect-ratio: 372 / 259; }
+.has-brake .rc-hold { left: 38%; bottom: calc(100% - 8px); }
+/* The glow is of the whole drawing: Safari does not draw the shadow of one path. */
+.rc-light {
+  position: absolute; overflow: visible; opacity: 0; will-change: opacity; transition: opacity 140ms ease; pointer-events: none;
+  filter: drop-shadow(0 0 3px #EF4444) drop-shadow(0 0 10px rgba(239, 68, 68, 0.75));
+}
+.rc-light path { fill: none; stroke: #FF4B4B; stroke-linejoin: round; stroke-linecap: round; }
+.rc-light .rc-shine { stroke: #EF4444; stroke-width: 12; }
+.rc-light .rc-edge { fill: rgba(239, 68, 68, 0.1); stroke: #FF6B66; stroke-width: 5; }
+.rc-light .rc-lamp { stroke-width: 13; }
+.is-prompt .rc-light { opacity: 0.6; animation: rc-ask 1.3s ease-in-out infinite; }
+.is-pressed .rc-light { opacity: 1; }
+@keyframes rc-ask { 0%, 100% { opacity: 0.2; } 50% { opacity: 0.8; } }
+
+.rc-accel .rc-photo, .has-accelerator .rc-rubber { left: auto; top: 0; right: -5px; bottom: auto; width: 102px; height: 100%; }
+.has-accelerator .rc-rubber {
+  clip-path: polygon(94.2% 69.9%, 94.3% 88.2%, 94.2% 91.2%, 93.2% 93.7%, 91.2% 95.3%, 88.6% 96.4%, 82.3% 97.2%, 16.3% 97.1%, 12.9% 96.8%,
+    9.9% 96%, 7.5% 94.7%, 5.9% 92.1%, 6.1% 89%, 16% 47.9%, 24.3% 12.9%, 25.9% 7.2%, 28% 5%, 30.8% 3.7%, 34.1% 3.1%, 42.7% 2.9%, 81.4% 2.9%,
+    88.3% 3.6%, 91.1% 4.8%, 93.5% 7.5%, 94.1% 12.6%);
+}
+.has-accelerator .rc-fill { background: linear-gradient(180deg, rgba(96, 165, 250, 0.88), rgba(59, 130, 246, 0.72)); }
+.has-accelerator :is(.rc-pct, .rc-lock) { padding-left: 10%; }
+
 /* The button of the car. */
 .rc-bottom { grid-column: 2; grid-row: 3; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; }
 .rc .rc-give {
@@ -239,6 +328,8 @@
 }
 .rc .rc-give.is-hit { background: var(--card-hi); border-color: #3F3F46; }
 .rc .rc-give.is-off { opacity: 0.42; cursor: not-allowed; color: #8E8E93; }
+.rc .rc-give.is-giving { border-color: rgba(34, 197, 94, 0.55); color: var(--auto); animation: rc-giving 500ms ease-in-out infinite alternate; }
+@keyframes rc-giving { to { background: rgba(34, 197, 94, 0.2); } }
 .rc .rc-give.is-auto { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.55); color: var(--auto); }
 
 /* A phone held upright. */

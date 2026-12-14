@@ -14,34 +14,64 @@
 //   secondsLeft, raised   of the warning, and whether it insists
 //   gear         "P" | "R" | "N" | "D"
 //   moving       the wheels have power
-//   givesBack    a press of the button would give the car to the autopilot
+//   givesBack    a press of the button would give the car to the autopilot, with the brake on: by HOLD or by a finger. Without it
+//                the button is off here, and a press of it says "Brake first"
+//   near         something is in the way. Also with the brake on, when the state no longer says STOP
+//   giving       it was pressed out of D: the lever is in D for a moment, where everybody sees it, and then the car is given. Any
+//                control, or the button again, keeps the car, and the throttle has to be touched again to move it
 //   upright      ask to turn the phone
-//   hands        only in a mirror: { throttle, steering, brake, level }, what its wheel and pedals show
+//   hands        only in a mirror: the hands of the other one, what its wheel and pedals show
 // What it gives back:
-//   onHands(hands)   on each change, { throttle 0..100, steering -100..100, brake, touched, level 1..3 }; also remote.hands
+//   onHands(hands)   on each change, { throttle 0..100, steering -100..100, brake, hold, touched, foot, level 1..3 }; also remote.hands.
+//                    touched: a finger is on any control, also where it moves nothing, as on the throttle in STOP
+//                    foot: and the only finger down is the one on the brake. While the car is given only that one is waited
+//                    for; any other one keeps the car, and with one the button is off
+//                    level: the paddles change it only in D, and out of D it is 1 again, so each D starts at 1
 //   onGear(letter)   the lever was moved there. If the gear of the state does not follow, the lever shakes
 //   onButton()       the button of the car was pressed
-// remote.letGo() releases everything, and remote.destroy() takes it away. { mirror: true } only shows: nobody can touch it.
+// HOLD, as the Auto Hold of a real car: the brake that stopped the car stays pressed by itself, so one thumb can turn while the
+// other one shifts, and the throttle lets it go. It is only here: what goes out is "brake". And the wheel stays where it is left
+// while the car stands still, and goes back to the centre when it moves and no finger holds it.
+// The photos of the pieces (assets/remote, made by tools/remote/cut_pieces.py) take the place of the drawings as they arrive.
+// A thumb on the brake is followed also while the link is not "connected", and it brakes as soon as it is: the person is already
+// pressing it. Nothing else is: the throttle, the wheel and the lever have to be touched again.
+// remote.letGo() releases everything but that thumb, and remote.destroy() takes it all away. { mirror: true } only shows: nobody can touch it.
 // Keys: arrows for throttle and wheel (with Shift, to the end), down or space for the brake, 1 2 3 or - + for the speed and
 // P R N D for the lever. They work while it has the focus, or wherever { keys: document } says.
 const GEARS = "PRND", LEVELS = 3;
-const FULL_LOCK = 110, DEGREES_PER_PX = 1.1;  // of the wheel, as in the design
+const FULL_LOCK = 110;     // degrees of the wheel, as in the design
+const WHEEL_GAIN = 1.5;    // of the wheel over the thumb: 73 degrees of the rim, one comfortable sweep, reach full lock
+const HUB = 0.45;          // of the radius: a thumb that starts inside has no rim to follow, so it pushes sideways
 const KNOB_Y = { P: -6, R: -1, N: 4, D: 9 }, GEAR_PX = 22;
 const CIRCLE = 263.9, WARNING_S = 10;
 const STANDS_MS = 500;     // the lever comes back after this long standing still, so not in every short stop
+const STAYS_MS = 1000;     // after shifting to D it begins to fade, and a second later it is gone (remote.css): who drives looks ahead
+const CALLED_MS = 4000;    // the same, when the pill brought it
 const ANSWER_MS = 350;     // to change the gear, before the lever says no
 const HINT_MS = 1800;
+const LOOK_MS = 100;       // how often it looks whether the fingers it follows are still there
+const RESTS_MS = 20000;    // a thumb on the throttle with no sign of life for this long, its own or from the list of touches,
+                           // is not a thumb. Any other finger that moves is also a sign: the list comes with it
 const KEY_PCT = 60;        // a key has no pressure
+const KEY_TURN = 250;      // degrees in a second, while the key is down
+const HOLD_MS = 300;       // standing still for this long, as the car asks before it takes a gear (kStandStillMs)
+const RETURN_MS = 500;     // of the wheel, to the centre
+const TAP_PX = 8, TAP_MS = 400;  // on a paddle: a finger that goes further, or stays longer, is turning the wheel
+const PHOTOS = ["wheel", "brake", "accelerator", "lever"];
+const TILT = { P: 1.02, R: 1, N: 0.98, D: 0.96 };  // how tall the lever is seen: in D it leans towards the driver
 const MIN_WIDTH = 640, MIN_HEIGHT = 300;  // of the stage: in less than this it is scaled
 const LINKS = { connected: "Connected", watching: "Watching", offline: "Offline" };
+// The middle of the metal edge of the brake, as cut_pieces.py measured it in its photo.
+const BRAKE = "360 133 346 195 339 222 334 232 321 245 310 249 296 251 71 250 52 245 45 239 37 229 32 218 26 196 8 113 7 90 8 44 13 28 "
+  + "22 17 37 9 54 7 319 7 334 9 346 17 354 24 361 38 363 52 363 114";
 let drawn = 0;
 
 const drawing = (n) => `
 <div class="rc-stage"><div class="rc-screen" data-mode="" data-link="offline">
  <section class="rc-left" aria-label="Steering wheel"><div class="rc-wheel">
-  <button type="button" class="rc-paddle rc-minus" aria-label="Decrease speed limit">−</button>
-  <button type="button" class="rc-paddle rc-plus" aria-label="Increase speed limit">+</button>
   <div class="rc-rotor" role="slider" aria-label="Steering" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+   <button type="button" class="rc-paddle rc-minus" aria-label="Decrease speed limit">−</button>
+   <button type="button" class="rc-paddle rc-plus" aria-label="Increase speed limit">+</button>
    <svg viewBox="0 0 220 220" aria-hidden="true"><defs>
      <linearGradient id="rc${n}-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3A3A44"/><stop offset="45%" stop-color="#1E1E24"/><stop offset="100%" stop-color="#101014"/></linearGradient>
      <linearGradient id="rc${n}-satin" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#9A9AA6"/><stop offset="50%" stop-color="#52525C"/><stop offset="100%" stop-color="#27272E"/></linearGradient>
@@ -61,15 +91,16 @@ const drawing = (n) => `
     <path d="M185 68 A88 88 0 0 0 164 42" fill="none" stroke="#454552" stroke-width="4" stroke-linecap="round"/>
     <circle cx="110" cy="112" r="36" fill="url(#rc${n}-hub)" stroke="#383842" stroke-width="2"/>
     <circle cx="110" cy="112" r="29" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/></svg>
+   <span class="rc-level">1</span>
   </div>
-  <div class="rc-ring"></div><div class="rc-hub"><span class="rc-level">1</span></div>
+  <div class="rc-ring"></div>
  </div></section>
 
  <header class="rc-top"><div class="rc-title" role="status"></div><div class="rc-cause" role="status"></div>
   <button type="button" class="rc-pill" aria-label="Show gear lever"><span class="rc-dot"></span><span class="rc-letter"></span></button></header>
  <div class="rc-link"><span class="rc-link-dot"></span><span class="rc-link-text"></span></div>
 
- <section class="rc-centre" aria-label="Gear selector"><div class="rc-shifter">
+ <section class="rc-centre" aria-label="Gear selector"><div class="rc-shifter"><div class="rc-lever">
   <svg viewBox="0 0 90 164" aria-hidden="true"><defs>
     <radialGradient id="rc${n}-boot" cx="50%" cy="45%" r="55%"><stop offset="0%" stop-color="#292932"/><stop offset="65%" stop-color="#141418"/><stop offset="100%" stop-color="#0A0A0D"/></radialGradient>
     <linearGradient id="rc${n}-chrome" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#B8B8C6"/><stop offset="35%" stop-color="#585866"/><stop offset="70%" stop-color="#2A2A32"/><stop offset="100%" stop-color="#8C8C9A"/></linearGradient>
@@ -88,6 +119,7 @@ const drawing = (n) => `
     <text x="45" y="45">R</text><text x="45" y="62">N</text><text x="45" y="79">D</text>
     <path d="M31 18 C37 14, 53 14, 59 18" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.2" stroke-linecap="round"/>
    </g></svg>
+   <div class="rc-foot"></div><div class="rc-stick"><span class="rc-head"></span></div></div>
   <div class="rc-slots">${[...GEARS].map((g) => `<button type="button" class="rc-gear" data-gear="${g}">${g}</button>`).join("")}</div>
  </div>
  <div class="rc-count" aria-hidden="true"><svg viewBox="0 0 100 100" width="112" height="112">
@@ -96,10 +128,12 @@ const drawing = (n) => `
   <span class="rc-secs"></span></div></section>
 
  <section class="rc-right" aria-label="Pedals"><div class="rc-pedals">
-  <div class="rc-brake-well"><div class="rc-brake" role="button" aria-label="Brake" aria-pressed="false"><span class="rc-rib"></span><span class="rc-rib"></span><span class="rc-rib"></span></div></div>
+  <div class="rc-brake-well"><div class="rc-brake" role="button" aria-label="Brake" aria-pressed="false"><span class="rc-rib"></span><span class="rc-rib"></span><span class="rc-rib"></span>
+   <svg class="rc-light" viewBox="0 0 372 259" aria-hidden="true"><path class="rc-shine" d="M${BRAKE}Z"/><path class="rc-edge" d="M${BRAKE}Z"/><path class="rc-lamp" d="M78 197H294"/></svg>
+  </div><div class="rc-hold" aria-hidden="true">HOLD</div><span class="rc-said" role="status"></span></div>
   <div class="rc-accel-well"><div class="rc-accel" role="slider" aria-label="Accelerator" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
    <div class="rc-accel-ribs"><span></span><span></span><span></span><span></span></div>
-   <div class="rc-glow"></div><div class="rc-fill"></div><span class="rc-pct">0%</span><div class="rc-lock">LOCKED</div></div></div>
+   <div class="rc-rubber"><div class="rc-glow"></div><div class="rc-fill"></div><span class="rc-pct">0%</span><div class="rc-lock">LOCKED</div></div></div></div>
  </div></section>
 
  <footer class="rc-bottom"><button type="button" class="rc-give is-off"></button></footer>
@@ -116,16 +150,20 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
   root.innerHTML = drawing(++drawn);
   const $ = (name) => root.querySelector(".rc-" + name);
   const el = {};
-  for (const name of ["stage", "screen", "minus", "plus", "rotor", "level", "title", "cause", "pill", "letter", "link-text", "shifter",
-    "knob", "arc", "secs", "brake-well", "brake", "accel-well", "accel", "fill", "glow", "pct", "give", "upright"]) el[name] = $(name);
+  for (const name of ["stage", "screen", "wheel", "minus", "plus", "rotor", "level", "title", "cause", "pill", "letter", "link-text", "shifter",
+    "lever", "knob", "foot", "stick", "head", "arc", "secs", "brake-well", "brake", "hold", "said", "rubber", "accel-well", "accel", "fill", "glow", "pct", "give", "upright"]) el[name] = $(name);
   const gears = [...root.querySelectorAll(".rc-gear")], letters = [...root.querySelectorAll(".rc-knob text")];
 
-  const hand = { throttle: 0, degrees: 0, brake: false, wheel: false, gas: false, level: 1 };  // what the person does right now
+  // What the person does right now. shut: that thumb was on the throttle in STOP, and moves nothing until it touches again.
+  let onBrake = false;  // a finger is on the brake, also while no car hears it. hand.brake is what is told
+  const hand = { throttle: 0, degrees: 0, brake: false, hold: false, wheel: false, gas: false, shut: false, other: 0, level: 1 };
   let v = {}, scale = 1;
-  let stoodAt = 0, moved = false;      // standing still since then; whether it has moved at all
-  let forced = false;                  // the pill brought the lever
+  let stoodAt = 0;                     // standing still since then
+  let engaged = false;                 // D was just chosen and the car has not moved yet
+  let staysUntil = 0;                  // the lever, until then
   let sliding = null, asked = null;    // a gear under the finger, and one the car has not answered yet
-  let hintUntil = 0;
+  let barred = false;                  // an obstacle stopped it, and the brake came after: then the car no longer says STOP
+  let hint = null, hintUntil = 0;      // why something was refused, until then
   const timers = {};
   const later = (name, ms, what) => { clearTimeout(timers[name]); timers[name] = setTimeout(what, ms); };
 
@@ -133,6 +171,9 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
   const locked = () => v.state === "STOP";
   const nobody = () => v.why === "nobody took over";
   const parked = () => v.gear === "P" || v.gear === "N";
+  const paddles = () => v.gear === "D";  // they are for the top speed, and R is always slow
+  const handed = () => v.state === "AUTO" || v.state === "TAKEOVER";  // the car is not of the person, or not yet
+  const stands = (ms) => stoodAt !== 0 && performance.now() - stoodAt >= ms;
 
   // ---- what is on the screen ----
   const was = new Map();
@@ -150,20 +191,36 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
   function cause() {
     if (v.link === "offline") return "Looking for the car";
     if (v.link === "watching") return "Another phone is driving";
-    if (hintUntil > performance.now()) return hand.brake ? "Stand still to move the lever" : "Hold the brake to move the lever";
+    if (v.giving) return hand.brake ? "Let go of the brake · the autopilot gets the car" : "In D · now the autopilot gets the car";
+    if (hint && hintUntil > performance.now()) return hint();
     if (v.state === "AUTO") return "Touch any control to take over";
     if (v.state === "TAKEOVER") return "Take the wheel" + (v.why ? " · " + v.why : "");
-    if (v.state === "STOP") return cap(v.why || "obstacle ahead");
+    if (v.state === "STOP") return cap(v.why || "obstacle ahead") + (v.gear === "D" ? " · brake, then R" : "");
+    if (barred) return "Stopped by an obstacle · shift to R";
     if (nobody()) return "Nobody took over · touch any control";
     const start = parked() && !v.moving, wrong = v.stillWrong || (v.why === "driver took over" ? "" : v.why);
-    if (wrong) return cap(wrong) + " · " + (start ? "hold brake and move to D" : "you can drive");
-    return start ? "Hold brake and move to D" : v.gear === "R" ? "Reverse manual control" : "Manual control";
+    if (wrong) return cap(wrong) + " · " + (start ? (holding() ? "choose a gear" : "hold brake and move to D") : "you can drive");
+    if (start ? !holding() : !mirror && stands(STANDS_MS) && !braking() && !pressed()) return "Tap the brake to hold the car";
+    return start ? "Choose a gear" : v.gear === "R" ? "Reverse manual control" : "Manual control";
   }
 
   function lever() {
     if (v.link === "offline") return true;
+    if (v.giving) return true;
     if (v.state === "AUTO" || v.state === "TAKEOVER") return false;
-    return forced || (stoodAt !== 0 && performance.now() - stoodAt >= STANDS_MS);
+    if (v.gear !== "D" || locked() || sliding || asked) return true;  // nobody reverses for long, and the gear comes next
+    if (v.moving || pressed() > 5) return false;
+    return performance.now() < staysUntil || (stands(STANDS_MS) && (!engaged || braked()));
+  }
+  const pressed = () => (mirror ? v.hands?.throttle ?? 0 : hand.throttle);
+  const braked = () => Boolean(mirror ? v.hands?.brake && !v.hands.hold : hand.brake);  // by a finger
+  const holding = () => Boolean(mirror ? v.hands?.hold : hand.hold);
+  const braking = () => braked() || holding();
+  // A finger on a control other than the brake: the car is not given with it, and the button says which one.
+  const busy = () => hand.gas ? "Release the throttle first" : hand.wheel ? "Let go of the wheel first" : hand.other ? "Let go of the lever first" : "";
+  function stay(ms) {
+    staysUntil = Math.max(staysUntil, performance.now() + ms);
+    later("stays", staysUntil - performance.now() + 10, draw);
   }
 
   function draw() {
@@ -180,29 +237,34 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
 
     const wants = sliding || asked || v.gear;
     flag(el.shifter, "is-hidden", !shown);
+    flag(el.shifter, "is-fading", !shown && online && !v.moving && pressed() <= 5 && mode !== "AUTO" && mode !== "TAKEOVER");
     flag(el.pill, "is-visible", online && !shown && mode !== "TAKEOVER");
     text(el.letter, v.gear);
+    for (const node of [el.minus, el.plus]) { flag(node, "is-off", !paddles()); attr(node, "aria-disabled", !paddles()); }
     move(el.knob, `translateY(${KNOB_Y[wants]}px)`);
+    move(el.stick, `scaleY(${TILT[wants]})`);
+    text(el.head, online ? v.gear : "");
     [...GEARS].forEach((g, i) => {
-      const at = online && g === v.gear, suggested = mode === "STOP" && g === "R" && v.gear === "D";
-      for (const node of [gears[i], letters[i]]) { flag(node, "is-active", at); flag(node, "is-suggested", suggested); }
+      const at = online && g === v.gear, suggested = barred && g === "R";
+      for (const node of [gears[i], letters[i]]) { flag(node, "is-active", at); flag(node, "is-suggested", suggested); flag(node, "is-behind", at && barred); }
       flag(gears[i], "is-asked", g === (sliding || asked) && !at);
       attr(gears[i], "aria-pressed", at);
     });
     text(el.secs, v.secondsLeft + "s");
     attr(el.arc, "stroke-dashoffset", CIRCLE * (1 - clamp(v.secondsLeft, 0, WARNING_S) / WARNING_S));
 
-    const can = v.givesBack && drives(), auto = mode === "AUTO";
-    text(el.give, auto ? "Autopilot active" : "Give to autopilot");
+    const gives = v.giving || (v.givesBack && (braking() || (mirror && !v.hands)) && !busy()), can = gives && drives(), auto = mode === "AUTO";
+    text(el.give, auto ? "Autopilot active" : v.giving ? "Giving to autopilot…" : "Give to autopilot");
     flag(el.give, "is-auto", auto);
-    flag(el.give, "is-off", !auto && !(can || (mirror && v.givesBack)));
+    flag(el.give, "is-giving", v.giving);
+    flag(el.give, "is-off", !auto && !(can || (mirror && gives)));
     attr(el.give, "aria-disabled", !(can || auto));
-    flag(el["brake-well"], "is-prompt", drives() && !hand.brake && (mode === "STOP" || (shown && (parked() || sliding))));
+    flag(el["brake-well"], "is-prompt", drives() && !v.giving && !hand.brake && !hand.hold && (mode === "STOP" || (shown && (parked() || sliding))));
     drawHands();
   }
 
   function drawHands() {
-    const h = mirror ? { throttle: 0, steering: 0, brake: false, level: 1, ...v.hands } : hand;
+    const h = mirror ? { throttle: 0, steering: 0, brake: false, level: 1, ...v.hands } : { ...hand, brake: hand.brake || hand.hold };
     const degrees = mirror ? h.steering * FULL_LOCK / 100 : h.degrees;
     // The pedal fills where the throttle does something. What is sent is always what the thumb does.
     const off = locked() || v.state === "AUTO" || v.link === "offline" || parked() || h.brake;
@@ -210,6 +272,7 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     move(el.rotor, `rotate(${degrees}deg)`);
     flag(el.rotor, "is-held", hand.wheel === "finger");
     attr(el.rotor, "aria-valuenow", Math.round(degrees / FULL_LOCK * 100));
+    move(el.level, `rotate(${-degrees}deg)`);  // the number turns with the hub, and it is always read upright
     text(el.level, String(h.level));
     move(el.fill, `scaleY(${pct / 100})`);
     move(el.glow, `translateY(${100 - pct}%)`);
@@ -219,53 +282,104 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     attr(el.accel, "aria-valuenow", pct);
     flag(el.brake, "is-pressed", h.brake);
     attr(el.brake, "aria-pressed", Boolean(h.brake));
+    flag(el.hold, "is-visible", h.hold);
+    if (!mirror) text(el.said, h.hold ? "Hold: the brake stays pressed" : "");
+  }
+
+  function shut() {
+    if (!hand.gas || hand.shut) return;
+    hand.shut = true;
+    hand.throttle = 0;
+    tell();
   }
 
   function show(state) {
+    const before = v.gear, gave = v.giving;
     v = { link: "connected", label: "", state: "DRIVER", why: "", stillWrong: "", secondsLeft: 0, raised: false, gear: "P", moving: false,
-      givesBack: false, upright: false, hands: null, ...state };
-    if (v.link === "offline") { stoodAt = 0; moved = false; }
-    else if (v.moving) { stoodAt = 0; moved = true; }
+      givesBack: false, giving: false, near: false, upright: false, hands: null, ...state };
+    if (v.link === "offline" || v.moving) { stoodAt = staysUntil = 0; engaged = false; }
     else if (!stoodAt) {
-      stoodAt = moved ? performance.now() : -STANDS_MS;  // a car that was already still shows the lever at once
+      stoodAt = performance.now();
       later("stands", STANDS_MS + 10, draw);
+      later("holds", HOLD_MS + 10, tell);
     }
+    if (v.gear !== before) { engaged = v.gear === "D"; stay(STAYS_MS); }
+    if (v.gear !== before && v.gear === "P" && asked !== "P") hand.hold = false;  // nobody asked: the car lost this phone for a moment
     if (asked === v.gear) asked = null;
-    if (!drives()) letGo();
-    if (v.state === "AUTO" || v.state === "TAKEOVER" || !drives()) forced = false;
-    if (locked()) ends.gas();  // after an obstacle the throttle has to be touched again: a thumb that stayed there moves nothing
+    if (!paddles()) hand.level = 1;
+    if (!drives()) letGo(); else if (onBrake) hand.brake = true;
+    if (handed()) { staysUntil = 0; if (!hand.wheel) centre(); }
+    barred = v.gear === "D" && !v.moving && !handed() && v.link !== "offline" && (locked() || v.near || (barred && !v.givesBack && braking()));
+    if (locked() || (gave && !v.giving)) shut();  // after an obstacle the throttle has to be touched again: a thumb that stayed there moves nothing
+    rest();
+    if (!mirror) tell();       // HOLD depends on the state too
     draw();
-    if (mirror) attr(root, "aria-label", `The control of the car: ${el.title.textContent}. ${el.cause.textContent}`);
+    if (mirror) attr(root, "aria-label", `The control of the car: ${el.title.textContent}. ${el.cause.textContent}${holding() ? ". Hold" : ""}`);
   }
 
   // ---- what the person does ----
   const hands = () => ({
-    throttle: Math.round(hand.throttle), steering: Math.round(hand.degrees / FULL_LOCK * 100), brake: hand.brake,
-    touched: Boolean(hand.wheel || hand.brake || hand.gas), level: hand.level,
+    throttle: Math.round(hand.throttle), steering: Math.round(hand.degrees / FULL_LOCK * 100), brake: hand.brake || hand.hold, hold: hand.hold,
+    touched: Boolean(hand.wheel || hand.brake || hand.gas || hand.other), foot: Boolean(hand.brake && !busy()), level: hand.level,
   });
-  let told = "";
+  let told = JSON.stringify(hands()), wasBraked = "";
   function tell() {
-    drawHands();
+    hand.hold = holds();
+    const said = `${hand.brake} ${hand.hold} ${hand.throttle > 0} ${busy()}`;  // what the words and the button above depend on
+    if (wasBraked !== said) { wasBraked = said; draw(); } else drawHands();
     const now = JSON.stringify(hands());
     if (now !== told) { told = now; onHands(hands()); }
   }
 
-  // Each control follows the finger that touched it first, and only that one.
-  function follow(node, down, moveTo, up) {
-    let finger = null, place = null;
+  // The brake that finds the car standing still, or that stopped it and is still there, stays. A shorter one was only to slow down.
+  function holds() {
+    if (!drives() || handed()) return false;
+    if (hand.brake) return hand.hold || stands(HOLD_MS);
+    return hand.hold && !(hands().throttle > 0 && !parked() && !locked());
+  }
+  // The wheel, when it turns without a finger: what it shows on the way is also what is sent.
+  let turning = null;
+  function glide(to, ms) {
+    const from = hand.degrees, start = performance.now(), mine = turning = {};
+    const step = () => {
+      if (turning !== mine) return;
+      const t = ms > 0 ? clamp((performance.now() - start) / ms, 0, 1) : 1;
+      hand.degrees = from + (to - from) * t * (to ? 1 : 2 - t);
+      if (t === 1) { hand.degrees = to; turning = null; } else requestAnimationFrame(step);
+      tell();
+    };
+    requestAnimationFrame(step);
+  }
+  function rest() { if (v.moving && !hand.wheel && !turning && hand.degrees) glide(0, RETURN_MS); }
+  function centre() { turning = null; hand.degrees = 0; }
+
+  // Each control follows the finger that touched it first, and only that one. A finger can leave with no event, so it counts
+  // only while the browser still has it, and while the list of touches that comes with any other one has it too.
+  const followed = new Set();
+  function follow(node, down, moveTo, up, rests = Infinity, hears = drives) {
+    let finger = null, byTouch = false, place = null, sign = 0, looking = 0;
     const end = (e) => {
       if (finger === null || (e && e.pointerId !== finger)) return;
       finger = null;
+      clearInterval(looking);
       up(e, place);
     };
-    node.addEventListener("pointerdown", (e) => {
-      if (finger !== null || e.button > 0 || !drives()) return;
-      place = node.getBoundingClientRect();  // once: nothing here moves while a finger is on it
-      if (down(e, place) === false) return;
-      finger = e.pointerId;
-      try { node.setPointerCapture(finger); } catch { /* a finger that left already */ }
+    const look = () => { if (!node.hasPointerCapture(finger) || performance.now() - sign > rests) end(); };
+    followed.add((touches) => {
+      if (finger === null || !byTouch) return;
+      if (touches.some((t) => node.contains(t.target))) sign = performance.now(); else end();
     });
-    node.addEventListener("pointermove", (e) => { if (e.pointerId === finger) moveTo(e, place); });
+    node.addEventListener("pointerdown", (e) => {
+      if (finger !== null || e.button > 0 || !hears()) return;
+      place = node.getBoundingClientRect();  // once: nothing here moves while a finger is on it
+      try { node.setPointerCapture(e.pointerId); } catch { return; }  // it left already
+      down(e, place);
+      finger = e.pointerId;
+      byTouch = e.pointerType === "touch";
+      sign = performance.now();
+      looking = setInterval(look, LOOK_MS);
+    });
+    node.addEventListener("pointermove", (e) => { if (e.pointerId === finger) { sign = performance.now(); moveTo(e, place); } });
     for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) node.addEventListener(name, end);
     return () => end();
   }
@@ -273,9 +387,9 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
   let grip = null;
   const gas = (e) => {
     const b = el.accel.getBoundingClientRect();
-    hand.throttle = clamp((b.bottom - e.clientY) / b.height, 0, 1) * 100;
-    if (hand.throttle > 5 && forced) { forced = false; draw(); }
+    hand.throttle = hand.shut ? 0 : clamp((b.bottom - e.clientY) / b.height, 0, 1) * 100;
     tell();
+    if (hand.throttle > 5 && staysUntil) { staysUntil = 0; draw(); }
   };
   const letter = (e, b) => {
     const first = gears[0].getBoundingClientRect(), last = gears[3].getBoundingClientRect();
@@ -285,10 +399,11 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     if (wanted !== sliding) { sliding = wanted; draw(); }
   };
   const ends = {
-    wheel: () => {}, gas: () => {}, brake: () => {}, lever: () => {},
+    wheel: () => {}, gas: () => {}, lever: () => {},
   };
+  let offBrake = () => {};
   function ask(gear) {
-    if (!drives() || gear === v.gear || v.state === "AUTO" || v.state === "TAKEOVER") return;
+    if (!drives() || gear === v.gear || handed()) return;
     asked = gear;
     later("answer", ANSWER_MS, () => {
       const no = asked !== null;
@@ -299,57 +414,116 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     onGear(gear);
     draw();
   }
-  function refuse() {
+  function say(why) {
+    hint = why;
     hintUntil = performance.now() + HINT_MS;
     later("hint", HINT_MS + 10, draw);
+  }
+  function refuse() {
+    say(() => !(hand.brake || hand.hold) ? "Hold the brake to move the lever" : hand.throttle ? "Release the throttle to move the lever" : "Stand still to move the lever");
     el.shifter.classList.add("is-refused");
     later("refused", 400, () => el.shifter.classList.remove("is-refused"));
     if (navigator.vibrate) navigator.vibrate(60);
   }
   function paddle(by) {
-    if (!drives()) return;
+    if (!drives() || !paddles()) return;
     hand.level = clamp(hand.level + by, 1, LEVELS);
     tell();
   }
   function showLever() {
     if (!drives() || v.state === "AUTO") return;
-    forced = true;
     ends.gas();
+    stay(CALLED_MS);
     draw();
   }
   // The button of the car. Where that one would do nothing good, this one is off.
   function button() {
-    if (drives() && (v.givesBack || v.state === "AUTO" || v.state === "TAKEOVER" || nobody())) onButton();
+    if (!drives()) return;
+    if (!(v.giving || handed() || nobody())) {
+      const no = v.near ? "Something is in the way" : v.givesBack && !braking() ? "Brake first" : v.givesBack ? busy() : "";
+      if (no) { say(() => no); draw(); }
+      if (no || !v.givesBack) return;
+    }
+    // HOLD stays until the state is AUTO (holds): the autopilot only gets a car that is braked.
+    if (!hand.wheel) centre();
+    tell();
+    onButton();
   }
   const release = {
-    wheel() { hand.wheel = false; hand.degrees = 0; tell(); },
-    gas() { hand.gas = false; hand.throttle = 0; tell(); },
-    brake() { hand.brake = false; tell(); draw(); },
+    wheel() { hand.wheel = false; turning = null; rest(); tell(); },
+    gas() { hand.gas = hand.shut = false; hand.throttle = 0; tell(); },
+    brake() { hand.brake = onBrake && drives(); tell(); if (stoodAt) stay(STAYS_MS); draw(); },
   };
   const held = new Map();  // keys that are down, and what each one releases
   function keysUp() { for (const up of new Set(held.values())) up(); held.clear(); }
-  function letGo() { for (const end of Object.values(ends)) end(); keysUp(); }
+  function letGo() {
+    for (const end of Object.values(ends)) end();
+    keysUp();
+    hand.brake = onBrake && drives();
+    hand.hold = false;
+    centre();
+    tell();
+  }
 
   const off = new AbortController(), on = (node, name, what, more) => node.addEventListener(name, what, { signal: off.signal, ...more });
   if (!mirror) {
-    let from = 0;
-    const turn = (e) => { hand.degrees = clamp((e.clientX - from) / scale * DEGREES_PER_PX, -FULL_LOCK, FULL_LOCK); tell(); };
-    const wheel = follow(el.rotor, (e) => { hand.wheel = "finger"; from = e.clientX; tell(); }, turn, release.wheel);
-    const pedal = follow(el["accel-well"], (e) => { if (locked()) return false; hand.gas = true; gas(e); }, gas, release.gas);
-    const brake = follow(el.brake, () => { hand.brake = true; tell(); draw(); }, () => {}, release.brake);
+    const touch = (n) => { hand.other += n; tell(); };  // the lever and the paddles
+    for (const name of ["touchstart", "touchmove", "touchend", "touchcancel"])
+      on(window, name, (e) => { if (e.touches) for (const still of followed) still([...e.touches]); }, { capture: true, passive: true });
+    // The wheel turns around its center from wherever it is grabbed, as a real one: what counts is the way along the rim.
+    let at = null;
+    const turn = (e) => {
+      const x = at.x - at.cx, y = at.y - at.cy, dx = e.clientX - at.x, dy = e.clientY - at.y;
+      const arm = Math.max(x * x + y * y, (HUB * at.r) ** 2);
+      const radians = at.hub ? dx / (0.7 * at.r) : (x * dy - y * dx) / arm;
+      at.x = e.clientX, at.y = e.clientY;
+      hand.degrees = clamp(hand.degrees + radians * 180 / Math.PI * WHEEL_GAIN, -FULL_LOCK, FULL_LOCK);
+      tell();
+    };
+    const grab = (e) => {
+      const b = el.wheel.getBoundingClientRect(), r = b.width / 2, cx = b.left + r, cy = b.top + r;  // of what does not turn
+      at = { x: e.clientX, y: e.clientY, cx, cy, r, hub: Math.hypot(e.clientX - cx, e.clientY - cy) < HUB * r };
+      hand.wheel = "finger";
+      turning = null;
+      tell();
+    };
+    const wheel = follow(el.rotor, grab, turn, release.wheel);
+    // The paddles turn with the wheel, so what is hit is what is seen. They are as big as the space between the hub and the rim,
+    // because a finger there is also on the wheel: a tap is the paddle, and a finger that goes on turns the wheel.
+    const shift = [[el.minus, -1], [el.plus, 1]].map(([node, by]) => {
+      let tap = null;
+      return follow(node, (e) => {
+        e.stopPropagation();
+        tap = { x: e.clientX, y: e.clientY, time: e.timeStamp, counts: !handed() && paddles(), steers: !hand.wheel };
+        if (paddles()) node.classList.add("is-hit");
+        if (tap.steers) grab(e);
+      }, (e) => {
+        if (tap.counts && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= TAP_PX) return;
+        tap.counts = false;
+        node.classList.remove("is-hit");
+        if (tap.steers) turn(e);
+      }, (e) => {
+        node.classList.remove("is-hit");
+        if (tap.counts && e && e.type === "pointerup" && e.timeStamp - tap.time < TAP_MS) paddle(by);
+        if (tap.steers) release.wheel();
+      });
+    });
+    const pedal = follow(el["accel-well"], (e) => { hand.gas = true; hand.shut = locked() || v.giving; gas(e); }, gas, release.gas, RESTS_MS);
+    offBrake = follow(el.brake, () => { onBrake = true; hand.brake = drives(); tell(); draw(); }, () => {}, () => { onBrake = false; release.brake(); },
+      Infinity, () => true);
     const stick = follow(el.shifter, (e, b) => {
       grip = { column: Boolean(e.target.closest(".rc-slots")), y: e.clientY, from: GEARS.indexOf(v.gear) };
+      touch(1);
       letter(e, b);
     }, letter, (e) => {
       const wanted = sliding;
       sliding = null;
+      touch(-1);
       if (e && e.type === "pointerup") ask(wanted);  // the car is asked when the finger leaves
       draw();
     });
-    Object.assign(ends, { wheel, gas: () => { pedal(); if (held.has("ArrowUp")) { held.delete("ArrowUp"); release.gas(); } }, brake, lever: stick });
+    Object.assign(ends, { wheel, minus: shift[0], plus: shift[1], gas: () => { pedal(); if (held.has("ArrowUp")) { held.delete("ArrowUp"); release.gas(); } }, lever: stick });
 
-    for (const [node, act] of [[el.minus, () => paddle(-1)], [el.plus, () => paddle(1)]])
-      follow(node, () => { node.classList.add("is-hit"); act(); }, () => {}, () => node.classList.remove("is-hit"));
     follow(el.pill, showLever, () => {}, () => {});
     follow(el.give, () => { el.give.classList.add("is-hit"); }, () => {}, (e, b) => {
       el.give.classList.remove("is-hit");
@@ -361,14 +535,15 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
 
     const press = (e) => {
       const far = e.shiftKey ? 100 : KEY_PCT, key = e.key;
-      if (key === "ArrowUp") { if (!locked()) { hand.gas = true; hand.throttle = far; held.set(key, release.gas); forced = false; } }
+      if (key === "ArrowUp") { hand.gas = true; hand.shut = locked() || v.giving; hand.throttle = hand.shut ? 0 : far; held.set(key, release.gas); staysUntil = 0; }
       else if (key === "ArrowDown" || key === " ") { hand.brake = true; held.set(key, release.brake); }
       else if (key === "ArrowLeft" || key === "ArrowRight") {
+        const to = (key === "ArrowLeft" ? -far : far) / 100 * FULL_LOCK;
         hand.wheel = "key";
-        hand.degrees = (key === "ArrowLeft" ? -far : far) / 100 * FULL_LOCK;
+        glide(to, Math.abs(to - hand.degrees) / KEY_TURN * 1000);
         held.set(key, release.wheel);
       } else if (key === "-" || key === "+" || key === "=") return paddle(key === "-" ? -1 : 1), true;
-      else if (key >= "1" && key <= String(LEVELS)) hand.level = Number(key);
+      else if (key >= "1" && key <= String(LEVELS)) { if (paddles()) hand.level = Number(key); }
       else if (key.length === 1 && GEARS.includes(key.toUpperCase())) return ask(key.toUpperCase()), true;
       else return false;
       tell();
@@ -380,7 +555,8 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     on(listens, "keydown", (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || !drives()) return;
       const ours = e.key.startsWith("Arrow") || e.key === " ";  // space is the brake, also with the focus on a button
-      if (e.repeat ? ours : press(e)) e.preventDefault();
+      const again = (e.key === " " || e.key === "ArrowDown") && !held.has(e.key);  // the brake was let go, and the key is still down
+      if (e.repeat && !again ? ours : press(e)) e.preventDefault();
     });
     on(listens, "keyup", (e) => {
       const up = held.get(e.key);
@@ -399,6 +575,21 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
     el.stage.inert = true;
   }
 
+  // ---- the photos of the pieces ----
+  // One after another, because the car has few sockets. Until one arrives, or if it never does, its drawing is there.
+  async function dress() {
+    const into = { wheel: [el.rotor], brake: [el.brake], accelerator: [el.accel], lever: [el.foot, el.stick] };
+    for (const piece of PHOTOS) {
+      const photo = new Image();
+      photo.className = "rc-photo";
+      photo.alt = "";
+      photo.src = new URL(`../assets/remote/${piece}.webp`, import.meta.url).href;
+      try { await photo.decode(); } catch { continue; }
+      for (const node of into[piece]) node.prepend(node === into[piece][0] ? photo : photo.cloneNode());
+      root.classList.add("has-" + piece);
+    }
+  }
+
   // ---- the place it gets ----
   function fit() {
     const w = root.clientWidth, h = root.clientHeight;
@@ -412,12 +603,14 @@ export function createRemote(box, { mirror = false, keys = null, onHands = () =>
   fit();
   sizes.observe(root);
   show({ link: "offline" });
+  dress();
 
   return {
     show,
     letGo,
     get hands() { return hands(); },
     destroy() {
+      offBrake();
       letGo();
       off.abort();
       sizes.disconnect();

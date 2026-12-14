@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 
@@ -27,7 +28,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 FIRMWARE = os.path.join(ROOT, "firmware")
 HOST = os.path.join(FIRMWARE, "host")
 sys.path.insert(0, FIRMWARE)
-from join_remote_page import join, pack  # noqa: E402  the same page that the firmware carries
+from join_remote_page import PHOTOS, join, pack, photo  # noqa: E402  the same page and photos that the firmware carries
 
 CAN, PHONES = (7331, 7332), (7333, 7334)  # the car, and this script
 FRAME = "<I??B8sx"  # chaka::CanFrame on this computer
@@ -64,6 +65,8 @@ class Car:
         for line in self.p.stdout:
             self.lines.append(line.decode("ascii", "replace").strip())
 
+    heard = 0  # the counter of the last frame of the car: each answer repeats it
+
     def say(self, decision, reason, still=0):
         self.qnx, self.reason, self.still, self.since = decision, reason, still, time.monotonic()
 
@@ -89,7 +92,7 @@ class Car:
                 continue
             if f[0] != 0x120:
                 continue
-            asks = f[4][5]
+            asks, self.heard = f[4][5], f[4][6]
             if asks == TAKE and (self.qnx != DRIVER or self.reason == NOBODY):
                 self.say(DRIVER, TOOK)
             elif asks == GIVE_BACK and not spent:
@@ -106,11 +109,8 @@ class Car:
             gone = time.monotonic() - self.since
             if self.qnx == TAKEOVER and gone >= 10:
                 self.say(DRIVER, NOBODY, MISSING)
-            data = [self.qnx, self.reason, counter]
-            if self.qnx == TAKEOVER:
-                data.append(max(1, min(10, 10 - int(gone))) | (0x80 if gone >= 4 else 0))
-            elif self.still:
-                data.append(self.still)
+            left = max(1, min(10, 10 - int(gone))) | (0x80 if gone >= 4 else 0)
+            data = [self.qnx, self.reason, counter, left if self.qnx == TAKEOVER else self.still, self.heard]
             counter = (counter + 1) % 256
             if self.talks:
                 try:
@@ -142,6 +142,8 @@ class Car:
 
 class Page(BaseHTTPRequestHandler):
     protocol_version, car, count = "HTTP/1.1", None, 0
+    photos = {f"/assets/remote/{piece}.webp": photo(FIRMWARE, piece) for piece in PHOTOS}
+    sent = []  # for the tests: each photo that travelled, and each time the phone heard that it already has it
 
     def log_message(self, *_):
         pass
@@ -152,6 +154,10 @@ class Page(BaseHTTPRequestHandler):
         kind, out = "text/plain", b""
         if self.path == "/":
             kind, out = "text/html; charset=utf-8", pack(join(FIRMWARE))
+        elif self.photos.get(self.path):
+            return self.picture(self.photos[self.path])
+        elif self.path == "/sent":
+            out = json.dumps(self.sent).encode()
         elif self.path.startswith("/do?"):
             self.car.do(unquote(self.path[4:]))
         elif self.path.startswith("/said?"):  # for the tests: what the car wrote on its serial port from line N on
@@ -165,6 +171,21 @@ class Page(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)
+
+    def picture(self, data):
+        """As on_photo() of remote.cpp."""
+        tag = f'"{zlib.crc32(data):08x}"'
+        same = tag in self.headers.get("If-None-Match", "")
+        self.sent.append([self.path, 0 if same else len(data)])
+        self.send_response(304 if same else 200)
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("ETag", tag)
+        if not same:
+            self.send_header("Content-Type", "image/webp")
+            self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if not same:
+            self.wfile.write(data)
 
     def talk(self):
         key = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"

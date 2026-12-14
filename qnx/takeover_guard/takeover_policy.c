@@ -147,6 +147,7 @@ bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now
     if (takes) {
         const bool warned = t->warning || t->ended != REASON_NONE;
         const bool answered = !car->asks_by_itself || t->ended == REASON_DRIVER_TOOK;
+        if (answered && t->ended == REASON_NOBODY_TOOK) t->answered_ms = now_ms;
         driver_takes(t, !warned ? REASON_NONE : answered ? REASON_DRIVER_TOOK : REASON_NOBODY_TOOK);
         // A STOP becomes DRIVER at once. A fault stays the reason until the button works again: the car relies on that.
         if (t->refused.decision != TAKEOVER_DRIVER) t->refused = answer(TAKEOVER_DRIVER, REASON_DRIVER_TOOK);

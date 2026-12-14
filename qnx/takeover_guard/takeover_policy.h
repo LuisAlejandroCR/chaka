@@ -90,7 +90,8 @@ void takeover_init(takeover_policy_t *t);
 // Each frame is judged as it arrives: a fault counts even if the next frame, in the same read, is fine again.
 // A GIVE_BACK counts once, and only while the answer is DRIVER with nothing wrong: with a fault still there, or just gone,
 // it gives nothing back, now or later. During a warning any press takes the car. After a warning that nobody answered, the
-// first press only says that somebody is there: whoever presses to end the noise never sets the car off.
+// first press only says that somebody is there, and it does not matter if the car said TAKE for it because it still rolled:
+// whoever presses to end the noise never sets the car off.
 bool takeover_on_car(takeover_policy_t *t, const car_status_t *car, uint64_t now_ms);
 bool takeover_on_pilot(takeover_policy_t *t, const pilot_status_t *pilot, uint64_t now_ms);
 
