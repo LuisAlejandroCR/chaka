@@ -169,12 +169,11 @@ main { container: main / inline-size; margin-right: var(--side); }
 .onair.fresh b { color: var(--ink); }
 .wheels { color: var(--ink); font-size: 1.0625rem; }
 
-/* ---- somebody drives: the control in the place of the steps. Its look is remote.css; here only its room ---- */
-.transport #drive { font-weight: 700; border-color: var(--driver); white-space: nowrap; }
+.transport #drive { white-space: nowrap; }  /* back to the game, which the Demo opens with */
 .transport #drive:hover { background: var(--wash); }
-.transport #drive svg { stroke-width: 1.75; }
+
+/* ---- somebody drives: game.css has the whole screen ---- */
 .driving :is(.segments, .transport, #cases, .press, .hint) { display: none; }
-.wheel { position: relative; overflow: hidden; }
 /* The keys, for a few seconds each time that the controls open, and only where there is a keyboard. */
 .keys { display: none; }
 @media (hover: hover) and (pointer: fine) {
@@ -183,20 +182,6 @@ main { container: main / inline-size; margin-right: var(--side); }
   .keys kbd { display: inline-block; min-width: 26px; margin-right: 4px; padding: 3px 7px; border: 1px solid var(--mute); border-radius: 6px; font-family: inherit; font-weight: 700; font-size: .8125rem; line-height: 1.2; text-align: center; }
 }
 @keyframes keys { 0%, 92% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
-@container main (max-width: 659px) {
-  .driving { gap: 8px; }
-  .driving .scene { height: min(66vw, 30svh, 100svh - 475px); }
-  .driving .badge { position: absolute; z-index: 1; justify-self: end; margin: 8px -8px 0 0; padding: 3px 10px; font-size: .75rem; }
-  .driving .now { min-height: 0; text-align: center; }
-  .driving .what { font-size: 1rem; color: var(--ink); }
-  .wheel { order: 3; height: clamp(212px, 70svh - 252px, 330px); margin: 0 -16px; }
-  .breaks { order: 3; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-  .breaks button { flex-direction: column; justify-content: center; gap: 4px; min-height: 60px; padding: 4px 2px; text-align: center; font-size: .75rem; }
-}
-#leave { color: var(--light); border-color: var(--dim); font-weight: 700; }
-#leave svg { stroke: currentColor; }
-.breaks [aria-pressed="true"] { border-color: var(--unsure); }
-.breaks [aria-pressed="true"] svg { stroke: var(--unsure); }
 
 /* ---- the record: a sheet at the bottom of a phone, and a drawer at the right from 760 px ---- */
 .drawer { position: fixed; z-index: 3; inset: auto 0 0; display: flex; flex-direction: column; height: clamp(330px, 58svh, 520px); border-top: 1px solid var(--edge); border-radius: 18px 18px 0 0; background: var(--drawer); }
@@ -284,11 +269,6 @@ main { container: main / inline-size; margin-right: var(--side); }
   .transport #play { min-width: 138px; }
   .cases { grid-area: 3 / 2 / auto / 4; display: flex; flex-wrap: wrap; }
   .nojs { grid-area: 3 / 2 / auto / 4; }
-  .wheel { grid-area: 2 / 1 / auto / -1; width: min(100%, 1180px); height: clamp(240px, 34svh, 340px); margin: 0 auto; border-radius: 18px; }
-  .breaks { grid-area: 3 / 1 / auto / -1; justify-content: center; padding: 0 16px; }
-  .show.driving { grid-template-rows: minmax(240px, 1fr) auto auto; }
-  .driving .meters { margin-bottom: calc(.4 * var(--u)); }
-  .driving .now { display: none; }
 
   /* With the record beside it, the drawer has the readings: on the picture only the button stays, and only when it is wanted. */
   .recording .card { bottom: 34%; padding: 0; border: 0; background: none; }
@@ -308,28 +288,6 @@ main { container: main / inline-size; margin-right: var(--side); }
   body:not(.recording) .leader { display: none; }
   body:not(.recording) .chain { bottom: 10%; right: 38.5%; }
   body:not(.recording) .break { bottom: 3.5%; right: 38.5%; }
-}
-
-/* A phone on its side, or a low window: the control from thumb to thumb, and over it the car and the buttons. */
-@media (max-height: 680px) and (min-width: 660px) {
-  /* Of the bar only Record stays, over the corner of the picture: it is the way to the record of this drive. */
-  body:has(.driving) { --bar: 0px; }
-  body:has(.driving) .top { position: fixed; z-index: 2; top: 6px; left: calc(50% - var(--side) / 2 - 12px); height: auto; padding: 0; border: 0; background: none; transform: translateX(-100%); }
-  body:has(.driving) .top :is(.home, .modes) { display: none; }
-  body:has(.driving) .top .pill { background: color-mix(in srgb, var(--night) 70%, transparent); }
-  @media (max-width: 1019px) {  /* beside the drawer the control would not fit: there the record is a sheet over it */
-    .recording:has(.driving) { --side: 0px; }
-    body:has(.driving) .drawer { inset: auto 0 0; width: auto; height: clamp(330px, 58svh, 520px); border: 0; border-top: 1px solid var(--edge); border-radius: 18px 18px 0 0; }
-  }
-  .show.driving { grid-template: minmax(0, 37svh) minmax(0, 1fr) / 1fr 1fr; gap: 0 8px; min-height: 0; height: 100svh; padding: 0; }
-  .driving .hall { grid-area: 1 / 1; }
-  .driving .stage { width: 100%; height: 100%; aspect-ratio: auto; }
-  .driving .frame { left: -6%; right: auto; inset: auto auto 0 -6%; width: 150%; aspect-ratio: 16/9; transform: translateY(17%); }
-  .driving .badge { right: auto; left: 8px; top: 6px; padding: 2px 10px; font-size: .75rem; }
-  .driving :is(.card, .chain, .break) { display: none; }
-  .wheel { grid-area: 2 / 1 / auto / -1; width: 100%; height: 100%; }
-  .breaks { grid-area: 1 / 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; align-content: center; padding: 0 8px 0 0; }
-  .breaks button { flex-direction: column; justify-content: center; gap: 2px; min-height: 60px; padding: 2px; text-align: center; font-size: .75rem; }
 }
 
 /* ---- the Demo on a phone: this same page in a frame, always lying down. viewer.js (turn) sizes it and turns it while the phone

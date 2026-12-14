@@ -80,7 +80,7 @@ test("the strip of the landing puts under DRIVER only what QNX answers with DRIV
 
 test("the colours are in one place", () => {
   const base = read("base.css"), root = base.match(/:root \{[^}]*\}/)[0];
-  for (const css of [base.replace(root, ""), read("viewer.css"), read("landing.css")])
+  for (const css of [base.replace(root, ""), read("viewer.css"), read("game.css"), read("landing.css")])
     assert.doesNotMatch(css, /:[^;{}]*(#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|white|black)\b)/i);
   for (const js of ["scene", "screen", "film", "player", "state", "data", "viewer", "panel", "landing"])
     assert.doesNotMatch(read(`js/${js}.js`), /["'`](#(?!000["'`])[0-9a-f]{3,8}\b|rgba?\(|hsla?\()/i, js);

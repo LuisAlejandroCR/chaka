@@ -39,7 +39,8 @@
 // Keys: arrows for throttle and wheel (with Shift, to the end), down or space for the brake, 1 2 3 or - + for the speed and
 // P R N D for the lever. They work while it has the focus, or wherever { keys: document } says.
 // Only where drive.js asks, for the Demo: { wasd } W A S D do what the arrows do, also with Shift; { steps } Q and E move the lever
-// one place down or up the strip P R N D, in place of its letters, since D steers; { enter } Enter is the button.
+// one place down or up the strip P R N D, in place of its letters, since D steers; { enter } Enter is the button; { gearBrake: false }
+// is for a page that presses the brake for the lever itself: a lever that is refused then never asks for the brake.
 const GEARS = "PRND", LEVELS = 3, WASD = { w: "ArrowUp", a: "ArrowLeft", s: "ArrowDown", d: "ArrowRight" };
 const FULL_LOCK = 110;     // degrees of the wheel, as in the design
 const WHEEL_GAIN = 1.5;    // of the wheel over the thumb: 73 degrees of the rim, one comfortable sweep, reach full lock
@@ -146,7 +147,7 @@ const drawing = (n) => `
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function createRemote(box, { mirror = false, keys = null, wasd = false, steps = false, enter = false, onHands = () => {}, onGear = () => {}, onButton = () => {} } = {}) {
+export function createRemote(box, { mirror = false, keys = null, wasd = false, steps = false, enter = false, gearBrake = true, onHands = () => {}, onGear = () => {}, onButton = () => {} } = {}) {
   const root = document.createElement("div");
   root.className = mirror ? "rc is-mirror" : "rc";
   root.innerHTML = drawing(++drawn);
@@ -422,7 +423,7 @@ export function createRemote(box, { mirror = false, keys = null, wasd = false, s
     later("hint", HINT_MS + 10, draw);
   }
   function refuse() {
-    say(() => !(hand.brake || hand.hold) ? "Hold the brake to move the lever" : hand.throttle ? "Release the throttle to move the lever" : "Stand still to move the lever");
+    say(() => !(hand.brake || hand.hold) && gearBrake ? "Hold the brake to move the lever" : hand.throttle ? "Release the throttle to move the lever" : "Stand still to move the lever");
     el.shifter.classList.add("is-refused");
     later("refused", 400, () => el.shifter.classList.remove("is-refused"));
     if (navigator.vibrate) navigator.vibrate(60);

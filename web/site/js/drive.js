@@ -42,7 +42,15 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
       if (((giving && !car.view().phone.giving) || ["AUTO", "STOP", "TAKEOVER"].includes(decision)) && car.line().decision === "DRIVER" && hands.touched) press = "take";
       draw();
     },
-    onGear: (letter) => { car.hands(remote.hands); car.gear(letter); draw(); },
+    // A mouse cannot hold the brake and touch a letter at once: with the car standing still, the letter presses the brake for one
+    // message, as a thumb on the brake would. Moving, the gear is refused as on the car, and the brake is not why.
+    gearBrake: false,
+    onGear: (letter) => {
+      const hands = remote.hands;
+      car.hands(car.view().phone.moving ? hands : { ...hands, brake: true, touched: true });
+      car.gear(letter);
+      draw();
+    },
     onButton: () => {
       car.hands(remote.hands);  // first what the hands do now: it is given only with the brake on
       const pressed = pressOf(car.view().phone, car.line().decision);

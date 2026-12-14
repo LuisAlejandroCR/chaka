@@ -25,11 +25,12 @@ failed = []
 # What has to be empty while somebody drives: all that is needed is on one screen, nothing is covered, and everything can be touched.
 FITS = """() => {
   const bad = [], $ = (s) => document.querySelector(s), box = (e) => e.getBoundingClientRect(), shown = (e) => box(e).width * box(e).height > 0;
-  for (const s of ['.scene', '.badge', '.wheel', '.breaks']) { const b = box($(s)); if (!shown($(s)) || b.top < 0 || b.bottom > innerHeight + 1 || b.right > innerWidth + 1 || b.left < -1) bad.push(s + ' is not on the screen'); }
-  for (const b of document.querySelectorAll('.breaks button, .top a, .top button')) { if (shown(b) && box(b).height < 44) bad.push('small ' + b.textContent); if (b.scrollWidth > b.clientWidth + 1) bad.push('cut ' + b.textContent); }
-  if (box($('.wheel')).top < box($('.scene')).bottom - 1 || box($('.breaks')).bottom > box($('.wheel')).top + 1 && box($('.breaks')).top < box($('.wheel')).bottom - 1) bad.push('one over the other');
+  for (const s of ['.scene', '.badge', '.rc-wheel', '.rc-pedals', '.rc-slots', '.breaks', '#word']) { const b = box($(s)); if (!shown($(s)) || b.top < -1 || b.bottom > innerHeight + 1 || b.right > innerWidth + 1 || b.left < -1) bad.push(s + ' is not on the screen'); }
+  for (const b of document.querySelectorAll('.breaks button, .top a, .top button, .press')) { if (shown(b) && box(b).height < 44) bad.push('small ' + b.textContent); if (b.scrollWidth > b.clientWidth + 1) bad.push('cut ' + b.textContent); }
+  const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  if (over(box($('.breaks')), box($('.rc-wheel'))) || over(box($('.breaks')), box($('.rc-slots'))) || over(box($('.breaks')), box($('.rc-pedals')))) bad.push('the bar is over the controls');
   if (document.documentElement.scrollWidth > document.documentElement.clientWidth) bad.push('sideways scroll');
-  if (shown($('.transport')) || shown($('#cases')) || shown($('.press'))) bad.push('the replay is still there');
+  if (shown($('.transport')) || shown($('#cases'))) bad.push('the replay is still there');
   if (!/^Illustration . Simulated replay$/.test($('.badge').textContent)) bad.push('label');
   const w = box($('.rc-rotor')), a = box($('.rc-accel-well') ?? $('.rc-accel'));
   if (w.width < 60 || a.height < 60) bad.push('the control is too small');
@@ -143,6 +144,13 @@ def hold(page):
     page.wait_for_selector(".rc-hold.is-visible")
 
 
+def fault(page, case):
+    """A button of the bar, or of its list, which opens first."""
+    if not page.is_visible(f"[data-id={case}]"):
+        page.click("#more-faults")
+    page.click(f"[data-id={case}]")
+
+
 def to_auto(page, hand, name):
     hand.gear("d")
     hand.gas(True)
@@ -151,14 +159,14 @@ def to_auto(page, hand, name):
     hand.gas(False)
     until(page, f"{name}: the throttle up, and it stands still where it was", "(!s.plays || !s.has) && s.film === 'drive' && s.loop === 'driver'")
     for _ in range(20):  # until the car could be given back, which a slow browser reaches later: without the brake it never is
-        page.click(".rc-give", force=True)
+        page.click("#press", force=True)
         page.wait_for_timeout(100)
         if page.inner_text(".rc-cause") == "Brake first" or page.inner_text("#word") != "DRIVER":
             break
     check(page.inner_text(".rc-cause") == "Brake first" and page.inner_text("#word") == "DRIVER", f"{name}: without the brake it is not given: Brake first", page.inner_text(".rc-cause"))
     hold(page)
-    page.wait_for_selector(".rc-give:not(.is-off)")
-    page.click(".rc-give")
+    page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
+    page.click("#press")
     until(page, f"{name}: given to the autopilot, standing still: AUTO, in green", "s.word === 'AUTO' && s.loop === 'auto' && s.plays")
 
 
@@ -294,13 +302,13 @@ def nobody(browser, name):
           and ("DRIVER", "nobody took over", "", "", "sensor missing", "") in said and {r["source"] for r in rows} == {"Simulated, driven by you"}, f"{name}, nobody: and so does its file", said)
     page.click("[data-id=laser]")
     page.wait_for_timeout(900)
-    page.click(".rc-give", force=True)  # it looks off: that press gives nothing back
+    page.click("#press", force=True)  # it looks off: that press gives nothing back
     page.wait_for_timeout(1000)
     hold(page)
-    page.wait_for_selector(".rc-give:not(.is-off)")
+    page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
     check(page.inner_text("#word") == "DRIVER", f"{name}, nobody: the first press only answers")
     page.wait_for_timeout(1100)
-    page.click(".rc-give")
+    page.click("#press")
     until(page, f"{name}, nobody: and the second one gives it back", "s.word === 'AUTO' && s.plays")
     check(not errors, f"{name}, nobody: no errors", errors)
     page.context.close()
@@ -317,16 +325,16 @@ def breaks(browser):
         hand = Keys(page)
         hand.gear("d")
         hold(page)
-        page.wait_for_selector(".rc-give:not(.is-off)")
-        page.click(".rc-give")
+        page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
+        page.click("#press")
         page.wait_for_function("() => document.querySelector('#word').textContent === 'AUTO'")
-        page.click(f"[data-id={case}]")
+        fault(page, case)
         page.wait_for_timeout(2600)
         s = page.evaluate(NOW)
         tags = page.eval_on_selector_all(".chain .lost", "(all) => all.map((li) => li.dataset.node)")
         check((s["word"], s["cause"], tags) == (word, cause, lost) and s["control"] == word and page.get_attribute(f"[data-id={case}]", "aria-pressed") == "true", f"breaks: {case} says {word}: {cause}", (s, tags))
         check((s["film"] == "drive") == (word == "TAKE OVER"), f"breaks: {case}, the car {'goes on' if word == 'TAKE OVER' else 'stands still'}", s)
-        page.click(f"[data-id={case}]")
+        fault(page, case)
         page.wait_for_timeout(1500)
         back = page.inner_text("#word")
         check(back == {"obstacle": "AUTO", "nobody": "TAKE OVER", "sensors": "TAKE OVER"}.get(case, "DRIVER"), f"breaks: {case} mended, {'it goes on by itself' if case == 'obstacle' else 'and no AUTO without a person'}", back)
@@ -389,8 +397,8 @@ def fits(browser, name, shots):
         bad = page.evaluate(FITS)
         Keys(page).gear("d")
         hold(page)
-        page.wait_for_selector(".rc-give:not(.is-off)")
-        page.click(".rc-give")
+        page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
+        page.click("#press")
         page.wait_for_function("() => document.querySelector('#word').textContent === 'AUTO'")
         page.click("[data-id=laser]")
         page.wait_for_function("() => document.querySelector('#word').textContent === 'TAKE OVER'")
@@ -433,7 +441,7 @@ def mouse_then_enter(browser):
     page.wait_for_timeout(1500)
     page.keyboard.press(" ")
     page.wait_for_selector(".rc-hold.is-visible")
-    page.wait_for_selector(".rc-give:not(.is-off)")
+    page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
     page.keyboard.press("Enter")
     until(page, "mouse, then Enter: after the laser was mended with the mouse, Enter gives it back", "s.word === 'AUTO'", 3000)
     check(page.get_attribute("[data-id=laser]", "aria-pressed") == "false", "mouse, then Enter: and the laser stays mended")
@@ -473,14 +481,281 @@ def abandoned(browser):
     page.wait_for_timeout(600)
     page.keyboard.up("s")
     hold(page)
-    page.wait_for_selector(".rc-give:not(.is-off)")
-    page.click(".rc-give")
+    page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
+    page.click("#press")
     until(page, "abandoned: a give that goes on, with HOLD, gives it to the autopilot", "s.word === 'AUTO'", 3000)
     page.click("#record")
     rows = rows_of(page)
     check([(r["decision"], r["button"]) for r in rows if r["button"]] == [("AUTO", "give back")], "abandoned: and the record has that one press, on its AUTO",
           [(r["decision"], r["button"]) for r in rows])
     check(not errors, "abandoned: no errors", errors)
+    page.context.close()
+
+
+# The game screen (J1, J3, J4, J8): the scene on the whole screen under the bar of the page, the wheel in the bottom left corner, the
+# strip and the pedals in the bottom right one, the state at the top in the middle, the path at the top left, the bar of faults at the
+# bottom between the two corners, nothing over anything and nothing cut. In TAKE OVER the seconds stand on the pedals, and the wheel glows.
+LAYOUT = """(takeOver) => {
+  const bad = [], $ = (s) => document.querySelector(s), W = innerWidth, H = innerHeight;
+  const box = (e) => (typeof e === 'string' ? $(e) : e).getBoundingClientRect();
+  const text = (s) => { const r = document.createRange(); r.selectNodeContents($(s)); return r.getBoundingClientRect(); };
+  const top = box('.top'), under = getComputedStyle($('.top')).position === 'fixed' ? 0 : top.bottom, scene = box('.scene'), film = box('.frame');
+  if (scene.left > 0.5 || scene.right < W - 0.5 || scene.bottom < H - 0.5 || Math.abs(scene.top - under) > 0.5) bad.push('the scene does not cover the screen');
+  if (film.right < W - 0.5 || film.bottom < H - 0.5 || film.top > under + 0.5 || film.left > 0.2 * W) bad.push('the picture does not cover it');
+  // The pedals as they are drawn: the photo of the brake is wider than its place.
+  const union = (...all) => all.filter(Boolean).map(box).reduce((a, b) => { const u = { left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) }; return { ...u, width: u.right - u.left, height: u.bottom - u.top }; });
+  const h = H - under, wheel = box('.rc-wheel'), pedals = union($('.rc-pedals'), $('.rc-brake .rc-photo'), $('.rc-accel .rc-photo')), strip = box('.rc-slots'), bar = box('.breaks');
+  if (wheel.left > 0.06 * W || wheel.bottom < H - 0.08 * h) bad.push('the wheel is not in the bottom left corner');
+  if (pedals.right < 0.94 * W || pedals.bottom < H - 0.08 * h) bad.push('the pedals are not in the bottom right corner');
+  if (strip.right > pedals.left || pedals.left - strip.right > 40 || Math.abs(strip.bottom - pedals.bottom) > 0.06 * h) bad.push('the strip is not next to the brake');
+  const word = text('#word'), mid = (b) => (b.left + b.right) / 2;
+  if (Math.abs(mid(word) - W / 2) > 0.02 * W || word.top - under > 0.12 * h) bad.push('the state is not at the top in the middle');
+  const chain = box('#chain');
+  if (chain.left > 0.04 * W || chain.top - under > 0.2 * h) bad.push('the path is not at the top left');
+  if (H - bar.bottom > 0.08 * h || bar.left < wheel.right || bar.right > strip.left) bad.push('the faults are not in a bar at the bottom, between the corners');
+  const parts = { home: box('.home'), record: box('#record'), modes: box('.modes'), chain, badge: box('.badge'), word: box('#word'), cause: box('#cause'), hint: box('#hint'), wheel, strip, pedals, bar };
+  if ($('#press').checkVisibility()) parts.press = box('#press');
+  if ($('#more').checkVisibility()) parts.more = box('#more');
+  if ($('.meters').checkVisibility()) parts.meters = box('.meters');
+  if ($('.keys').checkVisibility() && getComputedStyle($('.keys')).visibility === 'visible') parts.keys = box('.keys');
+  const names = Object.keys(parts);
+  names.forEach((a, i) => names.slice(i + 1).forEach((b) => { const p = parts[a], q = parts[b];
+    if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) bad.push(a + ' over ' + b); }));
+  for (const [n, b] of Object.entries(parts)) if (b.width * b.height && (b.left < -0.5 || b.top < -0.5 || b.right > W + 0.5 || b.bottom > H + 0.5)) bad.push(n + ' is cut by the screen');
+  for (const e of document.querySelectorAll('.breaks button, .press, .chain button, .top a, .top button')) if (e.checkVisibility() && e.scrollWidth > e.clientWidth + 1) bad.push('cut: ' + e.textContent);
+  const count = box('.rc-count'), shown = getComputedStyle($('.rc-count')).opacity === '1';
+  if (takeOver) {
+    if (!shown || mid(count) < pedals.left || mid(count) > pedals.right || (count.top + count.bottom) / 2 < pedals.top || (count.top + count.bottom) / 2 > pedals.bottom) bad.push('the seconds are not where the pedals are');
+    const ring = getComputedStyle($('.rc-ring'));
+    if (ring.boxShadow === 'none' || ring.borderTopColor === 'rgba(0, 0, 0, 0)') bad.push('the wheel does not glow');
+    if (Number(getComputedStyle($('.rc-pedals')).opacity) > 0.5) bad.push('the pedals are not waiting under the seconds');
+  } else if (shown) bad.push('seconds out of TAKE OVER');
+  return bad; }"""
+GAME = ((1440, 900), (1920, 1080), (1280, 720), (1024, 768), (844, 390), (667, 375), (390, 844))
+
+
+def game(browser, shots):
+    for size in GAME:
+        phone, where, errors = size in ((844, 390), (667, 375), (390, 844)), f"game {size[0]}x{size[1]}", []
+        top = open_page(browser, size, errors, url=URL + "viewer?mode=demo", ready=".turn iframe" if phone else ".rc-screen",
+                        device_scale_factor=2, **({"has_touch": True, "is_mobile": True} if phone else {}))
+        page = demo(top) if phone else top
+        page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+        check(page.locator("#drive:visible").count() == 0 and page.is_visible(".rc-wheel"), f"{where}: it opens with the game, and no Drive it")
+        page.evaluate("window.focus()")
+        top.wait_for_timeout(900)
+        bad = page.evaluate(LAYOUT, False) + (page.evaluate(TAPS, top.evaluate(SCALE)) if phone else [])
+        check(not bad, f"{where}, opens: the game screen, before anything is touched{', and each thing a finger presses is 44 px on the glass' if phone else ''}", bad)
+        k = top.keyboard
+        k.press(" ")
+        top.wait_for_timeout(300)
+        for _ in range(3):
+            k.press("q")
+            top.wait_for_timeout(80)
+        k.down("w")
+        until(page, f"{where}: it drives", "s.word === 'DRIVER' && s.film === 'drive'", 3000)
+        bad = page.evaluate(LAYOUT, False)
+        check(not bad and page.inner_text("#press") == "Return to auto", f"{where}, DRIVER: the game screen, and Return to auto under the word", bad)
+        if shots:
+            top.screenshot(path=os.path.join(shots, f"game-{size[0]}x{size[1]}-driver.png"))
+        k.up("w")
+        k.down("s")
+        top.wait_for_timeout(700)
+        k.up("s")
+        top.wait_for_timeout(500)
+        k.press(" ")
+        page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
+        page.click("#press") if not phone else Thumbs(top, page).tap("#press")
+        until(page, f"{where}: Return to auto gives it, with HOLD", "s.word === 'AUTO'", 3000)
+        check(page.inner_text("#press") == "Take control", f"{where}, AUTO: Take control under the word", page.inner_text("#press"))
+        bad = page.evaluate(LAYOUT, False)
+        check(not bad, f"{where}, AUTO: the same screen", bad)
+        page.evaluate("document.querySelector('[data-id=laser]').click()")
+        until(page, f"{where}: TAKE OVER", "s.word === 'TAKE OVER'", 2000)
+        page.wait_for_function("() => getComputedStyle(document.querySelector('.rc-count')).opacity === '1'", timeout=3000)  # it fades in
+        top.wait_for_timeout(100)
+        bad = page.evaluate(LAYOUT, True)
+        check(not bad and not page.is_visible("#press"), f"{where}, TAKE OVER: the seconds on the pedals, the wheel glows, and no button", bad)
+        if shots:
+            top.screenshot(path=os.path.join(shots, f"game-{size[0]}x{size[1]}-take-over.png"))
+        page.evaluate("document.querySelector('[data-id=laser]').click()")
+        k.down("w")
+        page.wait_for_timeout(300)
+        k.up("w")
+        until(page, f"{where}: W takes it", "s.word === 'DRIVER'", 2000)
+        page.evaluate("document.querySelector('[data-id=obstacle]').click()")
+        until(page, f"{where}: an obstacle: STOP", "s.word === 'STOP'", 2000)
+        bad = page.evaluate(LAYOUT, False)
+        check(not bad and page.inner_text("#press") == "Clear obstacle", f"{where}, STOP: Clear obstacle under the word", (bad, page.inner_text("#press")))
+        top.wait_for_timeout(1500)  # standing in front of it, the car is the person's again, and the button stays
+        check(page.inner_text("#press") == "Clear obstacle", f"{where}: and Clear obstacle stays while it is in the way", (page.inner_text("#word"), page.inner_text("#press")))
+        page.click("#press") if not phone else Thumbs(top, page).tap("#press")
+        until(page, f"{where}: and it takes the obstacle away", "s.word !== 'STOP' && document.querySelector('[data-id=obstacle]').getAttribute('aria-pressed') === 'false'", 2000)
+        check(not errors, f"{where}: no errors", errors)
+        top.context.close()
+
+
+# What a finger finds along the middle of each button of the record: on a phone lying down the record is a sheet over the game.
+UNDER = """() => [...document.querySelectorAll('.drawer button')].filter((b) => b.checkVisibility()).flatMap((b) => [.1, .3, .5, .7, .9].map((x) => {
+  const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width * x, (r.top + r.bottom) / 2);
+  return e?.closest('.drawer') ? '' : `${b.textContent.trim() || b.getAttribute('aria-label')} under ${e?.closest('button')?.textContent.trim() || e?.className}`; })).filter(Boolean)"""
+
+
+def sheet(browser):
+    """Record while driving, on a phone lying down: the sheet is over the whole game, its bar of faults too."""
+    for size in ((844, 390), (667, 375)):
+        errors, where = [], f"sheet {size[0]}x{size[1]}"
+        top = open_page(browser, size, errors, url=URL + "viewer?mode=demo", ready=".turn iframe", has_touch=True, is_mobile=True)
+        page = demo(top)
+        page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+        Thumbs(top, page).tap("#record")
+        page.wait_for_selector(".drawer:not([hidden])")
+        top.wait_for_timeout(500)
+        under = page.evaluate(UNDER)
+        check(not under and not errors, f"{where}: each button of the record is on top, where a finger finds it", (under, errors))
+        top.context.close()
+
+
+# What is read at the top of the game, with the record beside it: nothing over anything.
+READ = """() => { const $ = (s) => document.querySelector(s), box = (e) => e.getBoundingClientRect(), bad = [];
+  const parts = { chain: box($('#chain')), badge: box($('.badge')), word: box($('#word')), cause: box($('#cause')) };
+  if ($('#press').checkVisibility()) parts.press = box($('#press'));
+  const names = Object.keys(parts);
+  names.forEach((a, i) => names.slice(i + 1).forEach((b) => { const p = parts[a], q = parts[b];
+    if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) bad.push(a + ' over ' + b); }));
+  return bad; }"""
+
+
+def beside(browser):
+    """Record while driving on a computer: the game is narrower beside the drawer, and the state still clears the path."""
+    for size in ((1024, 768), (1100, 800), (1280, 720), (1440, 900)):
+        errors, where = [], f"beside {size[0]}x{size[1]}"
+        page = open_page(browser, size, errors, url=URL + "viewer?mode=demo", ready=".rc-screen")
+        page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+        page.click("#record")
+        page.wait_for_selector(".drawer:not([hidden])")
+        page.wait_for_timeout(500)
+        bad = page.evaluate(READ)
+        check(not bad and not errors, f"{where}: with the record open, the state, the path and the label are each in their place", (bad, errors))
+        page.context.close()
+
+
+# With forced colours: what the game marks only with a colour, the gear, the R that is the way out, the faults that are on. Each must
+# have a background of its own, mostly opaque and not the one of the page. Returns [what is marked, what of it is not].
+MARKED = """() => { const c = document.createElement('i'); c.style.background = 'Canvas'; document.body.append(c); const canvas = getComputedStyle(c).backgroundColor; c.remove();
+  const all = [...document.querySelectorAll('#show.driving .breaks [aria-pressed="true"], #show.driving .others:has([aria-pressed="true"]) .more-faults, #wheel .rc-gear.is-active:not(.is-behind), #wheel .rc-gear.is-suggested')]
+    .filter((e) => e.checkVisibility()).map((e) => [e.dataset.id || (e.dataset.gear && 'gear ' + e.dataset.gear) || e.id, getComputedStyle(e).backgroundColor]);
+  return [all.map(([n]) => n), all.filter(([, bg]) => bg === canvas || Number(bg.match(/rgba\\(.*, ([\\d.]+)\\)/)?.[1] ?? 1) < .5).map(([n, bg]) => n + ' ' + bg)]; }"""
+
+
+def forced(browser):
+    """With forced colours, the gear, the way out and the faults that are on are still told apart from the rest."""
+    errors, seen, unmarked = [], set(), []
+    page = open_page(browser, (1440, 900), errors, url=URL + "viewer?mode=demo", ready=".rc-screen", forced_colors="active")
+    page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+    page.wait_for_timeout(900)
+
+    def look():
+        page.wait_for_timeout(500)  # the colours change with a transition
+        marked, bad = page.evaluate(MARKED)
+        seen.update(marked)
+        unmarked.extend(bad)
+    page.click(".rc-gear[data-gear=D]")
+    hold(page)
+    page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
+    page.click("#press")
+    page.wait_for_function("() => document.querySelector('#word').textContent === 'AUTO'")
+    look()
+    page.click("[data-id=obstacle]")
+    page.wait_for_function("() => document.querySelector('#word').textContent === 'STOP'")
+    page.wait_for_selector(".rc-gear.is-suggested")
+    look()
+    fault(page, "sensors")
+    look()
+    check({"gear D", "gear R", "obstacle", "more-faults"} <= seen and not unmarked and not errors, "forced colours: the gear, the way out and the faults that are on keep a colour of their own", (seen, unmarked, errors))
+    page.context.close()
+
+
+def offered(browser):
+    """J8: the button under the word is offered only where it does what it says."""
+    errors = []
+    page = open_page(browser, (1440, 900), errors, url=URL + "viewer?mode=demo", ready=".rc-screen")
+    page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+    page.wait_for_timeout(900)
+    page.click("[data-id=laser]")
+    page.click(".rc-gear[data-gear=D]")
+    hold(page)
+    page.wait_for_timeout(300)
+    off = page.get_attribute(".rc-give", "aria-disabled") == "true"
+    check(off and page.inner_text("#word") == "DRIVER" and page.get_attribute("#press", "aria-disabled") == "true",
+          "offered: with the laser out the car cannot be given back, and Return to auto is off", (off, page.inner_text("#press"), page.get_attribute("#press", "aria-disabled")))
+    page.click("[data-id=laser]")
+    page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
+    check(page.get_attribute("#press", "aria-disabled") == "false", "offered: mended, it is on again", page.get_attribute("#press", "aria-disabled"))
+    page.context.close()
+    # In the first seconds the key of the button is drawn beside it. Enter is the button of the car, which takes nothing away.
+    page = open_page(browser, (1440, 900), errors, url=URL + "viewer?mode=demo", ready=".rc-screen")
+    page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+    page.click("[data-id=obstacle]")
+    page.wait_for_function("() => document.querySelector('#press').textContent === 'Clear obstacle'")
+    key = "() => getComputedStyle(document.querySelector('.ask .key')).visibility === 'visible' && document.querySelector('.ask .key').checkVisibility()"
+    check(page.is_visible(".keys") and not page.evaluate(key), "offered: Clear obstacle has no key Enter beside it, which would not clear it")
+    page.click("#press")
+    page.wait_for_function("() => document.querySelector('[data-id=obstacle]').getAttribute('aria-pressed') === 'false'")
+    check(page.evaluate(key), "offered: and Enter is drawn again beside Return to auto", page.inner_text("#press"))
+    # Another fault after the obstacle: the obstacle is still in the way, and only Clear obstacle takes it away.
+    page.click(".rc-gear[data-gear=D]")
+    hold(page)
+    page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
+    page.click("#press")
+    page.wait_for_function("() => document.querySelector('#word').textContent === 'AUTO'")
+    page.click("[data-id=obstacle]")
+    page.wait_for_function("() => document.querySelector('#press').textContent === 'Clear obstacle'")
+    fault(page, "sensors")
+    page.wait_for_timeout(400)
+    check(page.inner_text("#press") == "Clear obstacle", "offered: an obstacle and then another fault: Clear obstacle stays", (page.inner_text("#word"), page.inner_text("#press")))
+    if page.is_visible("#press"):
+        page.click("#press")
+        page.wait_for_timeout(300)
+    check(page.get_attribute("[data-id=obstacle]", "aria-pressed") == "false", "offered: and it clears the obstacle")
+    check(not errors, "offered: no errors", errors)
+    page.context.close()
+
+
+def strip(browser):
+    """J7: with a mouse, a letter alone moves the lever while the car stands still, as if the brake were pressed for it."""
+    errors = []
+    page = open_page(browser, (1440, 900), errors, url=URL + "viewer?mode=demo", ready=".rc-screen")
+    page.wait_for_selector(".rc-screen[data-mode=DRIVER]")
+    page.wait_for_timeout(900)
+    letters = []
+    for letter in "RDN":
+        page.click(f".rc-gear[data-gear={letter}]")
+        page.wait_for_timeout(450)
+        letters.append(page.text_content(".rc-letter"))
+    check(letters == list("RDN"), "strip: a click on a letter, with nothing else, moves the lever there", letters)
+    page.click(".rc-gear[data-gear=D]")
+    page.keyboard.down("w")
+    until(page, "strip: and it drives in D", "s.word === 'DRIVER' && s.plays", 2000)
+    page.click(".rc-gear[data-gear=R]")
+    page.wait_for_timeout(500)
+    check(page.text_content(".rc-letter") == "D", "strip: rolling, a letter does not move it", page.text_content(".rc-letter"))
+    check(page.inner_text("#hint") == "Release the throttle to move the lever", "strip: and it says why, which is not the brake", page.inner_text("#hint"))
+    page.keyboard.up("w")
+    # In AUTO the strip is drawn, dimmed: a letter takes the car, as any control does, and the car is still moving.
+    page.keyboard.down("s")
+    page.wait_for_timeout(1500)
+    page.keyboard.up("s")
+    hold(page)
+    page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
+    page.click("#press")
+    page.wait_for_function("() => document.querySelector('#word').textContent === 'AUTO'")
+    page.wait_for_timeout(1500)
+    page.click(".rc-gear[data-gear=R]")
+    page.wait_for_timeout(500)
+    check(page.text_content(".rc-letter") == "D" and page.inner_text("#hint") == "Stand still to move the lever", "strip: in AUTO a letter takes the car, keeps D while it moves, and says why",
+          (page.inner_text("#word"), page.text_content(".rc-letter"), page.inner_text("#hint")))
+    check(not errors, "strip: no errors", errors)
     page.context.close()
 
 
@@ -530,10 +805,12 @@ ON_GLASS = """([x, y]) => { const f = document.querySelector('.turn iframe'), t 
   const p = new DOMMatrix(t === 'none' ? undefined : t).transformPoint(new DOMPoint(x, y)); return [p.x + f.offsetLeft, p.y + f.offsetTop]; }"""
 NOTE = "() => { const n = document.querySelector('.turn p'); return getComputedStyle(n).visibility === 'visible' ? n.textContent : ''; }"
 TURNED = "() => getComputedStyle(document.querySelector('.turn iframe')).transform"
-# How big the frame is drawn on the glass, and what of it a finger presses that is smaller than 44 px there.
+# How big the frame is drawn on the glass, and what of it a finger presses that is smaller than 44 px there: high, and the letters
+# of the strip, which stand in a column, also wide.
 SCALE = "() => { const f = document.querySelector('.turn iframe'), b = f.getBoundingClientRect(); return Math.min(b.width, b.height) / Math.min(f.offsetWidth, f.offsetHeight); }"
-TAPS = """(k) => [...document.querySelectorAll('.breaks button, .top a, .top button, .transport button, .press, .chain button')]
-  .filter((e) => { const b = e.getBoundingClientRect(); return b.width * b.height > 0 && b.height * k < 43.5; }).map((e) => `${e.id || e.textContent.trim()} ${Math.round(e.getBoundingClientRect().height * k)}`)"""
+TAPS = """(k) => [...document.querySelectorAll('.breaks button, .top a, .top button, .transport button, .press, .chain button, .rc-gear')]
+  .filter((e) => { const b = e.getBoundingClientRect(); return b.width * b.height > 0 && (e.matches('.rc-gear') ? Math.min(b.width, b.height) : b.height) * k < 43.5; })
+  .map((e) => { const b = e.getBoundingClientRect(); return `${e.id || e.textContent.trim()} ${Math.round(b.width * k)}x${Math.round(b.height * k)}`; })"""
 
 
 class Thumbs:
@@ -607,8 +884,8 @@ def turned(browser, shots):
             page.wait_for_timeout(250)
             letters.append(page.text_content(".rc-letter"))
         check(letters == ["R", "D"], f"{where}: a tap on a letter of P R N D moves the lever there", letters)
-        page.wait_for_selector(".rc-give:not(.is-off)")
-        t.tap(".rc-give")
+        page.wait_for_selector(".rc-give:not(.is-off)", state="attached")
+        t.tap("#press")
         until(page, f"{where}: a tap on the button gives it to the autopilot", "s.word === 'AUTO' && s.plays")
         t.tap("[data-id=laser]")
         until(page, f"{where}: a tap on Laser out breaks it: TAKE OVER", "s.word === 'TAKE OVER' && document.querySelector('[data-id=laser]').getAttribute('aria-pressed') === 'true'", 2000)
@@ -682,6 +959,8 @@ def turned(browser, shots):
         bad, wide = page.evaluate(FITS), page.evaluate("[innerWidth, innerHeight]")
         box = top.eval_on_selector(".turn iframe", "(f) => { const b = f.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); }")
         check(not bad and wide[0] >= 667 and box == [0, 0, size[0], size[1]] and not errors, f"{where}: it fits, at least 667 px wide inside, and it fills the glass", (bad, wide, box, errors))
+        bad = page.evaluate(LAYOUT, False)
+        check(not bad, f"{where}: and inside it is the game screen of a phone lying down", bad)
         k = top.evaluate(SCALE)
         small = page.evaluate(TAPS, k)
         page.click("#leave")
@@ -738,6 +1017,12 @@ def main():
             pace(chromium)
             finger(chromium, "fingers")
             fits(chromium, "chromium", shots)
+            game(chromium, shots)
+            sheet(chromium)
+            beside(chromium)
+            forced(chromium)
+            strip(chromium)
+            offered(chromium)
             mouse_then_enter(chromium)
             abandoned(chromium)
             turned(chromium, shots)

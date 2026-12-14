@@ -1,0 +1,233 @@
+/* game.css: the Demo while somebody drives it, laid out as a game: the scene fills the screen, and what is read is at the top,
+   the state in the middle and the path of an answer at the left. What is touched is at the bottom: the wheel in the left
+   corner, the strip P R N D and the pedals in the right one, and a short bar with the story and the faults between them. Each
+   control is always in the same place; in TAKE OVER the wheel glows there and the seconds stand where the pedals will be.
+   Everything here is under #show.driving, so the replay and Live are as viewer.css draws them, and the control (remote.css,
+   shared word for word with the page of the car) is only moved and lit from here. Colours are those of base.css. */
+.key { display: none; }
+
+#show.driving {
+  --pad: 24px; --k: 1; --top: 18px;
+  --pedals: 220px;  /* from the left edge of the brake to the right edge of the throttle, as remote.css draws them */
+  /* Between the two corners: right of the wheel, and left of the strip and the pedals. A letter of the strip is 44 px on the glass
+     both ways. viewer.js leaves in the bar what fits. */
+  --between-l: calc(var(--pad) + 232px * var(--k) + 12px); --between-r: calc(var(--pad) + (var(--pedals) + 54px + max(42px, var(--tap, 44px) / var(--k))) * var(--k) + 4px);
+  position: relative; display: block; max-width: none; height: calc(100svh - var(--bar)); min-height: 0; margin: 0; padding: 0;
+  overflow: hidden; container: game / size; isolation: isolate;  /* one layer under the record, which is a sheet over it on a phone */
+}
+
+/* ---- the scene: the whole screen. The car stands right of the wheel, and the film is faded where it ends ---- */
+#show.driving .hall { position: absolute; inset: 0; display: block; }
+#show.driving .stage { position: absolute; inset: 0; display: block; width: auto; aspect-ratio: auto; overflow: hidden; container: stage / size; }
+#show.driving .scene { position: absolute; inset: 0; height: auto; margin: 0; }
+#show.driving .frame {
+  /* The car starts 8 % into the film: it is moved right only as far as the wheel needs, and never past the middle. */
+  --film: max(100cqw, 100cqh * 16 / 9); inset: auto auto 0 min(50cqw - var(--film) * .2, var(--pad) + 232px * var(--k) - var(--film) * .06, 20cqw);
+  width: var(--film); aspect-ratio: 16 / 9; transform: none; mask-image: linear-gradient(90deg, transparent, var(--night) 6%);
+}
+#show.driving .scene::after {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--night) 62%, transparent), transparent 26%, transparent 64%, color-mix(in srgb, var(--night) 70%, transparent));
+}
+/* The edge of the screen in the colour of the state, stronger when it asks for a person or stops. */
+#show.driving .stage::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--tone) 55%, transparent), inset 0 0 60px color-mix(in srgb, var(--tone) 16%, transparent);
+}
+#show.driving:is([data-tone="takeover"], [data-tone="stop"], [data-tone="unsure"]) .stage::after {
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--tone) 85%, transparent), inset 0 0 110px color-mix(in srgb, var(--tone) 34%, transparent);
+}
+#show.driving :is(.leader, .break, .now, .offer, .was-off) { display: none; }
+
+/* ---- what is read: the path at the left, the state in the middle, the label at the right ---- */
+#show.driving > *, #show.driving .stage > * {
+  --between-l: calc(var(--pad) + 232px * var(--k) + 12px); --between-r: calc(var(--pad) + (var(--pedals) + 54px + max(42px, var(--tap, 44px) / var(--k))) * var(--k) + 4px);
+}
+#show.driving .stage > :is(.badge, .chain, .card) { z-index: 2; }
+#show.driving .badge { position: absolute; inset: var(--top) var(--pad) auto auto; padding: 3px 10px; font-size: .75rem; }
+#show.driving .stage .chain {
+  position: absolute; inset: var(--top) auto auto var(--pad); flex-wrap: nowrap; gap: 0; padding: 4px 12px 4px 10px; border: 1px solid var(--line);
+  border-radius: 99px; background: color-mix(in srgb, var(--night) 66%, transparent); font-size: .8125rem; white-space: nowrap;
+}
+/* Its dot is green while the path answers, whatever the state says, and amber when a part of it is cut. */
+#show.driving .stage .chain::before { content: ""; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--auto); }
+#show.driving .stage .chain:has(.lost)::before { background: var(--unsure); }
+#show.driving .stage .chain em { display: none; }
+#show.driving .chain .decides span { padding: .05em .5em; }
+
+#show.driving .card {
+  position: absolute; inset: var(--top) 0 auto; width: max-content; max-width: min(44cqw, 560px); margin-inline: auto;
+  display: flex; flex-direction: column; align-items: center; padding: 0; border: 0; border-radius: 0; background: none; text-align: center;
+  text-shadow: 0 1px 12px color-mix(in srgb, var(--night) 80%, transparent);
+}
+#show.driving .word, #show.driving[data-tone] .word { display: block; font-size: clamp(2rem, 3.7cqw, 4rem); line-height: 1; letter-spacing: -.03em; white-space: nowrap; }
+#show.driving .cause { display: block; margin-top: 4px; color: var(--tone); font-size: clamp(.9375rem, 1.35cqw, 1.25rem); line-height: 1.25; }
+#show.driving[data-tone="driver"] .cause { color: var(--driver); }
+#show.driving .more { margin-top: 2px; font-size: .875rem; }
+#show.driving[data-tone="takeover"] .more { display: none; }  /* the seconds stand where the pedals will be */
+#show.driving .meters { order: 0; display: flex; gap: 14px; margin: 4px 0 0; font-size: .8125rem; }
+#show.driving .meter { display: flex; gap: 6px; }
+#show.driving .meter dt, #show.driving .meter dd { font-size: inherit; line-height: 1.4; }
+#show.driving .meter .bar { display: none; }
+#show.driving .ask { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+#show.driving .press {
+  display: inline-flex; align-items: center; justify-content: center; width: auto; min-height: var(--tap, 44px); margin: 0; padding: 0 22px;
+  border: 1px solid var(--line); border-radius: 99px; background: color-mix(in srgb, var(--panel) 84%, transparent); color: var(--ink);
+  font-size: .9375rem; font-weight: 700; text-shadow: none;
+}
+#show.driving .press:hover { border-color: var(--bright); }
+#show.driving .press[aria-disabled="true"] { color: var(--soft); font-weight: 500; }
+#show.driving .hint { display: block; min-height: 0; margin-top: 8px; color: var(--bright); font-size: .8125rem; line-height: 1.3; white-space: nowrap; }
+#show.driving .ask[hidden] + .hint { margin-top: 12px; }
+
+/* ---- the control: over the whole screen, and only its pieces take a finger ---- */
+#show.driving .wheel { position: absolute; inset: 0; z-index: 3; overflow: visible; pointer-events: none; }
+#show.driving #wheel :is(.rc, .rc-stage, .rc-screen) { background: none; pointer-events: none; }
+#show.driving #wheel .rc-screen { display: block; padding: 0; }
+#show.driving #wheel :is(.rc-wheel, .rc-pedals) { pointer-events: auto; }
+/* The state, its cause and the button of the car are the ones of the page, under the word. The cause is copied there. */
+#show.driving #wheel .rc-top { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#show.driving #wheel :is(.rc-link, .rc-bottom) { display: none; }
+
+#show.driving #wheel .rc-left { position: absolute; left: max(var(--pad), env(safe-area-inset-left)); bottom: var(--pad); display: block; width: 232px; padding: 0; transform-origin: 0 100%; scale: var(--k); }
+#show.driving #wheel .rc-wheel { width: 100%; }
+#show.driving #wheel .rc-right { position: absolute; right: max(var(--pad), env(safe-area-inset-right)); bottom: var(--pad); display: block; padding: 0; transform-origin: 100% 100%; scale: var(--k); }
+#show.driving #wheel .rc-screen { --brake: 112px; }
+/* The strip P R N D, at the left of the brake. The lever itself is the one of the phone: here a letter is enough (J7). */
+#show.driving #wheel .rc-centre {
+  position: absolute; right: calc(max(var(--pad), env(safe-area-inset-right)) + var(--pedals) * var(--k)); bottom: var(--pad); display: block;
+  padding: 0 12px 0 0; transform-origin: 100% 100%; scale: var(--k);
+}
+#show.driving #wheel .rc-lever { display: none; }
+#show.driving #wheel .rc-shifter, #show.driving #wheel .rc-shifter.is-hidden { height: auto; opacity: 1; visibility: visible; transform: none; pointer-events: auto; transition: opacity .24s; }
+#show.driving #wheel .rc-shifter.is-refused { animation: rc-no 360ms; }
+#show.driving #wheel :is([data-mode="AUTO"], [data-mode="TAKEOVER"]) .rc-shifter { opacity: .5; }
+#show.driving #wheel .rc-slots {
+  gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 13px; background: color-mix(in srgb, var(--night) 72%, transparent);
+}
+#show.driving #wheel .rc-gear {
+  flex: none; width: max(42px, var(--tap, 44px) / var(--k)); height: calc(var(--tap, 44px) / var(--k)); padding: 0; border: 1px solid transparent; border-radius: 10px; background: none;
+  color: var(--mute); font: 700 15px/1 Inter, system-ui, sans-serif; box-shadow: none;
+}
+#show.driving #wheel .rc-gear:hover { color: var(--ink); background: var(--wash); }
+#show.driving #wheel .rc-gear.is-asked { color: var(--ink); background: var(--wash); }
+#show.driving #wheel .rc-gear.is-active { border-color: var(--tone); background: var(--tone); color: var(--night); box-shadow: 0 0 14px color-mix(in srgb, var(--tone) 45%, transparent); }
+#show.driving[data-tone="driver"] #wheel .rc-gear.is-active { background: var(--driver-fill); color: var(--light); }
+#show.driving #wheel .rc-gear.is-active.is-behind { border-color: var(--edge); background: none; color: var(--mute); box-shadow: none; }
+#show.driving #wheel .rc-gear.is-suggested { border-color: var(--stop); background: color-mix(in srgb, var(--stop) 14%, transparent); color: var(--light); }
+/* The seconds of TAKE OVER, in the middle of the pedals, which wait dimmed under them. */
+#show.driving #wheel .rc-count { left: calc(100% + var(--pedals) / 2 - 56px); top: auto; bottom: calc(118px - 56px); }
+#show.driving #wheel [data-mode="TAKEOVER"] .rc-pedals { opacity: .22; }
+#show.driving #wheel .rc-count svg circle:first-child { stroke: color-mix(in srgb, var(--night) 70%, transparent); }
+#show.driving #wheel .rc-secs { text-shadow: 0 1px 10px var(--night); }
+
+/* The keys of viewer.css, over the bar of faults between the two corners: at the top they would cover the button under the word. */
+#show.driving .keys {
+  top: auto; left: var(--between-l); right: var(--between-r); bottom: calc(var(--pad) + var(--tap, 44px) + 22px); translate: none;
+  width: max-content; max-width: calc(100% - var(--between-l) - var(--between-r)); margin-inline: auto;
+}
+/* Enter next to the button under the word, for as long as the keys of viewer.css, and only where there is a keyboard. */
+@media (hover: hover) and (pointer: fine) { #show.driving .key { display: block; animation: keys 6s forwards; } }
+.key {
+  min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid var(--dim); border-bottom-width: 2px; border-radius: 6px; background: var(--panel);
+  color: var(--bright); font: 700 12px/21px Inter, system-ui, sans-serif; text-shadow: none;
+}
+
+/* ---- the bar at the bottom: the story, three faults and the list of the others ---- */
+#show.driving .breaks {
+  position: absolute; z-index: 4; left: var(--between-l); right: var(--between-r); bottom: var(--pad); width: max-content; margin-inline: auto; display: flex; flex-wrap: nowrap; align-items: center; gap: 2px;
+  padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--panel) 84%, transparent);
+}
+#show.driving .breaks button {
+  display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; min-height: var(--tap, 44px); padding: 0 12px;
+  border: 1px solid transparent; border-radius: 10px; background: none; color: var(--bright); font-size: .875rem; line-height: 1.2; white-space: nowrap; text-align: left;
+}
+#show.driving .breaks button:hover { background: var(--wash); }
+#show.driving .breaks svg { display: none; }
+#show.driving .breaks #leave { margin-right: 4px; color: var(--light); font-weight: 700; }
+#show.driving .breaks #leave svg { display: block; width: 14px; height: 14px; fill: currentColor; stroke: none; }
+#show.driving .breaks [aria-pressed="true"] { border-color: var(--unsure); background: color-mix(in srgb, var(--unsure) 12%, transparent); color: var(--unsure); }
+#show.driving .others { position: relative; }
+#show.driving .more-faults::after { content: ""; width: 0; height: 0; margin-left: 2px; border: 4px solid transparent; border-top-color: currentColor; border-bottom: 0; }
+#show.driving .others:has([aria-pressed="true"]) .more-faults { border-color: var(--unsure); color: var(--unsure); }
+#show.driving .faults {
+  position: absolute; right: -4px; bottom: calc(100% + 10px); display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 3px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--panel);
+}
+#show.driving .faults[hidden] { display: none; }
+#show.driving .faults button { justify-content: flex-start; }
+
+@container game (min-height: 800px) { #show.driving > * { --k: 1.1; } }
+/* ---- a big screen: everything a quarter bigger. A container does not ask about itself: its children take the sizes ---- */
+@container game (min-width: 1700px) and (min-height: 960px) {
+  #show.driving > * { --k: 1.25; --pad: 32px; --top: 24px; }
+  #show.driving .breaks button { font-size: 1rem; padding: 0 16px; }
+  #show.driving .stage .chain { font-size: .9375rem; }
+}
+/* ---- a low window, and a phone lying down: the controls smaller, and the bar of the page floats over the scene ---- */
+@container game (max-height: 700px) { #show.driving > * { --k: .86; --pad: 18px; } }
+@container game (max-height: 600px) { #show.driving > * { --k: .8; --pad: 14px; } }
+@container game (max-height: 460px) {
+  #show.driving > * { --k: .72; --pad: 10px; --top: 8px; }
+  #show.driving .word, #show.driving[data-tone] .word { font-size: 1.75rem; }
+  #show.driving .cause { margin-top: 2px; font-size: .875rem; }
+  #show.driving .meters { display: none; }
+  #show.driving .ask { margin-top: 8px; }
+  #show.driving .press { padding: 0 18px; font-size: .875rem; }
+  /* What to do next, over the bar: under the button it would reach the path. Fixed is of the stage, which contains its layout. */
+  #show.driving .hint, #show.driving .ask[hidden] + .hint {
+    position: fixed; left: var(--between-l); right: var(--between-r); bottom: calc(var(--pad) + var(--tap, 44px) + 16px); margin: 0;
+    font-size: .75rem; white-space: normal; text-wrap: balance;
+  }
+  /* Under the bar of the page, whose pills are --tap high in a scaled frame: the path then ends at twice --tap and 6 px. */
+  #show.driving .stage .chain { top: calc(var(--tap, 44px) + 16px); padding: 2px 10px 2px 8px; font-size: .6875rem; }
+  #show.driving .badge { top: calc(var(--tap, 44px) + 16px); }
+  #show.driving .breaks { padding: 2px; }
+  #show.driving .breaks button { padding: 0 9px; font-size: .8125rem; }
+}
+/* A small phone lying down: what is under the cause would reach the path beside it, so it starts under the path. The bar is
+   tighter, to stay clear of the strip, whose letters are 44 px wide on the glass. */
+@container game (max-height: 460px) and (max-width: 760px) {
+  #show.driving .cause { margin-bottom: calc(var(--tap, 44px) * 2 - 46px); }
+  #show.driving .breaks button { padding: 0 6px; }
+}
+/* A narrow window: the path and the label in a row at the top, and the state under them. */
+@container game (max-width: 640px) {
+  #show.driving > * { --top: 10px; --pad: 10px; }
+  #show.driving .stage .chain { padding: 2px 10px 2px 8px; font-size: .6875rem; }
+  #show.driving .badge { top: 52px; font-size: .6875rem; }
+  #show.driving .card { top: 84px; max-width: calc(100% - 20px); }
+  #show.driving .meters { display: none; }
+  #show.driving .hint { white-space: normal; text-wrap: balance; }
+}
+/* Too narrow for the path and the state on one line, as beside the record: the state under the path. */
+@container game (max-width: 780px) and (min-height: 461px) { #show.driving .card { top: 84px; max-width: calc(100% - 20px); } }
+/* Standing up, as a narrow window or a tablet, the bar goes over the controls. */
+@container game (orientation: portrait) {
+  #show.driving .breaks { --between-l: var(--pad); --between-r: var(--pad); bottom: calc(var(--pad) + min(270px, 42cqw) * var(--k)); }  /* remote.js scales the control under 640 px: 270 of 640 */
+  #show.driving .frame { mask-image: none; }
+}
+
+@media (max-height: 500px) {
+  body:has(#show.driving) { --bar: 0px; }
+  body:has(#show.driving) .top {
+    position: fixed; z-index: 5; inset: 0 0 auto; height: auto; padding: 8px max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+    border: 0; background: none; pointer-events: none;
+  }
+  body:has(#show.driving) .top > * { pointer-events: auto; }
+  body:has(#show.driving) .home { padding: 0 14px 0 10px; border: 1px solid var(--line); border-radius: 99px; background: color-mix(in srgb, var(--night) 70%, transparent); font-size: 1rem; }
+  body:has(#show.driving) .tools .pill { padding: 6px 14px; background: color-mix(in srgb, var(--night) 70%, transparent); }
+  body:has(#show.driving) .modes::before { background: color-mix(in srgb, var(--panel) 80%, transparent); }
+  body:has(#show.driving) .modes a { min-width: 0; padding: 0 14px; }
+}
+/* Beside the drawer the game would not fit: on a low screen the record is a sheet over it. */
+@media (max-height: 680px) and (max-width: 1019px) {
+  .recording:has(#show.driving) { --side: 0px; }
+  body:has(#show.driving) .drawer { inset: auto 0 0; width: auto; height: clamp(330px, 58svh, 520px); border: 0; border-top: 1px solid var(--edge); border-radius: 18px 18px 0 0; }
+}
+.scaled #show.driving :is(.press, .breaks button) { min-height: var(--tap, 44px); }
+/* Forced colours flatten the backgrounds that mark the gear, the way out and the faults that are on: these keep one of the system. */
+@media (forced-colors: active) {
+  #show.driving :is(.breaks [aria-pressed="true"], .others:has([aria-pressed="true"]) .more-faults, #wheel .rc-gear.is-active:not(.is-behind), #wheel .rc-gear.is-suggested) {
+    forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText;
+  }
+}
