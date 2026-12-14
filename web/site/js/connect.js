@@ -6,6 +6,7 @@
 export const LOCAL = "http://127.0.0.1:8013/";
 export const AGAIN = 3000, TRIES = 20;  // between two looks, and how many before it stops: each look at the desk counts for the day
 const PATIENCE = 30000;  // for a browser that asks the person first
+export const GRACE = 1000;  // how long a look waits for this computer once the desk has answered: a question of the browser does not hold the author's car
 
 const STATES = ["off", "no guard", "no bridge", "no wifi", "no can", "live"];
 const text = (v) => typeof v === "string" && v.length < 300;
@@ -22,8 +23,9 @@ export const isLive = (v) => STATES.includes(v?.state) && Number.isInteger(v.ser
   && Array.isArray(v.events) && v.events.length <= 1000 && v.events.every((e) => Number.isInteger(e?.n) && isSource(e.source) && isStep(e.step));
 
 /** One answer of the server of this computer. Throws when there is none, when the browser blocks it, or when it is something else. */
-export async function askLocal(query = "", wait = PATIENCE) {
-  const r = await fetch(`${LOCAL}live.json${query}`, { cache: "no-cache", credentials: "omit", signal: AbortSignal.timeout(wait) });
+export async function askLocal(query = "", wait = PATIENCE, stop = null) {
+  const signal = stop && AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(wait), stop]) : AbortSignal.timeout(wait);  // older browsers only time out
+  const r = await fetch(`${LOCAL}live.json${query}`, { cache: "no-cache", credentials: "omit", signal });
   const answer = r.ok && await r.json();
   if (!isLive(answer)) throw new Error("not live_server.py");
   return answer;
@@ -96,6 +98,19 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
     }
   }
 
+  // The question to this computer that is still on. A browser may hold it while it asks the person, so the next look waits on the
+  // same one instead of asking again, and the desk is asked at its own pace. It is called off when something else is chosen.
+  let asking = null, off = null;
+  function ask() {
+    if (!asking) {
+      const mine = off = new AbortController();
+      asking = local("", PATIENCE, mine.signal).then((a) => a, () => "none");
+      asking.then(() => { if (off === mine) asking = null; });  // a question that was called off leaves the newer one alone
+    }
+    return asking;
+  }
+  function callOff() { off?.abort(); off = null; asking = null; }  // what it still answers counts for nobody
+
   /** One look at both, the rows filling as each answers. It returns what to open as soon as one side has a car: a browser may keep
    *  this computer waiting for the person, and the car of the author does not wait for that. Null when neither has one. */
   function look(mine) {
@@ -106,12 +121,14 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
       return which && { which, answer: which === "own" ? now.local : now.desk.answer };
     };
     draw();
+    const asked = ask();
     return new Promise((done) => {
       const heard = () => { draw(); const found = pick(); if (found) done(found); };
+      asked.then((a) => { now.local = a; heard(); });
       Promise.all([
         allowed().then((a) => { now.allowed = a; draw(); }, () => {}),
-        local().then((a) => a, () => "none").then((a) => { now.local = a; heard(); }),
-        desk().catch(() => ({ reached: false, answer: null })).then((d) => { now.desk = d; heard(); }),
+        desk().catch(() => ({ reached: false, answer: null })).then((d) => { now.desk = d; heard(); })
+          .then(() => Promise.race([asked, new Promise((r) => setTimeout(r, GRACE))])),
       ]).then(async () => {
         now.allowed = await allowed().catch(() => null);  // after its question the browser may have changed its mind
         draw();
@@ -127,6 +144,7 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
 
   /** Stops the looking at once: a look that still answers opens nothing, and the button is at rest. */
   function cancel() {
+    callOff();
     turn++;
     hurry();
     hurry = () => {};
@@ -158,6 +176,7 @@ export function createCard(root, { local = askLocal, desk, allowed = permission,
     if (!here()) return;
     if (!found) return say("It stopped looking. Press Connect live to look again.", "unsure");
     say("");
+    callOff();  // a question of the browser that is still open must not stay over the car of the author
     found.which === "own" ? own(found.answer) : live(found.answer);
   }
 

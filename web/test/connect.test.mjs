@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { AGAIN, LOCAL, TRIES, choose, createCard, isLive, onAir, permission, rows } from "../site/js/connect.js";
+import { AGAIN, GRACE, LOCAL, TRIES, choose, createCard, isLive, onAir, permission, rows } from "../site/js/connect.js";
 
 const read = (path) => readFileSync(new URL(`../site/${path}`, import.meta.url), "utf8");
 const source = { kind: "simulated", label: "Simulated source" };
@@ -160,6 +160,40 @@ test("the recorded run stops the looking, and when it fails the card is at rest"
   parts.connect.on.click();
   await flush();
   assert.equal(asked, 2, "and Connect live looks again");
+});
+
+test("a car that comes on the air while the browser still asks opens in a few seconds, and this computer is asked once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { parts, root } = fakeCard(), opened = [];
+  let aired = false, asks = 0, desks = 0, ms = 0;
+  createCard(root, {
+    local: () => { asks++; return new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 30000)); },  // the question stays open
+    desk: async () => { desks++; return aired ? desk("live") : { reached: true, answer: null }; },
+    allowed: async () => "prompt",
+    live: () => opened.push(ms), own: () => opened.push("own"), recorded: async () => {},
+  });
+  parts.connect.on.click();
+  await flush();
+  for (; ms < 40000 && !opened.length; ms += 500) {
+    if (ms === 1000) aired = true;  // the author starts the car 1 s after the click
+    t.mock.timers.tick(500);
+    await flush();
+  }
+  assert.equal(opened.length, 1);
+  assert.ok(opened[0] <= 1000 + GRACE + AGAIN + 1000, `opened at ${opened[0]} ms`);
+  assert.deepEqual([asks, desks >= 2], [1, true], "one question to this computer, and the desk asked again meanwhile");
+});
+
+test("once the car of the author is chosen, the question to this computer is called off", async () => {
+  const { parts, root } = fakeCard(), signals = [];
+  createCard(root, {
+    local: (query, wait, stop) => { signals.push(stop); return new Promise(() => {}); },
+    desk: async () => desk("live"), allowed: async () => "prompt",
+    live: () => {}, own: () => {}, recorded: async () => {},
+  });
+  parts.connect.on.click();
+  await flush();
+  assert.deepEqual(signals.map((s) => s?.aborted), [true]);
 });
 
 test("a look that was left opens nothing, and does not hold the button", async () => {
