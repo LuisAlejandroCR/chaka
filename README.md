@@ -12,6 +12,17 @@
 
 <p align="center"><a href="https://chaka-bridge.pages.dev/"><b>Try the demo in your browser</b></a>, with simulated data.<br><i>Demo video: pending. It will show the real boards.</i></p>
 
+Your car is steering itself, and a truck has stopped ahead. The car has not seen it, and nothing warns you. The system that
+makes the mistake can be the same one that tells you all is well.
+
+chaka is a second opinion: a separate program that asks one thing, can this autopilot be believed right now? If not, it calls
+the person, and if nobody answers, the car slows down to a stop.
+
+It is a toy-size bench prototype, and its autopilot is simulated. **The small car is the test bench, not the limit:** the guard
+does not know the size of the vehicle. It asks for two distances, how sure the autopilot is, and a sign of life from each, over
+CAN, the network that cars already use inside. The goal is any vehicle with sensors that can drive itself. So far it has only been
+tried on this one.
+
 QNX 8.0 is free for non-commercial use and runs in QEMU, but a virtual machine has no pins. chaka brings the wires in: an
 ESP32-S3 carries the frames of a CAN bus over Wi-Fi into QEMU, where the **bridge** turns the bus into a path. `cat
 /dev/chaka/can` shows the frames, and writing a line sends one.
@@ -45,13 +56,14 @@ the Wi-Fi or QNX is down, the car slows down to a stop by itself, still braking 
 
 ## Status
 
-Last run on 2026-12-13.
+Last run on 2026-12-14.
 
 | Piece | State | Check it with |
 |---|---|---|
 | Bridge and guard in QNX 8.0, with simulated boards | Runs | `tools/qemu/run_takeover_test.sh` |
 | The two real boards, the CAN bus, Wi-Fi and QNX, with **typed distances** instead of sensors | Runs: 163 of 163 checks, every case but driving from a phone | `tools/host/rehearse.py` |
-| Laser and ultrasonic sensors, motors and the small car | **Pending**: the code builds, the parts have not arrived | — |
+| Laser and ultrasonic sensors | Run: the two real sensors on the car board, with QNX deciding, and the page in `Live` showing what the box shows | — |
+| Motors and the small car | The four wheels turn forward, with the car lifted. **Pending**: driving on the floor with its own batteries | — |
 | Driving by hand from a phone | Runs on the PC, and an earlier version on the board, driven by a person with QNX deciding. **Pending**: this version on the board, and motors | `tools/host/check_remote_page.py` |
 | [Web page](https://chaka-bridge.pages.dev/): the cases step by step, and a live view for the computer that runs QNX | Runs: a demo with **simulated data**, and a run recorded from the real QNX and boards, with the events typed by hand | `python web/live_server.py --simulate`, then `http://127.0.0.1:8013/` |
 | Video | **Pending** | — |
@@ -178,8 +190,10 @@ with the power off, CANH to CANL should read about 60 Ω.
 |---|---|---|
 | CAN TX → CTX / CAN RX ← CRX | both | 18 / 8 |
 | Driver button, to GND | `test_bench` | 7 |
-| VL53L0X laser SDA / SCL, from 3V3 | `test_bench` | 9 / 10, **not tested** |
-| US-100 ultrasonic TRIG / ECHO, from 3V3, back jumper removed | `test_bench` | 11 / 12, **not tested** |
+| VL53L0X laser SDA / SCL, from 3V3 | `test_bench` | 9 / 10 |
+| US-100 ultrasonic TRIG / ECHO, from 3V3, back jumper removed | `test_bench` | 11 / 12 |
+| L298N IN1 / IN2 (left motors) / IN3 / IN4 (right motors) | `test_bench` | 13 / 14 / 21 / 47 |
+| L298N ENA / ENB, speed as PWM, jumpers removed, each with 10 kΩ to GND | `test_bench` | 40 / 41 |
 | Screen SCLK / MOSI / MISO / CS / DC / RST (2.8" ILI9341) | `gateway` | 12 / 11 / 13 / 10 / 9 / 21 |
 | Amplifier BCLK / LRC / DIN (MAX98357A) | `gateway` | 15 / 16 / 17 |
 | Say the current state, button to GND | `gateway` | 7 |
