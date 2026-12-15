@@ -380,7 +380,7 @@ function buildBox() {
   const wheels = Object.assign(document.createElement("p"), { className: "wheels", id: "wheels" });
   view.append(air, canvas, wheels);
   document.querySelector(".stage").prepend(view);
-  const screen = createScreen(canvas, { still: calm.matches });
+  const screen = createScreen(canvas, { still: calm.matches, sharp: true });
   calm.addEventListener("change", () => screen.setStill(calm.matches));
   return {
     show(s) {
