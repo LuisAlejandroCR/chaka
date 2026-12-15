@@ -38,8 +38,10 @@ test("only the known fields and values pass", () => {
   assert.deepEqual(readMessage('{"session":5,"end":true}'), { session: 5, end: true });
   const takeover = { ...said, step: { ...step, decision: "TAKEOVER", reason: "sensors disagree", left: 7, raised: true, still: "sensors disagree" } };
   assert.ok(readMessage(JSON.stringify(takeover)), "the warning before DRIVER");
+  const held = { ...said, step: { ...step, decision: "DRIVER", reason: "driver took over", blocked: true } };
+  assert.deepEqual(readMessage(JSON.stringify(held)), held, "a person held by an obstacle: STOP on the page too");
   for (const more of [{ note: "x" }, { state: "ok" }, { source: "qnx" }, { date: "now" }, { date: "Simulated" }, { last: -1 }, { last: 1.5 }, { events: {} }, { session: undefined },
-    ...[{ laser: "900" }, { laser: 1e9 }, { lost: ["home"] }, { lost: ["qnx", "qnx", "qnx", "qnx"] }, { reason: "constructor" }, { press: "go" }, { left: 1e3 }, { still: "x" }, { path: "/dev" }, { scene: undefined }].map((s) => ({ step: { ...step, ...s } }))])
+    ...[{ laser: "900" }, { laser: 1e9 }, { lost: ["home"] }, { lost: ["qnx", "qnx", "qnx", "qnx"] }, { reason: "constructor" }, { press: "go" }, { left: 1e3 }, { still: "x" }, { blocked: false }, { blocked: "yes" }, { path: "/dev" }, { scene: undefined }].map((s) => ({ step: { ...step, ...s } }))])
     assert.equal(readMessage(JSON.stringify({ ...said, ...more })), null, JSON.stringify(more));
   assert.equal(readMessage(JSON.stringify(said).replace("{", '{"__proto__":{"a":1},')), null);
 });
