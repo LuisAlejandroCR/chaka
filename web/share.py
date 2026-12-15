@@ -25,7 +25,7 @@ AGAIN, PATIENCE = 2, 3          # after a no, and for one answer
 STEPS = 20                      # the same as in relay/rules.js
 
 # Only these leave this computer, and relay/rules.js takes no other.
-FIELDS = ("scene", "decision", "reason", "laser", "sound", "confidence", "lost", "press", "left", "raised", "still")
+FIELDS = ("scene", "decision", "reason", "laser", "sound", "confidence", "lost", "press", "left", "raised", "still", "blocked")
 SOURCES = {"Recorded from QNX": "real", "Real QNX, simulated distances": "typed", "Simulated source": "made up"}
 
 SAYS = {

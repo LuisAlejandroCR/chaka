@@ -64,6 +64,7 @@ NO_GUARD = re.compile(r"(?:qnx\n)?link: (?:up|down)\n.*|qnx\n", re.S)
 # One frame of the car as a line (firmware/lib/chaka_core/takeover_frames.h): distances, flags, request of the driver, counter.
 CAR = re.compile(r"120#[0-9A-F]{8}([0-9A-F]{2})(0[0-2])[0-9A-F]{2}")
 FROM_SENSORS = 0x04
+BLOCKED_BY_HAND = 0x20  # a person drives and the car holds the wheels for an obstacle: the box says STOP
 REQUESTS = {"01": "take", "02": "give back"}
 
 # The state of the connection, and what to do about it.
@@ -113,6 +114,7 @@ class Live:
         self.state, self.step = read_answer("")
         self.at, self.known = None, None
         self.request, self.sensors = None, None  # from the frames: nothing heard yet
+        self.blocked = False  # from the frames too: QNX does not know it
 
     def source(self):
         """None while nobody knows if the distances come from real sensors: the first frame of the car says it."""
@@ -128,9 +130,15 @@ class Live:
 
     def _said(self, text):
         """The readings change all the time and are not events; what QNX decides, why, and what is lost are."""
-        (self.state, self.step), self.at = read_answer(text), time.monotonic()
+        (self.state, step), self.at = read_answer(text), time.monotonic()
+        self._show(step)
+
+    def _show(self, step):
+        """The answer of QNX with what only the car knows: that it holds the wheels of a person for an obstacle."""
+        self.step = {**step, "blocked": True} if self.blocked else {k: v for k, v in step.items() if k != "blocked"}
         source = self.source()
-        known = [self.step["decision"], self.step["reason"], self.step["lost"], self.step.get("raised"), self.step.get("still"), source]
+        known = [self.step["decision"], self.step["reason"], self.step["lost"], self.step.get("raised"), self.step.get("still"),
+                 self.step.get("blocked"), source]
         if source and known != self.known:
             self.known = known
             self._add(self.step)
@@ -145,7 +153,11 @@ class Live:
         if not car:
             return
         with self.lock:
-            self.sensors = bool(int(car[1], 16) & FROM_SENSORS)
+            flags = int(car[1], 16)
+            self.sensors = bool(flags & FROM_SENSORS)
+            if bool(flags & BLOCKED_BY_HAND) != self.blocked:
+                self.blocked = not self.blocked
+                self._show(self.step)
             before, self.request = self.request, car[2]
             if before not in (None, car[2]) and car[2] in REQUESTS:
                 self._add({**self.step, "press": REQUESTS[car[2]]})
@@ -153,7 +165,8 @@ class Live:
     def deaf(self):
         """No frames for now: the car may come back with made-up distances, so nothing is recorded until it says."""
         with self.lock:
-            self.sensors = None
+            self.sensors, self.blocked = None, False
+            self._show(self.step)
 
     def answer(self, after=None):
         with self.lock:

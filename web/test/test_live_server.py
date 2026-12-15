@@ -124,6 +124,25 @@ class Events(unittest.TestCase):
             live.frame(line)
         self.assertEqual([e[1] for e in seen(live)], [None, "take", "give back"])
 
+    def test_a_person_held_by_an_obstacle_is_a_stop(self):
+        """The car says it with the bit 0x20 of its frame: the box shows STOP, and so does the page."""
+        live = Live(made_up=True)
+        driving = qnx("DRIVER", "driver took over")
+        live.frame(frame())
+        live.said(driving)
+        self.assertNotIn("blocked", live.answer()["step"])
+        live.frame(frame(flags=0x27))
+        self.assertIs(live.answer()["step"].get("blocked"), True, "at once, without waiting for QNX")
+        live.said(driving)
+        self.assertIs(live.answer()["step"].get("blocked"), True, "a new answer of QNX keeps it")
+        live.frame(frame(flags=0x27))
+        live.frame(frame())
+        self.assertNotIn("blocked", live.answer()["step"])
+        self.assertEqual([e["step"].get("blocked") for e in live.answer(0)["events"]], [None, True, None])
+        live.frame(frame(flags=0x27))
+        live.deaf()
+        self.assertNotIn("blocked", live.answer()["step"], "without frames nobody knows")
+
     def test_recorded_is_only_for_real_sensors(self):
         live = Live(made_up=False)
         live.said(AUTO)

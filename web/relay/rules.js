@@ -26,6 +26,7 @@ const isStep = fits({
   laser: or(null, whole(65535)), sound: or(null, whole(65535)), confidence: or(null, whole(100)),
   lost: (v) => Array.isArray(v) && v.length <= LINKS.length && v.every(of(LINKS)),
   press: of([undefined, "take", "give back"]), left: or(undefined, whole(60)), raised: of([undefined, true]), still: or(undefined, of(REASONS)),
+  blocked: of([undefined, true]),
 });
 const isEvent = fits({ n: whole(1e9), source: of(SOURCES), step: isStep });
 const isWhole = fits({
