@@ -8,6 +8,10 @@ import { createRemote } from "./remote.js";
 const SEND_MS = 50, SLOW_MS = 100;  // a page that was held up does not make up for all of it
 const WARNING_MS = 10500;           // TAKEOVER_WARN_MS and TAKEOVER_TELL_MS of the guard
 const AWAY_MS = 1200;               // in reverse, at the pace of the autopilot, until what was in the way is out of it
+// The films only go straight: while the car moves and the wheel is turned, the picture leans and slides to that side, as a road
+// seen from a car that turns. It says only which way the hands go: the car of the films does not turn. Not with less motion.
+const LEAN_DEG = 4, SLIDE_PCT = 3.5, ZOOM = 1.12, FOLLOW = 0.18, BRISK = 0.5;  // BRISK: from this share of the pace on, the whole lean
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 export const SOURCE = { kind: "simulated", label: "Simulated, driven by you" };
 
 const styles = () => document.querySelector("#remote-css") ? Promise.resolve() : new Promise((done, fail) => {
@@ -25,6 +29,17 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
   const car = await createCar(bytes);
   let recording = newRecording(), was = null, said = "", drawn = "";  // the last line, what it said without its readings, and all that is on screen
   let last = 0, owed = 0, warned = 0, clock = 0, away = 0, ending = false, request = 0, press = "", asked;  // asked: what the last frame of the car asked for
+  const frame = document.getElementById("frame");
+  let lean = 0;  // -1 all the way left .. 1 all the way right, where the picture goes now
+
+  /** Follows the wheel and the speed a little each frame, so the picture never jumps. */
+  function leanTo() {
+    if (!frame) return;
+    const { speed } = car.view(), wanted = calm.matches ? 0 : (remote.hands.steering / 100) * Math.min(1, Math.abs(speed) / BRISK);
+    lean += (wanted - lean) * FOLLOW;
+    if (Math.abs(lean) < 0.002 && !wanted) lean = 0;
+    frame.style.transform = lean ? `scale(${ZOOM}) translateX(${(-lean * SLIDE_PCT).toFixed(2)}%) rotate(${(lean * LEAN_DEG).toFixed(2)}deg)` : "";
+  }
 
   function record(step) {
     const n = recording.last + 1;
@@ -102,6 +117,7 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
     away = car.isBroken("obstacle") && speed <= 0 ? away - speed * SEND_MS : 0;
     if (away > AWAY_MS) { car.toggle("obstacle"); mended("obstacle"); }
     draw();
+    leanTo();
   }
   draw();
   request = requestAnimationFrame(tick);
@@ -109,7 +125,7 @@ export async function startDriving(box, reel, { told, recorded, mended }) {
   return {
     toggle(id) { const broken = car.toggle(id); car.run(1); draw(); return broken; },
     isBroken: car.isBroken,
-    end() { cancelAnimationFrame(request); remote.destroy(); },
+    end() { cancelAnimationFrame(request); remote.destroy(); if (frame) frame.style.transform = ""; },
   };
 }
 export { BREAKS };
