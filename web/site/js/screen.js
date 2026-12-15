@@ -53,8 +53,9 @@ export function step(s, word, packs) {
 }
 
 /** Puts the screen on a canvas. 320 x 240 is the whole frame of the board; a narrower canvas keeps the proportions, cuts the
- *  sides of the picture and holds the links at its right edge. still: one fixed picture per word, nothing moves. */
-export function createScreen(canvas, { base = "assets/clips/", still = false } = {}) {
+ *  sides of the picture and holds the links at its right edge. still: one fixed picture per word, nothing moves.
+ *  sharp: the canvas has as many pixels as it takes on the screen, so the words stay crisp at any size. */
+export function createScreen(canvas, { base = "assets/clips/", still = false, sharp = false } = {}) {
   if (!canvas.hasAttribute("width")) Object.assign(canvas, { width: W, height: H });
   const colour = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`);  // they live in base.css
   const INK = colour("ink"), COLORS = Object.fromEntries(Object.keys(LOOPS).map((word) => [word, colour(word.toLowerCase().replace(" ", ""))]));
@@ -141,6 +142,7 @@ export function createScreen(canvas, { base = "assets/clips/", still = false } =
     amber = warns || (amber && /^(auto_|to_unsure)/.test(now.clip));  // it never turns green again on its way out
     if (image?.bitmap && light) {
       ctx.globalAlpha = light / 255 * (warns ? BEHIND : 1);
+      ctx.imageSmoothingQuality = "high";  // the clips are the 320 x 240 of the board: in big, smooth and not in blocks
       ctx.drawImage(image.bitmap, (w - W) * .4, 0, W, H);
       ctx.globalAlpha = 1;
       if (amber) {
@@ -215,6 +217,12 @@ export function createScreen(canvas, { base = "assets/clips/", still = false } =
   }
 
   new IntersectionObserver((entries) => { seen = entries.at(-1).isIntersecting; wake(); }).observe(canvas);
+  if (sharp) new ResizeObserver(([e]) => {
+    const width = Math.round(e.contentRect.width * devicePixelRatio), height = Math.round(e.contentRect.height * devicePixelRatio);
+    if (width < 1 || height < 1 || (width === canvas.width && height === canvas.height)) return;
+    Object.assign(canvas, { width, height });  // this clears it: paint again at once
+    if (said) paint();
+  }).observe(canvas);
   document.addEventListener("visibilitychange", wake);
   Promise.all([WORD, CAUSE].map((font) => document.fonts.load(font))).then(() => said && paint(), () => {});
   return { show, setStill };
