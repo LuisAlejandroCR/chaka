@@ -65,4 +65,12 @@ constexpr int CLIP_ROTATION = 0;     // the rendered clips are landscape: uprigh
 constexpr bool DISPLAY_INVERT = true;
 constexpr bool DISPLAY_SWAP_RB = false;  // true: red and blue are swapped by the panel (MADCTL BGR)
 
+// XPT2046 touch of the same panel: shares SCLK / MOSI / MISO with the screen, its own CS and pen IRQ.
+constexpr int TOUCH_CS = 41;
+constexpr int TOUCH_IRQ = 42;
+constexpr uint32_t TOUCH_SPI_HZ = 1000000UL;
+// Resistive panel: a stylus or a firm nail works, a light finger does not. Values from calibrateTouch()
+// in the touch_test env with CLIP_ROTATION 0 (2026-12-17); run it again if the panel is remounted.
+constexpr uint16_t TOUCH_CAL[8] = {549, 359, 3762, 286, 438, 3760, 3660, 3650};
+
 }  // namespace pins
